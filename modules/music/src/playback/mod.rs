@@ -1,11 +1,11 @@
 //! Single-owner, deterministic queue and backend command reducer.
-
 mod controller;
 mod events;
 pub mod worker;
+pub mod pcm;
+pub mod device;
 use crate::TrackKey;
 use std::num::NonZeroU64;
-
 pub use controller::Player;
 
 pub const MAX_QUEUE: usize = 1_000;
