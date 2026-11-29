@@ -1,7 +1,7 @@
 //! Explicit external media session selection; no claim of rendered audio.
 #[cfg(windows)] pub mod native;
 
-use std::fmt;
+use std::fmt; mod status; pub use status::MediaStatus; pub mod worker;
 pub const MAX_SESSIONS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

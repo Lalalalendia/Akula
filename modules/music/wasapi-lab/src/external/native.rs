@@ -1,5 +1,6 @@
 //! Synchronous diagnostic only. Run in a separate console process, not UI.
 use super::{Capabilities,Control,MAX_SESSIONS,ProbeError,Selection,seek_ticks};
+pub use super::MediaStatus;
 use std::{marker::PhantomData,rc::Rc};
 use windows::{
     Media::Control::{
@@ -21,19 +22,6 @@ impl Apartment {
     }
 }
 impl Drop for Apartment {fn drop(&mut self){unsafe{RoUninitialize()}}}
-
-#[derive(Debug)]
-pub struct MediaStatus {
-    pub source:String,
-    pub title:String,
-    pub artist:String,
-    pub album:String,
-    pub playback:&'static str,
-    pub position_ticks:i64,
-    pub min_seek_ticks:i64,
-    pub max_seek_ticks:i64,
-    pub capabilities:Capabilities,
-}
 
 pub struct Probe {
     selected:Selection<Session>,
