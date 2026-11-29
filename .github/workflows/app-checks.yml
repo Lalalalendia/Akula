@@ -761,12 +761,60 @@ jobs:
       owned_s3_reservation: ${{ needs.classify.outputs.owned_s3_reservation == 'true' }}
       owned_s3_minio: ${{ needs.classify.outputs.owned_s3_minio == 'true' }}
 
+  music-windows:
+    name: Required Windows music contracts and probe
+    if: github.event_name == 'pull_request' && needs.classify.outputs.music_module_required == 'true'
+    needs: classify
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Run media-control contracts on Windows
+        shell: pwsh
+        run: |
+          cargo test --locked --target x86_64-pc-windows-msvc --manifest-path modules/music/wasapi-lab/Cargo.toml --lib --test external_contract --test external_worker_contract
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run real SQLite and managed history contracts on Windows
+        shell: pwsh
+        run: |
+          cargo test --locked --target x86_64-pc-windows-msvc --manifest-path modules/music/storage-lab/Cargo.toml -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build and verify standalone Windows music probe
+        shell: pwsh
+        env:
+          RUSTFLAGS: -D warnings -C target-feature=+crt-static
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          & ./modules/music/wasapi-lab/scripts/package-windows-probe.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows music witness
+        uses: actions/upload-artifact@v7
+        with:
+          name: akula-music-windows-x64-witness
+          path: ${{ runner.temp }}/akula-music-witness/
+          if-no-files-found: error
+          retention-days: 14
+
   checks:
     # The ONLY status required by Protect main. GitHub cannot report success
     # until every mandatory lane is green. Always run even on upstream failure.
     name: Main PR gate
     if: ${{ always() && github.event_name == 'pull_request' }}
-    needs: [classify, required-tests, native-frames, shared-labs]
+    needs: [classify, required-tests, native-frames, shared-labs, music-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -776,6 +824,8 @@ jobs:
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           REQUIRED_RESULT: ${{ needs.required-tests.result }}
           FRAMES_RESULT: ${{ needs.native-frames.result }}
+          MUSIC_REQUIRED: ${{ needs.classify.outputs.music_module_required }}
+          MUSIC_WINDOWS_RESULT: ${{ needs.music-windows.result }}
           TEST_SCOPE: ${{ needs.classify.outputs.mode }}
           SHARED_RISKY: ${{ needs.classify.outputs.shared_any_risky == 'true' || needs.classify.outputs.installed_owner_owned == 'true' || needs.classify.outputs.native_manifest_risky == 'true' || needs.classify.outputs.owned_b1b4b_witness == 'true' || needs.classify.outputs.owned_b1c0_node == 'true' || needs.classify.outputs.owned_b1b4b1_ipc == 'true' || needs.classify.outputs.owned_b1b3c_fd == 'true' || needs.classify.outputs.owned_b1d0_opt == 'true' || needs.classify.outputs.owned_b1b2b_vm == 'true' || needs.classify.outputs.owned_b1c1_vm == 'true' || needs.classify.outputs.owned_b0c_ssh == 'true' || needs.classify.outputs.owned_host_custody == 'true' || needs.classify.outputs.owned_sync_protection == 'true' || needs.classify.outputs.owned_text_delta == 'true' || needs.classify.outputs.owned_appimage == 'true' || needs.classify.outputs.owned_windows_beta == 'true' || needs.classify.outputs.owned_linux_beta == 'true' || needs.classify.outputs.owned_pinned_read == 'true' || needs.classify.outputs.owned_s3_reservation == 'true' || needs.classify.outputs.owned_s3_minio == 'true' }}
           ROUTED_SHARED_RESULT: ${{ needs.shared-labs.result }}
@@ -787,6 +837,10 @@ jobs:
             echo "::error::CI classification or required tests failed"
             exit 1
           fi
+          case "$MUSIC_REQUIRED:$MUSIC_WINDOWS_RESULT" in
+            true:success|false:skipped) ;;
+            *) echo "::error::Required Windows music lane missing or failed"; exit 1 ;;
+          esac
           case "$TEST_SCOPE" in
             workspace|native)
               if [ "$FRAMES_RESULT" != success ]; then

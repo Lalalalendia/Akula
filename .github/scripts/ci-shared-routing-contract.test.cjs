@@ -66,7 +66,7 @@ test('B1c1 QEMU owner suite runs once through Main PR gate for source-only and m
   assert.match(core,/SHARED_RISKY: .*owned_b1c1_vm/);
   assert.ok(shared.includes("route-b1c1-vm:\n    name: Impacted shared manifest / b1c1-vm\n    if: $"+"{{ inputs.core || inputs.owned_b1c1_vm }}"));
   assert.ok(shared.includes('["route-b1c1-vm",["core","owned_b1c1_vm"]]'));
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 
@@ -105,7 +105,7 @@ test('B1b2b signed Ubuntu QEMU VM runs exactly once through Main PR gate',()=>{
   assert.match(core,/SHARED_RISKY: .*owned_b1b2b_vm/);
   assert.ok(shared.includes("route-b1b2b-ubuntu:\n    name: Impacted shared manifest / b1b2b-ubuntu\n    if: $"+"{{ inputs.core || inputs.owned_b1b2b_vm }}"));
   assert.ok(shared.includes('["route-b1b2b-ubuntu",["core","owned_b1b2b_vm"]]'));
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 
@@ -139,7 +139,7 @@ test('B1d0 root /opt CAS owner-only edits run exactly once in required Main PR g
   assert.ok(required.split('    uses: ./.github/workflows/ci-shared-manifest-labs.yml')[0]
     .includes("needs.classify.outputs.owned_b1d0_opt == 'true'"),'required route must activate');
   assert.match(gate,/SHARED_RISKY: .*owned_b1d0_opt/);
-  assert.match(gate,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(gate,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
   assert.ok(gate.includes('if [ "$ROUTED_SHARED_RESULT" != success ]; then'));
   assert.ok(shared.includes("route-b1d0-opt:\n    name: Impacted shared manifest / b1d0-opt\n    if: $"+
     "{{ inputs.core || inputs.lib || inputs.owned_b1d0_opt }}"));
@@ -254,7 +254,7 @@ test('B1c0 root fixed signed CAS requires all old source paths through Main gate
   assert.ok(required.split('    uses: ./.github/workflows/ci-shared-manifest-labs.yml')[0]
     .includes("needs.classify.outputs.owned_b1c0_node == 'true'"));
   assert.match(gate,/SHARED_RISKY: .*owned_b1c0_node/);
-  assert.match(gate,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(gate,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
   assert.ok(gate.includes('if [ "$ROUTED_SHARED_RESULT" != success ]; then'));
   assert.ok(shared.includes("route-b1c0-node:\n    name: Impacted shared manifest / b1c0-node\n    if: $"+
     "{{ inputs.core || inputs.lib || inputs.owned_b1c0_node }}"));
@@ -304,7 +304,7 @@ test('one skipped caller on harmless edits, with old Main PR gate failing closed
   assert.match(core,/installed_owner_owned/);
   assert.match(shared,/inputs\.core \|\| inputs\.owner/);
   assert.match(core,/uses: \.\/\.github\/workflows\/ci-shared-manifest-labs.yml/);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
   assert.match(core,/ROUTED_SHARED_RESULT: \$\{\{ needs\.shared-labs\.result \}\}/);
   assert.match(core,/Required shared-manifest security\/OS regressions did not pass/);
   assert.match(shared,/  boundary-gate:\n/);
@@ -335,7 +335,7 @@ test('ordinary Core PRs schedule no independent perf workflows; opt-in routes re
   assert.match(core,/contains\(github\.event\.pull_request\.labels\.\*\.name, 'perf-ci'\)/);
   assert.match(perf,/startsWith\(github\.event\.pull_request\.title, 'perf:'\)/);
   assert.match(perf,/startsWith\(github\.head_ref, 'perf\/'\)/);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/,
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/,
     'performance measurements remain optional, never weaken Main PR gate');
 });
 
@@ -383,7 +383,7 @@ test('called OS/security workflows cannot mutually cancel through shared concurr
   assert.match(ipc,/^  group: akula-b1b4b1-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}$/m);
   assert.match(ipc,/^  cancel-in-progress: true$/m);
   const core=fs.readFileSync(path.join(__dirname,'../workflows/app-checks.yml'),'utf8');
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 
@@ -456,7 +456,7 @@ test('roster and positive-host ownership survives selective Cargo CI routing',()
   assert.equal(proven.native_manifest_risky,false);
   assert.equal(proven.shared_core_cargo_risky,false);
   assert.equal(proven.installed_owner_owned,false);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 test('source path ownership remains in fail-closed shared route',()=>{const own=require('./ci-shared-manifest-route.cjs');for(const [k,v] of Object.entries(own.OWNED_SUITES)){assert.ok(v.length>0);assert.ok(shared.includes('inputs.'+k));assert.ok(shared.includes('"'+k+'"'));}});
@@ -501,7 +501,7 @@ test('Windows beta standalone and mixed source owners require exactly one signed
   assert.match(shared,/route-windows-beta:\n    name: Impacted shared manifest \/ windows-beta\n    if: \$\{\{ inputs\.lock \|\| inputs\.owned_windows_beta \}\}/);
   assert.match(shared,/\"route-windows-beta\",\[\"lock\",\"owned_windows_beta\"\]/);
   assert.match(shared,/^      owned_windows_beta:\n        required: true\n        type: boolean$/m);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 
@@ -533,7 +533,7 @@ test('Linux beta source-only, mixed lock and workflow edits remain mandatory wit
   assert.match(shared,/route-linux-beta:\n    name: Impacted shared manifest \/ linux-beta\n    if: \$\{\{ inputs\.lock \|\| inputs\.owned_linux_beta \}\}/);
   assert.match(shared,/"route-linux-beta",\["lock","owned_linux_beta"\]/);
   assert.match(shared,/^      owned_linux_beta:\n        required: true\n        type: boolean$/m);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/,
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/,
     'Main PR gate remains fail closed on required Linux beta acceptance');
 });
 
@@ -628,7 +628,7 @@ test('Pinned Read keeps 51 exact sources on both OS, main required and non-main 
   assert.match(shared,/route-pinned-read:\n    name: Impacted shared manifest \/ pinned-read\n    if: \$\{\{ inputs\.core \|\| inputs\.lock \|\| inputs\.owned_pinned_read \}\}/);
   assert.match(shared,/"route-pinned-read",\["core","lock","owned_pinned_read"\]/);
   assert.match(shared,/^      owned_pinned_read:\n        required: true\n        type: boolean$/m);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
   assert.match(body,/^  group: pinned-read-.*github\.workflow/m,
     'direct/called runs retain original concurrency separation');
 });
@@ -704,7 +704,7 @@ test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-ma
   assert.match(shared,/route-s3-reservation:\n    name: Impacted shared manifest \/ s3-reservation\n    if: \$\{\{ inputs\.core \|\| inputs\.lock \|\| inputs\.owned_s3_reservation \}\}/);
   assert.match(shared,/"route-s3-reservation",\["core","lock","owned_s3_reservation"\]/);
   assert.match(shared,/^      owned_s3_reservation:\n        required: true\n        type: boolean$/m);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/,
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/,
     'Main PR gate must still depend on routed S3 checks');
 });
 
@@ -786,7 +786,7 @@ test('S3 MinIO preserves 28 direct non-main source paths and required main glob 
   assert.match(shared,/route-s3-minio:\n    name: Impacted shared manifest \/ s3-minio\n    if: \$\{\{ inputs\.core \|\| inputs\.lock \|\| inputs\.owned_s3_minio \}\}/);
   assert.match(shared,/"route-s3-minio",\["core","lock","owned_s3_minio"\]/);
   assert.match(shared,/^      owned_s3_minio:\n        required: true\n        type: boolean$/m);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/,
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/,
     'Main PR gate must still fail closed for MinIO');
 });
 
@@ -835,7 +835,7 @@ test('B0c Windows owned sources run only through required main route; non-main a
   assert.ok(shared.includes("if: ${{ inputs.native || inputs.owned_b0c_ssh }}"),'one callable B0c route for native risk or source owners');
   assert.match(shared,/\["route-b0c-ssh-native",\["native","owned_b0c_ssh"\]\]/);
   assert.match(shared,/needs: \[[^\n]*route-b0c-ssh-native[^\n]*\]/);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 test('extracted journal publication/recovery retains fail-closed OS and S3 owners',()=>{
@@ -861,7 +861,7 @@ test('extracted journal publication/recovery retains fail-closed OS and S3 owner
     assert.equal(route.assess({paths:[p]})[owner],true,owner+' main required');
     assert.equal(route.assess({paths:[p,route.LOCK]})[owner],true,owner+' mixed lock required');
   }
-  assert.ok(core.includes('needs: [classify, required-tests, native-frames, shared-labs]'));
+  assert.ok(core.includes('needs: [classify, required-tests, native-frames, shared-labs, music-windows]'));
   assert.equal(route.assess({paths:['README.md']}).owned_s3_minio,false);
 });
 
@@ -888,7 +888,7 @@ test('extracted journal phase transitions retain public APIs and all protected s
     assert.equal(route.assess({paths:[p]})[suite],true,'main required route: '+suite);
     assert.equal(route.assess({paths:[p,route.LOCK]})[suite],true,'mixed Cargo and source: '+suite);
   }
-  assert.ok(core.includes('needs: [classify, required-tests, native-frames, shared-labs]'));
+  assert.ok(core.includes('needs: [classify, required-tests, native-frames, shared-labs, music-windows]'));
 });
 
 test('Text Delta standalone suite has a single required owner and all leafs retain S3 refusal',()=>{
@@ -918,7 +918,7 @@ test('Text Delta standalone suite has a single required owner and all leafs reta
   assert.match(lab,/if: \$\{\{ !inputs\.codec_already_tested \}\}/);
   assert.match(lab,/new_text_delta_is_not_a_legacy_pack/,'negative S3 V2 must always run');
   assert.match(shared,/route-text-delta:\n    name: Impacted shared manifest \/ text-delta/);
-  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs\]/,'Main PR gate is fail closed');
+  assert.match(core,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/,'Main PR gate is fail closed');
 });
 
 test('Text Delta lightweight S3 test runs the actual pack parser; full AWS remains fail-closed',()=>{
@@ -949,7 +949,7 @@ test('Text Delta lightweight S3 test runs the actual pack parser; full AWS remai
     'aquilum-app/core/src/sync/s3_transport/pack_probe.rs']),false);
   assert.equal(textDeltaPackBoundaryChanged([
     'aquilum-app/core/src/sync/s3_transport/pack_probe.rs']),true);
-  assert.match(app,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(app,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 test('shared SSH parser and its tests select Linux and Windows witnesses without new workflow',()=>{

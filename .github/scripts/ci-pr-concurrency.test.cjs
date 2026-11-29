@@ -130,7 +130,7 @@ test('only fully routed Windows beta may lose a protected PR trigger',()=>{
     '  checks:',
     '    name: Main PR gate',
     '    if: '+expression("always() && github.event_name == 'pull_request'"),
-    '    needs: [classify, required-tests, native-frames, shared-labs]',
+    '    needs: [classify, required-tests, native-frames, shared-labs, music-windows]',
     '          SHARED_RISKY: '+expression("needs.classify.outputs.owned_windows_beta == 'true'"),
     '          ROUTED_SHARED_RESULT: '+expression('needs.shared-labs.result'),
     '          if [ "$SHARED_RISKY" = true ]; then',
@@ -160,7 +160,7 @@ test('only fully routed Windows beta may lose a protected PR trigger',()=>{
     ['missing boundary dependency','.github/workflows/ci-shared-manifest-labs.yml',shared.replace('route-other, route-windows-beta','route-other')],
     ['missing boundary flag','.github/workflows/ci-shared-manifest-labs.yml',shared.replace('["lock","owned_windows_beta"]','["lock"]')],
     ['missing Main gate risk','.github/workflows/app-checks.yml',app.replace("SHARED_RISKY: "+expression("needs.classify.outputs.owned_windows_beta == 'true'"),"SHARED_RISKY: "+expression('false'))],
-    ['missing Main gate dependency','.github/workflows/app-checks.yml',app.replace('needs: [classify, required-tests, native-frames, shared-labs]','needs: [classify, required-tests, native-frames]')],
+    ['missing Main gate dependency','.github/workflows/app-checks.yml',app.replace('needs: [classify, required-tests, native-frames, shared-labs, music-windows]','needs: [classify, required-tests, native-frames, music-windows]')],
     ['missing fail-closed check','.github/workflows/app-checks.yml',app.replace('if [ "$ROUTED_SHARED_RESULT" != success ]; then','echo passing')],
   ];
   for(const [name,path,content] of bad){
@@ -234,8 +234,8 @@ test('only byte-exact Linux beta migration may remove a protected PR trigger',()
     ['missing boundary flag',sources[2],shared.replace('"route-linux-beta",["lock","owned_linux_beta"]','"route-linux-beta",["lock"]')],
     ['missing route dependency',sources[2],shared.replace(', route-linux-beta,',', ')],
     ['missing Main gate dependency',sources[1],app.replace(
-      'needs: [classify, required-tests, native-frames, shared-labs]',
-      'needs: [classify, required-tests, native-frames]')],
+      'needs: [classify, required-tests, native-frames, shared-labs, music-windows]',
+      'needs: [classify, required-tests, native-frames, music-windows]')],
     ['missing Main gate risk',sources[1],app.replace(
       'if [ "$SHARED_RISKY" = true ]; then','echo unsafe')],
     ['missing output',sources[1],app.replace(
@@ -281,7 +281,7 @@ test('B1b2b protected PR trigger migration requires exact old owners and fail-cl
   const altered=[
     [route,read(route).replace('    "scripts/ci/akula-b1b2b-guest-lab.sh",\n','')],
     [app,read(app).replace("needs.classify.outputs.owned_b1b2b_vm == 'true'","false")],
-    [app,read(app).replace('needs: [classify, required-tests, native-frames, shared-labs]','needs: [classify, required-tests, native-frames]')],
+    [app,read(app).replace('needs: [classify, required-tests, native-frames, shared-labs, music-windows]','needs: [classify, required-tests, native-frames, music-windows]')],
     [app,read(app).replace('if [ "$ROUTED_SHARED_RESULT" != success ]; then','echo bypass')],
     [shared,read(shared).replace('inputs.core || inputs.owned_b1b2b_vm','inputs.core')],
     [shared,read(shared).replace('["core","owned_b1b2b_vm"]','["core"]')],
@@ -315,7 +315,7 @@ test('B1b3c protected signed-FD PR-trigger removal is byte-exact and fail-closed
   const mutants=[
     [route,read(route).replace('    "scripts/ci/akula-b1b3c-root-helper-lab.sh",\n','')],
     [app,read(app).replace("needs.classify.outputs.owned_b1b3c_fd == 'true'","false")],
-    [app,read(app).replace('needs: [classify, required-tests, native-frames, shared-labs]','needs: [classify, required-tests, native-frames]')],
+    [app,read(app).replace('needs: [classify, required-tests, native-frames, shared-labs, music-windows]','needs: [classify, required-tests, native-frames, music-windows]')],
     [app,read(app).replace('if [ "$ROUTED_SHARED_RESULT" != success ]; then','echo bypass')],
     [shared,read(shared).replace('inputs.core || inputs.lib || inputs.owned_b1b3c_fd','inputs.core || inputs.lib')],
     [shared,read(shared).replace('["core","lib","owned_b1b3c_fd"]','["core","lib"]')],
@@ -349,7 +349,7 @@ test('B1c0 protected PR trigger requires exact root-CAS route without bypass',()
   const corrupted=[
     [route,read(route).replace('    "aquilum-app/core/src/server_installer_pinned_release_lab.rs",\n','')],
     [app,read(app).replace("needs.classify.outputs.owned_b1c0_node == 'true'","false")],
-    [app,read(app).replace('needs: [classify, required-tests, native-frames, shared-labs]','needs: [classify, required-tests, native-frames]')],
+    [app,read(app).replace('needs: [classify, required-tests, native-frames, shared-labs, music-windows]','needs: [classify, required-tests, native-frames, music-windows]')],
     [app,read(app).replace('if [ "$ROUTED_SHARED_RESULT" != success ]; then','echo bypass')],
     [shared,read(shared).replace('inputs.core || inputs.lib || inputs.owned_b1c0_node','inputs.core || inputs.lib')],
     [shared,read(shared).replace('["core","lib","owned_b1c0_node"]','["core","lib"]')],
@@ -382,7 +382,8 @@ test('Text Delta PR owner may migrate only to a proven required Main gate',()=>{
   const appPath='.github/workflows/app-checks.yml';
   const app=read(appPath);
   for(const [label,from,to] of [
-    ['missing Main dependency','needs: [classify, required-tests, native-frames, shared-labs]','needs: [classify, native-frames, shared-labs]'],
+    ['missing Main dependency','needs: [classify, required-tests, native-frames, shared-labs, music-windows]','needs: [classify, native-frames, shared-labs, music-windows]'],
+    ['missing Windows music dependency','needs: [classify, required-tests, native-frames, shared-labs, music-windows]','needs: [classify, required-tests, native-frames, shared-labs]'],
     ['missing Cargo step','cargo test --manifest-path modules/text-delta-codec/Cargo.toml -- --nocapture','echo bypass'],
     ['missing conditional',"if: needs.classify.outputs.text_delta_module_required == 'true'",'if: false']
   ]){
