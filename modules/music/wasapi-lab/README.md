@@ -32,8 +32,11 @@ Manual Windows witness (silent, ignored by default):
 cargo test --locked --manifest-path modules/music/wasapi-lab/Cargo.toml --test real_endpoint -- --ignored --nocapture --test-threads=1
 ```
 
-Open requires an accessible endpoint and supported format. Initial Start
-precedes the first submission in this lab; prefill, event-driven scheduling,
-device-change notification, retry/cancellation integration, media decoding,
-output-clock/SQLite bridge, UI, real-device measurements and performance
-under ASR load remain follow-ups. No claim of hardware success.
+Open requires an accessible endpoint and supported format. Prepare authorizes
+a revision while the endpoint remains stopped; start requires nonempty
+native padding. A stopped/prepared stream must not consume frames, and an
+unexpected padding change poisons it. See [PUMP.md](PUMP.md) for the bounded
+handoff and its retry contract. Event-driven scheduling, device-change
+notification, media decoding, output-clock/SQLite bridge, UI, physical
+measurements and performance under ASR load remain follow-ups. No claim of
+hardware success.
