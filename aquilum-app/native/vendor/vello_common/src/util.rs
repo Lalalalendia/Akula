@@ -193,10 +193,11 @@ pub fn extract_scales(transform: &Affine) -> (f32, f32) {
     (scale_x.max(1e-6), scale_y.max(1e-6))
 }
 
-/// Extension methods for rectangles.
 #[cfg(test)]
 #[path = "util/tile_snap_guard_tests.rs"]
 mod tile_snap_guard_tests;
+
+/// Extension methods for rectangles.
 pub trait RectExt {
     /// Snap the rect to whole tile coordinates.
     fn snap_to_tile_coordinates(self) -> Self;
