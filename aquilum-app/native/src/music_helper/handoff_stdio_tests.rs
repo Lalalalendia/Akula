@@ -3,7 +3,7 @@ use super::super::tests::source_identity;
 use super::super::super::{pin_for_host, HOST, HELPER, version};
 use std::{fs, io::{Read, Write}, path::PathBuf, sync::mpsc, thread, time::Duration};
 
-const DEADLINE: Duration = Duration::from_secs(8);
+const DEADLINE: Duration = Duration::from_secs(8); #[path = "supervisor_witness.rs"] mod supervisor_witness;
 
 // Independent exact wire witness of AKM1 request Hello (6), reply Ready (9).
 // Client correlation/state-machine coverage remains in akula-music itself.

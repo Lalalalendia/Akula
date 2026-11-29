@@ -430,6 +430,7 @@ dependencies = [
  "akula-dropbox-connect-lab",
  "akula-dropbox-secret-store",
  "akula-dropbox-t0",
+ "akula-music",
  "akula-music-storage",
  "akula-music-wasapi-lab",
  "akula-yandex-disk-connect-lab",
