@@ -1,6 +1,6 @@
 //! Read-only, consistent period totals for estimated external playback.
-mod query; mod snapshot; pub mod ranking;
-pub mod worker;
+mod query; mod snapshot; pub mod ranking; pub mod dashboard;
+pub mod worker; pub mod history;
 
 use super::ExternalTotals;
 use crate::{StoreError,valid_text};

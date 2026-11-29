@@ -113,6 +113,6 @@ impl Model {
     pub(super) fn fail(&mut self,notice:Notice) {
         self.stop_observing();
         let observation=std::mem::take(&mut self.observation);
-        *self=Self{notice,observation,observation_used:self.observation_used,history:self.history,report:self.report,..Self::default()};
+        *self=Self{notice,observation,observation_used:self.observation_used,history:self.history,report:self.report.clone(),..Self::default()};
     }
 }

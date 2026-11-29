@@ -1,5 +1,5 @@
 //! Top estimated playback labels, never provider identities or play counts.
-mod query;
+mod query; mod periods; pub(super) use periods::dashboard_rankings;
 
 use super::{ReportError,snapshot};
 use crate::{StoreError,valid_text};

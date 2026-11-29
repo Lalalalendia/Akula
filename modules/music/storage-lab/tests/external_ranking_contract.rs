@@ -128,3 +128,5 @@ fn foreign_history_is_refused_without_modifying_it() {
     let invalid=Fixture::new();fs::create_dir(invalid.path()).unwrap();
     assert!(matches!(read_rankings(&invalid.0,"local",request()),Err(ReportError::InvalidFile)));
 }
+
+#[path="external_ranking/dashboard.rs"] mod dashboard;
