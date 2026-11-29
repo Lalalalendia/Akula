@@ -103,7 +103,7 @@ pub fn root(tree: NewWidget<impl Widget>, parts: RootParts<'_>) -> (NewWidget<im
         home_button: rail.home_button,
         graph_page: graph_handle,
         graph_button: rail.graph_button,
-        transfer_button: rail.transfer_button, #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] music_button: rail.music_button,
+        transfer_button: rail.transfer_button, #[cfg(all(windows, feature = "music-control-preview"))] music_button: rail.music_button,
         focus_hidden,
         focus_shown: titlebar.settings_shown,
     };

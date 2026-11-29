@@ -113,7 +113,7 @@ impl App {
                 }
             }
             Some(popup @ (Popup::Settings { .. } | Popup::Search(_) | Popup::Transcript(_) | Popup::Templates(_) | Popup::Workspaces(_) | Popup::Reader(_) | Popup::Transfers(_))) => self.popup = Some(popup),
-            #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] Some(Popup::Music(popup)) => self.on_music_action(root,id,action,popup),
+            #[cfg(all(windows, feature = "music-control-preview"))] Some(Popup::Music(popup)) => self.on_music_action(root,id,action,popup),
             None => {}
         }
         Outcome::default()

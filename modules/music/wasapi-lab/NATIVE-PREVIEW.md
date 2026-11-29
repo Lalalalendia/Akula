@@ -1,18 +1,21 @@
-# MUSIC-08a — opt-in Akula native music preview
+# MUSIC-08b — Akula external music control for modern Windows
 
-This is a non-installed, unsigned Windows x64 development build of the
-actual native Akula interface, not a release or installer. The explicit
-`music-control-preview` feature is excluded from the installed UI and
-only enabled on Windows. The standard installation remains unchanged.
-No native guest plugin loader is introduced.
+The normal modern Windows NSIS beta candidate is built with
+`installed,music-control-preview` and includes the Music rail button.
+The separate unsigned Windows x64 development artifact tests the same
+feature combination but is not an installer. Both are non-release CI
+artifacts. The base `installed` feature and signed Win7/10/11 publisher
+are unchanged: WinRT media APIs require Windows 10 1809+ and new static
+imports must not break the audited Win7 executable. No guest loader.
 
 ## Try it on Windows 10 1809+ / Windows 11
 
 Open and sign in to the official Yandex Music client or
 https://music.yandex.ru/ first, then start a track. The preview does not
-handle passwords, tokens, cookies, or audio streams. Extract the CI ZIP
-to a separate folder. Open PowerShell in that folder and run with an
-isolated test vault and data directory, not your personal workspace:
+handle passwords, tokens, cookies, or audio streams. In the modern
+NSIS candidate, start Akula normally. For the separate development ZIP,
+extract it to a separate folder and use an isolated test vault and data
+directory:
 
 ```powershell
 $vault = Join-Path $PWD 'music-test-vault'
@@ -47,9 +50,10 @@ construction: explicit confirmation, stale/foreign tokens, single
 readback after rejection, source-change/session-loss fence, timeout,
 seek/display/locales. They do not prove live Yandex/physical audio or
 a rendered GUI interaction. The required Windows music lane compiles
-the actual opt-in app, executes these tests, builds a separate x64 dev
-EXE with debug symbols disabled, checks its PE architecture and uploads
-the artifact with provenance and SHA-256. No installed activation,
-release, new registry package version or new workflow. The app EXE is
-not a signed release; startup and actual interaction still need a user
-witness.
+the actual installed-feature app, executes these tests, builds a separate
+x64 dev EXE with debug symbols disabled, checks its PE architecture and
+uploads it with provenance and SHA-256. The existing modern NSIS lane
+also builds and installs the candidate and checks the music button and
+dialog through OS UIA without selecting or commanding a real session.
+No signed publication, new registry package version or new workflow.
+Real Yandex playback and the signed Win7-compatible release remain open.

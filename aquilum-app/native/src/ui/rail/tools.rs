@@ -11,7 +11,7 @@ pub(super) struct Built {
     pub(super) graph_button: Option<WidgetId>,
     pub(super) transfer_button: WidgetId,
     pub(super) search_button: WidgetId,
-    #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))]
+    #[cfg(all(windows, feature = "music-control-preview"))]
     pub(super) music_button: WidgetId,
 }
 
@@ -27,7 +27,7 @@ pub(super) fn build(home: bool) -> Built {
     let search_button = search.id();
     let content = Flex::column().cross_axis_alignment(CrossAxisAlignment::Center)
         .with_fixed(search).with_fixed(home).with_fixed(graph).with_fixed(transfer);
-    #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))]
+    #[cfg(all(windows, feature = "music-control-preview"))]
     let (content, music_button) = {
         const MUSIC: icons::Icon=icons::Icon::lucide(&[
             icons::Shape::Path("M9 18V5l12-2v13"),
@@ -39,5 +39,5 @@ pub(super) fn build(home: bool) -> Built {
         (content.with_fixed(music),id)
     };
     Built { content, home_slot, home_button, graph_button, transfer_button, search_button,
-        #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] music_button }
+        #[cfg(all(windows, feature = "music-control-preview"))] music_button }
 }

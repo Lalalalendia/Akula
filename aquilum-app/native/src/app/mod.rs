@@ -1,5 +1,5 @@
 mod actions;
-mod commands; #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] mod music;
+mod commands; #[cfg(all(windows, feature = "music-control-preview"))] mod music;
 mod book; mod canvas;
 mod core_events; #[cfg(feature = "dropbox-readonly-preview")] mod dropbox_preview; #[cfg(feature = "yandex-disk-readonly-preview")] mod yandex_disk_preview;
 mod embeds;
@@ -74,7 +74,7 @@ enum Popup {
     Transcript(Box<crate::ui::settings::transcript::Editor>),
     Templates(templates::TemplatesState),
     Workspaces(workspaces::WorkspacesState),
-    Transfers(crate::ui::transfer::TransferDialog), #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] Music(Box<music::MusicPopup>),
+    Transfers(crate::ui::transfer::TransferDialog), #[cfg(all(windows, feature = "music-control-preview"))] Music(Box<music::MusicPopup>),
     Recovery(note_recovery::RecoveryPrompt),
 }
 #[derive(Default)]

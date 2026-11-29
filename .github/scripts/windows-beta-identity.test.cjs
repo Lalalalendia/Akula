@@ -79,7 +79,8 @@ test('Windows runtime data and global process identities do not alias Aquilum', 
 test('candidate builds local-only, uses explicit Windows config and never replaces upstream', () => {
   for (const str of [
     'runs-on: windows-latest',
-    'cargo build --release --locked -p aquilum-native --features installed',
+    'cargo build --release --locked -p aquilum-native --features installed,music-control-preview',
+    "AKULA_EXPECT_INSTALLED_MUSIC: '1'",
     '--config native/packaging/akula-windows.json',
     "Join-Path $release 'akula-app.exe'",
     './scripts/test-windows-beta.ps1',
@@ -87,6 +88,8 @@ test('candidate builds local-only, uses explicit Windows config and never replac
   ]) {
     assert.ok(workflow.includes(str), 'missing workflow contract: ' + str);
   }
+  const musicSmoke = read('scripts/windows-accesskit-uia.ps1');
+  assert.ok(musicSmoke.includes('AKULA_INSTALLED_MUSIC_UIA_PASS button=1 dialog=1 external_commands=0 source_unchanged=True'));
   // YAML comments are descriptive: enforce the *active* release commands.
   const activeLines = workflow.split('\n').filter(line => !/^\s*#/.test(line)).join('\n');
   assert.doesNotMatch(activeLines, /Freaction\/Aquilum|--all-features|gh release create|--features installed,sync-installed-host|--binaries-dir/);
