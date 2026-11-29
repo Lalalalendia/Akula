@@ -1,7 +1,7 @@
 // Copyright 2025 the Vello Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use crate::peniko::{BlendMode, Compose, Mix};
+use crate::peniko::{BlendMode, Mix};
 use crate::util::Premultiply;
 use vello_common::fearless_simd::*;
 
@@ -324,6 +324,7 @@ fn scale_sat_channel<S: Simd>(c: f32x4<S>, mn: f32x4<S>, sat: f32x4<S>, s: f32x4
 #[cfg(test)]
 mod clip_color_regression_tests {
     use super::*;
+    use crate::peniko::Compose;
     use vello_common::fearless_simd::Fallback;
 
     /// Vello #1999: 45/255 has a luminance one ULP above the gray channel.
