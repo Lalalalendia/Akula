@@ -1,6 +1,7 @@
 //! Bounded decoded PCM16 block. A producer retains the unaccepted suffix.
 //! No OS objects cross the producer/consumer boundary.
-use crate::pump::{Pump, PumpError};
+use crate::pump::PumpError;
+mod transfer;
 use akula_music::playback::{Ticket, pcm::Format};
 
 pub const MAX_DECODE_BYTES: usize = 256 * 1024;
@@ -88,16 +89,5 @@ impl DecodedBlock {
         }
         self.ticket = ticket;
         Ok(())
-    }
-
-    /// One nonblocking push. Only accepted whole frames retire from this block.
-    pub fn feed(&mut self, ticket: Ticket, pump: &mut Pump) -> Result<usize, BlockError> {
-        self.check(ticket)?;
-        if pump.format() != self.format {
-            return Err(BlockError::FormatMismatch);
-        }
-        let frames = pump.push(ticket, self.samples()).map_err(BlockError::Pump)?;
-        self.start += frames * self.format.channels();
-        Ok(frames)
     }
 }

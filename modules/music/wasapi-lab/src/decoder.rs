@@ -3,8 +3,8 @@
 mod local;
 mod native;
 use crate::decode_buffer::{BlockError, DecodedBlock, MAX_DECODE_BYTES};
-use crate::pump::Pump;
-use akula_music::playback::{Ticket, pcm::Format};
+mod access;
+use akula_music::playback::Ticket;
 use native::Runtime;
 use std::path::Path;
 use windows::Win32::Media::MediaFoundation::{
@@ -62,18 +62,6 @@ impl MediaDecoder {
         Ok(Self { reader, block, eof: false, failed: false, _runtime: runtime })
     }
 
-    pub fn format(&self) -> Format {
-        self.block.format()
-    }
-
-    /// Retag only a quiesced same-session producer for pause/resume.
-    pub fn retag(&mut self, ticket: Ticket) -> Result<(), DecodeError> {
-        if self.failed {
-            return Err(DecodeError::Poisoned);
-        }
-        Ok(self.block.retag(ticket)?)
-    }
-
     /// One source read at most; no native read while a suffix is pending.
     /// Pending may also describe the final sample; End follows after it drains.
     pub fn read_next(&mut self, ticket: Ticket) -> Result<DecodeStep, DecodeError> {
@@ -93,13 +81,6 @@ impl MediaDecoder {
             self.failed = true;
         }
         result
-    }
-
-    pub fn feed(&mut self, ticket: Ticket, pump: &mut Pump) -> Result<usize, DecodeError> {
-        if self.failed {
-            return Err(DecodeError::Poisoned);
-        }
-        Ok(self.block.feed(ticket, pump)?)
     }
 
     fn read_one(&mut self, ticket: Ticket) -> Result<DecodeStep, DecodeError> {
