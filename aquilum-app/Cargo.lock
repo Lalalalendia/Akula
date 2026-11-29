@@ -186,6 +186,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "akula-music"
+version = "0.1.0"
+
+[[package]]
+name = "akula-music-wasapi-lab"
+version = "0.1.0"
+dependencies = [
+ "akula-music",
+ "windows",
+]
+
+[[package]]
 name = "akula-node-catalog"
 version = "0.1.0"
 dependencies = [
@@ -409,6 +421,7 @@ dependencies = [
  "akula-dropbox-connect-lab",
  "akula-dropbox-secret-store",
  "akula-dropbox-t0",
+ "akula-music-wasapi-lab",
  "akula-yandex-disk-connect-lab",
  "aq_trace",
  "aquilum-core",

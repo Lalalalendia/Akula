@@ -63,6 +63,7 @@ impl App {
         if let Some(chrome) = &self.chrome
             && action.downcast_ref::<Pressed>().is_some()
         {
+            #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] if id == chrome.music_button { self.open_music(root); return Outcome::default(); }
             if id == chrome.new_tab {
                 return self.new_tab(root);
             }
@@ -101,5 +102,4 @@ impl App {
         let title = self.on_main_action(root, id, &action, window);
         Outcome { title, ..Outcome::default() }
     }
-
 }
