@@ -3,7 +3,7 @@
 mod fields;
 mod frame;
 mod request;
-mod reply;
+mod reply; pub mod client;
 pub use frame::MAX_PAYLOAD;
 pub use request::{read_request, write_request};
 pub use reply::{read_reply, write_reply};
