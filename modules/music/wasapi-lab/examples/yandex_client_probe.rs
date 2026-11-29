@@ -14,7 +14,7 @@ fn main() -> std::io::Result<()> {
     if args.len() == 1 && args[0] == "--help" {
         println!("Akula music compatibility witness (Windows x64)");
         println!("Run without arguments. Sign in only in the official music player.");
-        println!("Commands: list | select INDEX | status | play | pause | next | previous | seek MS | quit");
+        println!("Commands: list | select INDEX | confirm | status | play | pause | next | previous | seek MS | quit");
         return Ok(());
     }
     Err(std::io::Error::other("Unknown arguments; use --help"))
