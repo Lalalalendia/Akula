@@ -40,10 +40,10 @@ A stuck native call keeps Busy; no forced kill or recovery based on age.
 A process death releases its OS file handle; SQLite recovery preserves
 committed prefix. No additional registry dependencies or workflows.
 
-Six substantive tests plus a child-process helper: 16 concurrent
+Seven substantive tests plus a child-process helper: 16 concurrent
 acquisitions, v2 migration/legacy preservation, normal completion and
 deletion without ID reuse, dropped host with blocked decoder, exhaustion,
-and real killed process with active managed session and preserved
-confirmed prefix. The process witness uses real SQLite and fake endpoint.
+a detached writer blocked in SQLite, and real killed process with active
+managed session and preserved confirmed prefix. The process witness uses real SQLite and fake endpoint.
 Native Windows managed path is not a hardware test; full installed
 integration, UTC evidence and power-loss/storage failure remain open.

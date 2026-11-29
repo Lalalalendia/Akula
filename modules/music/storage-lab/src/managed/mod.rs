@@ -1,6 +1,6 @@
 //! Exclusive owner of a dedicated local history directory.
 //! Only cooperating managed entrypoints participate in this protocol.
-mod allocate;
+mod allocate; #[cfg(test)] mod writer_lease;
 mod playback;
 #[cfg(windows)] mod local;
 
