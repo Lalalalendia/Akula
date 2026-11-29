@@ -1,6 +1,7 @@
 //! Serial helper service on one private stream; no backend until after Hello and List.
 //! Consent is a host-mediated protocol state, not OS authentication.
 use super::{Backend, Fault, Operation, Response, Token, actor::Actor};
+use akula_music::external::worker::Scope;
 use crate::external::ipc as wire;
 use wire::{Command, Request};
 use std::io::{self, Read, Write};
@@ -19,17 +20,16 @@ fn response(r: Response) -> wire::Response {
     match r {
         Response::Listed { names, .. } => wire::Response::Listed(names),
         Response::Selected { status, .. } => wire::Response::Selected(status),
-        Response::Status(s) => wire::Response::Status(s),
+        Response::Status(s) => wire::Response::Status(s), Response::Confirmed => wire::Response::Confirmed,
         Response::Accepted(value) => wire::Response::Accepted(value),
         Response::Cleared => wire::Response::Cleared,
     }
 }
-fn token(id: u64) -> Token { Token { owner: 1, request: id } }
 
 fn dispatch<B: Backend>(
-    actor: &mut Actor<B>, approved: &mut Option<Token>, request: Request,
+    actor: &mut Actor<B>, approved: &mut Option<Token>, request: Request, scope: &Scope,
 ) -> wire::Response {
-    let id = token(request.id);
+    let id = scope.token(request.id);
     let result = match request.command {
         Command::List => {
             *approved = None;
@@ -39,25 +39,24 @@ fn dispatch<B: Backend>(
             *approved = None;
             // A stale listing must not leave the previous selection usable.
             actor.clear();
-            actor.execute(id, Operation::Select { listing: token(listing), index: index as usize }).map(response)
+            actor.execute(id, Operation::Select { listing: scope.token(listing), index: index as usize }).map(response)
         }
         Command::Confirm { selection } => {
-            let selected = token(selection);
-            actor.require(selected).map(|()| {
-                *approved = Some(selected);
-                wire::Response::Confirmed
+            let selected = scope.token(selection);
+            actor.execute(id, Operation::Confirm { selection: selected }).map(|reply| {
+                *approved = Some(selected); response(reply)
             })
         }
         Command::Status { selection } =>
-            actor.execute(id, Operation::Status { selection: token(selection) }).map(response),
+            actor.execute(id, Operation::Status { selection: scope.token(selection) }).map(response),
         Command::Control { selection, command } => {
-            let selected = token(selection);
+            let selected = scope.token(selection);
             if *approved != Some(selected) { Err(Fault::Stale) }
             else { actor.execute(id, Operation::Control { selection: selected, command }).map(response) }
         }
         Command::Clear { selection } => {
             *approved = None;
-            actor.execute(id, Operation::Clear { selection: token(selection) }).map(response)
+            actor.execute(id, Operation::Clear { selection: scope.token(selection) }).map(response)
         }
         Command::Hello => Err(Fault::Stale),
     };
@@ -81,6 +80,7 @@ pub fn serve<B: Backend>(
     let Some(hello) = wire::read_request(input)? else { return Ok(()); };
     if hello.command != Command::Hello { return Err(invalid("music IPC requires Hello first")); }
     wire::write_reply(output, &wire::Reply { id: hello.id, response: wire::Response::Ready })?;
+    let scope = Scope::new().map_err(|_| invalid("music token scope exhausted"))?;
     let mut last = hello.id;
     let mut open = Some(open);
     let mut actor = None;
@@ -103,7 +103,7 @@ pub fn serve<B: Backend>(
             }
         }
         let response = match &mut actor {
-            Some(actor) => dispatch(actor, &mut approved, request),
+            Some(actor) => dispatch(actor, &mut approved, request, &scope),
             None => wire::Response::Error(wire::Fault::Stale),
         };
         wire::write_reply(output, &wire::Reply { id: request.id, response })?;

@@ -63,7 +63,8 @@ impl Model {
                 let (token,names)=self.listing.as_ref()?;
                 (*token==listing && index<names.len()).then_some(Operation::Select{listing,index})
             }
-            Intent::Confirm(_) | Intent::Observe(..) | Intent::Persist(_) | Intent::Report(_)=>None,
+            Intent::Confirm(selection)=>self.selected.as_ref().filter(|s|s.token==selection && !s.approved).map(|_|Operation::Confirm{selection}),
+            Intent::Observe(..) | Intent::Persist(_) | Intent::Report(_)=>None,
             Intent::Status(selection)=>{
                 (self.selected.as_ref()?.token==selection).then_some(Operation::Status{selection})
             }
@@ -78,12 +79,10 @@ impl Model {
         }
     }
 
-    pub(super) fn confirm(&mut self,token:Token)->bool {
-        if !self.idle() {return false;}
-        if let Some(s)=self.selected.as_mut() && s.token==token && !s.approved {
-            s.approved=true;return true;
-        }
-        false
+    fn confirmed(&mut self,token:Token)->Result<(),()> {
+        let selected=self.selected.as_mut().filter(|s|s.token==token && !s.approved).ok_or(())?;
+        selected.approved=true;
+        Ok(())
     }
 
     pub(super) fn set_observing(&mut self,token:Token,enabled:bool)->bool {

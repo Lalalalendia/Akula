@@ -2,7 +2,7 @@
 use super::model::{Intent, Model, Notice};
 use akula_music_wasapi_lab::external::worker::{ExternalWorker, Operation};
 use std::time::{Duration,Instant};
-mod poll; mod recording; mod actions;
+mod poll; mod recording; mod actions; mod worker; use worker::Worker;
 use super::{history::History,reports::Reports};
 
 const POLL:Duration=Duration::from_millis(100);
@@ -10,7 +10,7 @@ const TIMEOUT:Duration=Duration::from_secs(15);
 
 pub(super) struct Controller {
     pub(super) model:Model,
-    worker:Option<ExternalWorker>,
+    worker:Option<Worker>,
     schedule:Option<(Instant,Instant)>,
     started:Option<Instant>,
     next_sample:Option<Instant>, history:History, reports:Reports,
@@ -23,8 +23,8 @@ impl Controller {
                 worker:None,schedule:None,started:None,next_sample:None,history:History::default(),reports:Reports::default()},
         }
     }
-    pub(super) fn with_worker(worker:ExternalWorker,now:Instant)->Self {
-        Self{model:Model::default(),worker:Some(worker),schedule:Some((now,now+TIMEOUT)),
+    pub(super) fn with_worker(worker:impl Into<Worker>,now:Instant)->Self {
+        Self{model:Model::default(),worker:Some(worker.into()),schedule:Some((now,now+TIMEOUT)),
             started:None,next_sample:None,history:History::default(),reports:Reports::default()}
     }
     pub(super) fn deadline(&self)->Option<Instant> {
@@ -32,7 +32,7 @@ impl Controller {
     }
 
     fn fail(&mut self,notice:Notice) {
-        if let Some(w)=self.worker.take(){w.stop();}
+        if let Some(mut w)=self.worker.take(){w.stop();}
         self.model.fail(notice);
         self.schedule=None;
         self.started=None;

@@ -25,7 +25,7 @@ fn persistence_is_a_separate_explicit_opt_in() {
     let s=select(&mut c,0);
     assert!(!has_persist(&c));
     assert!(!c.action(Intent::Persist(s),Instant::now()));
-    assert!(c.action(Intent::Confirm(s),Instant::now()));
+    assert!(c.action(Intent::Confirm(s),Instant::now()));wait(&mut c);
     assert!(has_persist(&c));
     assert!(c.action(Intent::Observe(s,true),Instant::now()));
     drain_request(&mut c);
