@@ -172,9 +172,7 @@ fn offline_youtube_menu_and_toolbar_reopen_the_existing_edited_transcript() {
 fn offline_youtube_toolbar_runs_local_speech_without_settings() {
     let argument =
         |key| PathBuf::from(std::env::var_os(key).unwrap_or_else(|| panic!("missing {key}")));
-    let mut h = Harness::new();
     let original = std::fs::read(argument("AKULA_ASR_VIDEO_SAMPLE")).unwrap();
-    let (video, note, _, action) = offline_note(&mut h, &original);
     let keys = [
         "AKULA_ASR_PROBE",
         "AKULA_ASR_FFMPEG",
@@ -182,11 +180,14 @@ fn offline_youtube_toolbar_runs_local_speech_without_settings() {
         "AKULA_ASR_MODEL",
         "AKULA_ASR_VAD",
     ];
-    for (tool, key) in Tool::ALL.into_iter().zip(keys) {
-        h.app
-            .workspace
-            .speech()
-            .send(Command::SetTool(tool, argument(key)));
+    assert_toolbar_recognition(&original, keys.map(argument));
+}
+
+pub(super) fn assert_toolbar_recognition(original: &[u8], tools: [PathBuf; 5]) {
+    let mut h = Harness::new();
+    let (video, note, _, action) = offline_note(&mut h, original);
+    for (tool, path) in Tool::ALL.into_iter().zip(tools) {
+        h.app.workspace.speech().send(Command::SetTool(tool, path));
     }
     wait(&mut h, View::ready);
     h.click(action.x, action.y);
