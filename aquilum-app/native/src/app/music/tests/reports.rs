@@ -1,5 +1,5 @@
 use super::*;
-use super::super::reports::{Period,Phase,Request,calendar::{bounds_at,first_valid}};
+use super::super::reports::{Category,Period,Phase,Request,calendar::{bounds_at,first_valid}};
 use akula_music_storage::{Store,external::{ExternalHistory,Observation,report::worker::{ReportReader,ReaderError}}};
 use chrono::{FixedOffset,Local,NaiveDate,TimeDelta,TimeZone};
 use std::sync::Mutex;
@@ -80,7 +80,7 @@ fn report_reads_only_committed_history_without_player_selection_and_switches_cac
     assert!(!c.action(Intent::Report(Request::Refresh),Instant::now()));
     await_report(&mut c);
     assert_eq!(c.model.report.phase,Phase::Ready);
-    assert!(!c.model.report.report.unwrap().exists);
+    assert!(!c.model.report.report.as_ref().unwrap().report.exists);
     assert!(!path.exists());
     assert!(c.deadline().is_none());
 
@@ -124,7 +124,49 @@ fn report_failure_is_distinct_from_absent_history_and_explicit_refresh_recovers(
     assert!(c.action(Intent::Report(Request::Refresh),Instant::now()));
     await_report(&mut c);
     assert_eq!(c.model.report.phase,Phase::Ready);
-    assert!(!c.model.report.report.unwrap().exists);
+    assert!(!c.model.report.report.as_ref().unwrap().report.exists);
     assert!(!path.exists());
+    drop(c);release_reader(dir.path());
+}
+
+#[test]
+fn ranking_switches_use_one_cached_snapshot_and_refresh_only_on_request() {
+    let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("external-history.sqlite3");
+    let w=Arc::new(Witness::default());
+    let mut c=start(w.clone(),None).with_history_directory(dir.path().to_path_buf());
+    let mut db=ExternalHistory::open(&path).unwrap();
+    let id=db.begin("local").unwrap();
+    let stamp=Local::now().timestamp_millis()-1000;
+    for (seq,ms,title) in [(1,1000,"short"),(2,5000,"long")] {
+        db.append("local",id,Observation{seq,observed_at_ms:stamp,estimated_ms:ms,
+            source:"player",title,artist:"artist",album:"album"}).unwrap();
+    }
+    assert!(c.action(Intent::Report(Request::Refresh),Instant::now()));
+    await_report(&mut c);
+    assert_eq!(c.model.report.phase,Phase::Ready);
+    let first=c.model.report.report.as_ref().unwrap().clone();
+    assert!(c.action(Intent::Report(Request::Select(Period::AllTime)),Instant::now()));
+    for category in Category::ALL {assert!(has_request(&c,Request::Rank(category)));}
+    assert_eq!(c.model.report.ranking().unwrap().entries[0].title,"long");
+    let id=db.begin("local").unwrap();
+    db.append("local",id,Observation{seq:1,observed_at_ms:stamp,estimated_ms:8000,
+        source:"player",title:"new",artist:"other",album:"other album"}).unwrap();
+    assert!(c.action(Intent::Report(Request::Rank(Category::Artists)),Instant::now()));
+    assert_eq!(c.model.report.ranking().unwrap().entries[0].estimated_ms,6000);
+    assert!(c.action(Intent::Report(Request::Rank(Category::Albums)),Instant::now()));
+    assert_eq!(c.model.report.ranking().unwrap().entries[0].album,"album");
+    assert_eq!(c.model.report.totals().unwrap().estimated_ms,6000);
+    assert!(std::sync::Arc::ptr_eq(&first,c.model.report.report.as_ref().unwrap()));
+    assert!(c.deadline().is_none());
+    assert!(c.action(Intent::Report(Request::Refresh),Instant::now()));
+    await_report(&mut c);
+    assert_eq!(c.model.report.totals().unwrap().estimated_ms,14000);
+    assert_eq!(c.model.report.ranking().unwrap().entries[0].album,"other album");
+    assert!(!std::sync::Arc::ptr_eq(&first,c.model.report.report.as_ref().unwrap()));
+    assert!(!c.model.observing);
+    assert_eq!(w.statuses.load(Ordering::Acquire),0);
+    assert_eq!(w.controls.load(Ordering::Acquire),0);
     drop(c);release_reader(dir.path());
 }

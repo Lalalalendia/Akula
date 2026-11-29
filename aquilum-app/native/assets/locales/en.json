@@ -1,5 +1,11 @@
 {
   "musicPreview": {
+    "rankTitle": "Top 10 by estimated playback time",
+    "rankTracks": "Tracks",
+    "rankArtists": "Artists",
+    "rankAlbums": "Albums",
+    "rankEmpty": "No ranked labels in this period.",
+    "rankMore": "Only the first 10 labels are shown.",
     "reportTitle": "Saved music statistics",
     "reportRefresh": "Refresh saved statistics",
     "reportLoading": "Reading committed history…",

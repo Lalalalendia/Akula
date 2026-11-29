@@ -1,10 +1,10 @@
 use super::{button,label,Action,Ids,Intent,Model};
-use super::super::reports::{Period,Phase,Request};
+use super::super::reports::{Period,Phase,Request}; mod ranking;
 use crate::i18n::t;
 use masonry::widgets::Flex;
 
 pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
-    let v=model.report;
+    let v=&model.report;
     if v.phase==Phase::Unavailable{return body;}
     body=body.with_fixed(label(&t("musicPreview.reportTitle")));
     if v.phase!=Phase::Loading {
@@ -17,8 +17,8 @@ pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
         Phase::Ready=>{},
         _=>return body,
     }
-    let Some(report)=v.report else{return body;};
-    if !report.exists {
+    let Some(report)=v.report.as_ref() else{return body;};
+    if !report.report.exists {
         return body.with_fixed(label(&t("musicPreview.reportEmpty")));
     }
     body=body.with_fixed(label(&t("musicPreview.reportScope")));
@@ -40,5 +40,5 @@ pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
             .with_fixed(label(&format!("{}: {}",t("musicPreview.reportLabels"),totals.distinct_labels)))
             .with_fixed(label(&format!("{}: {}",t("musicPreview.reportReceipts"),totals.observations)));
     }
-    body
+    ranking::section(body,v,ids)
 }
