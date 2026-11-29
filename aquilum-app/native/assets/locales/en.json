@@ -1,5 +1,15 @@
 {
   "musicPreview": {
+    "clearTitle": "Manage local music history",
+    "clearArm": "Clear all saved music history…",
+    "clearStopFirst": "Stop observation and finish saving before clearing history.",
+    "clearWarning": "Delete all saved external-player observations for this local profile? This cannot be undone. Music files, notes and exact-audio history are not deleted. Backups and old database pages may retain copies.",
+    "clearConfirm": "Delete saved history permanently",
+    "clearCancel": "Cancel deletion",
+    "clearRunning": "Deleting history. Wait for the database result before closing Music.",
+    "clearRemoved": "Deleted saved observations",
+    "clearBusy": "Another history operation is still active. Stop it and explicitly try again.",
+    "clearFailed": "History deletion could not be confirmed. Refresh statistics before trying again.",
     "continueBackground": "Continue recording in background",
     "backgroundHint": "Continue observing the selected session while Akula is running, even after this dialog closes. A browser session may report other media. Reopen Music to stop.",
     "backgroundRecording": "Music — background recording active",

@@ -1,5 +1,5 @@
 //! Host authorization is deliberately separate from Windows session identity.
-use akula_music_wasapi_lab::external::{Control, MediaStatus, seek_ticks, observation::Observer}; use super::{history::View,reports::{Request,View as ReportView}};
+use akula_music_wasapi_lab::external::{Control, MediaStatus, seek_ticks, observation::Observer}; use super::{history::View,reports::{Request,View as ReportView},maintenance::{Request as ClearRequest,View as ClearView}};
 use akula_music_wasapi_lab::external::worker::{Operation, Token};
 mod receive;
 
@@ -8,7 +8,7 @@ pub(super) enum Intent {
     List,
     Select(Token,usize),
     Confirm(Token),
-    Observe(Token,bool), Persist(Token), Report(Request),
+    Observe(Token,bool), Persist(Token), Report(Request), Maintenance(ClearRequest),
     Status(Token),
     Control(Token,Control),
 }
@@ -49,7 +49,7 @@ pub(super) struct Model {
     pub(super) notice:Notice,
     pub(super) observing:bool,
     pub(super) observation_used:bool,
-    pub(super) observation:Observer, pub(super) history:View, pub(super) report:ReportView,
+    pub(super) observation:Observer, pub(super) history:View, pub(super) report:ReportView, pub(super) maintenance:ClearView,
 }
 
 impl Model {
@@ -63,7 +63,7 @@ impl Model {
                 let (token,names)=self.listing.as_ref()?;
                 (*token==listing && index<names.len()).then_some(Operation::Select{listing,index})
             }
-            Intent::Confirm(_) | Intent::Observe(..) | Intent::Persist(_) | Intent::Report(_)=>None,
+            Intent::Confirm(_) | Intent::Observe(..) | Intent::Persist(_) | Intent::Report(_) | Intent::Maintenance(_)=>None,
             Intent::Status(selection)=>{
                 (self.selected.as_ref()?.token==selection).then_some(Operation::Status{selection})
             }
@@ -114,6 +114,6 @@ impl Model {
     pub(super) fn fail(&mut self,notice:Notice) {
         self.stop_observing();
         let observation=std::mem::take(&mut self.observation);
-        *self=Self{notice,observation,observation_used:self.observation_used,history:self.history,report:self.report.clone(),..Self::default()};
+        *self=Self{notice,observation,observation_used:self.observation_used,history:self.history,report:self.report.clone(),maintenance:self.maintenance,..Self::default()};
     }
 }

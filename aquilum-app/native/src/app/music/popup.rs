@@ -24,7 +24,7 @@ impl App {
         let pressed=action.downcast_ref::<Pressed>().is_some();
         let close=(id==popup.layer && action.downcast_ref::<DialogAnswer>()==Some(&DialogAnswer::Cancel))
             || (id==popup.ids.close && pressed);
-        if close {
+        if close { if popup.controller.model.maintenance.running(){self.popup=Some(Popup::Music(popup));return;}
             if popup.closing || !popup.controller.history_busy() {
                 dialog::close(root,popup.layer);
                 return;

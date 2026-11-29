@@ -62,7 +62,7 @@ impl Reports {
         self.due=None;true
     }
     pub(super) fn close(&mut self) {
-        self.reader=None;self.due=None;
-        if self.view.phase==Phase::Loading{self.view.phase=Phase::Idle;}
+        self.reader=None;self.due=None;self.view.report=None;
+        if self.view.phase!=Phase::Unavailable{self.view.phase=Phase::Idle;}
     }
 }
