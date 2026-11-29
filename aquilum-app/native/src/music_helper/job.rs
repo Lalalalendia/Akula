@@ -100,18 +100,18 @@ impl<'a> JobAttributes<'a> {
             return Err(io::Error::last_os_error());
         }
         let mut list = Self { storage, _values: Box::new([job.0.as_raw_handle()]), _job: job };
-        if unsafe { UpdateProcThreadAttribute(list.as_ptr(), 0, JOB_LIST_ATTRIBUTE,
+        if unsafe { UpdateProcThreadAttribute(list.as_mut_ptr(), 0, JOB_LIST_ATTRIBUTE,
             list._values.as_mut_ptr().cast(), size_of::<RawHandle>(), ptr::null_mut(), ptr::null_mut()) } == 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(list)
     }
-    pub(super) fn as_ptr(&self) -> *mut c_void { self.storage.as_ptr().cast_mut().cast() }
+    pub(super) fn as_mut_ptr(&mut self) -> *mut c_void { self.storage.as_mut_ptr().cast() }
 }
 impl Drop for JobAttributes<'_> {
     fn drop(&mut self) {
         // SAFETY: the initialized attribute list and its values are still alive.
-        unsafe { DeleteProcThreadAttributeList(self.as_ptr()); }
+        unsafe { DeleteProcThreadAttributeList(self.as_mut_ptr()); }
     }
 }
 

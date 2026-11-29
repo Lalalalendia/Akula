@@ -32,6 +32,7 @@ unsafe extern "system" {
         inherit: i32, flags: u32, environment: *const c_void, cwd: *const u16,
         startup: *mut StartupInfo, info: *mut ProcessInfo) -> i32;
     fn ResumeThread(thread: RawHandle) -> u32;
+    fn TerminateProcess(process: RawHandle, exit_code: u32) -> i32;
     fn WaitForSingleObject(handle: RawHandle, timeout: u32) -> u32;
     fn GetCurrentProcess() -> RawHandle;
     fn DuplicateHandle(source: RawHandle, handle: RawHandle, target: RawHandle,
@@ -54,11 +55,11 @@ impl Child {
             .chain(argv.encode_utf16()).chain([0]).collect();
         let parent = exe.parent().unwrap_or_else(|| Path::new("."));
         let cwd: Vec<u16> = parent.as_os_str().encode_wide().chain([0]).collect();
-        let attributes = job.attributes()?;
+        let mut attributes = job.attributes()?;
         // SAFETY: Windows integer/pointer ABI structures, all optional fields zero.
         let mut startup: StartupInfoEx = unsafe { std::mem::zeroed() };
         startup.startup.cb = size_of::<StartupInfoEx>() as u32;
-        startup.attributes = attributes.as_ptr();
+        startup.attributes = attributes.as_mut_ptr();
         let mut info: ProcessInfo = unsafe { std::mem::zeroed() };
         // Creation-time assignment closes the parent-kill gap. No handles
         // inherited; no fallback to post-creation assignment.
@@ -72,8 +73,18 @@ impl Child {
             process: unsafe { OwnedHandle::from_raw_handle(info.process) },
             thread: unsafe { OwnedHandle::from_raw_handle(info.thread) },
         };
-        if !job.contains(&child.process)? { return Err(io::Error::other("created child is not in job")); }
-        Ok(child)
+        match job.contains(&child.process) {
+            Ok(true) => Ok(child),
+            result => {
+                // Unexpected containment failure must not leak a suspended
+                // child even if it is outside the job being tested.
+                unsafe {
+                    TerminateProcess(child.process.as_raw_handle(), 125);
+                    WaitForSingleObject(child.process.as_raw_handle(), 2000);
+                }
+                Err(result.err().unwrap_or_else(|| io::Error::other("created child is not in job")))
+            }
+        }
     }
 
     pub(super) fn resume(&self) -> io::Result<()> {
