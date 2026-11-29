@@ -33,7 +33,7 @@ fn invalid_executable_creation_releases_pins_after_error() {
     fs::write(dir.path().join(HELPER), b"unlocked").unwrap();
 }
 
-fn source_identity(source: &Path) -> io::Result<ImageIdentity> {
+pub(super) fn source_identity(source: &Path) -> io::Result<ImageIdentity> {
     let file = fs::File::open(source)?;
     let size = file.metadata()?.len();
     if !(64..=MAX_IMAGE_BYTES).contains(&size) { return Err(invalid("unexpected CI helper size")); }

@@ -3,7 +3,7 @@
 //! Production Job Object, restricted IPC handles and release identity are not here.
 #[path = "handoff_identity.rs"] mod identity;
 #[path = "handoff_process.rs"] mod process;
-#[path = "handoff_tests.rs"] mod tests;
+#[path = "handoff_tests.rs"] mod tests; #[path = "handoff_stdio.rs"] mod stdio;
 
 use super::{PinnedImage, checked_open, check_ancestors, denied};
 use identity::same_file;
