@@ -23,7 +23,7 @@ pub(super) fn dialog(model:&Model)->(NewWidget<Modal>,Ids) {
 }
 
 pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
-    let close=NewWidget::new(IconButton::new(icons::X,t("common.close")));
+    let close=NewWidget::new(IconButton::new(icons::X,t("musicPreview.close")));
     let mut ids=Ids{close:close.id(),actions:Vec::new()};
     let mut body=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_fixed(label(&t("musicPreview.description")))
@@ -37,8 +37,8 @@ pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
     }
     if let Some(selected)=model.selected.as_ref() {
         let s=&selected.status;
-        for value in [&s.title,&s.artist,&s.album,&s.source] {
-            body=body.with_fixed(label(&safe(value)));
+        for (key,value) in [("musicPreview.track",&s.title),("musicPreview.artist",&s.artist),("musicPreview.album",&s.album),("musicPreview.source",&s.source)] {
+            body=body.with_fixed(label(&format!("{}: {}",t(key),safe(value))));
         }
         body=body.with_fixed(label(&format!("{} · {}",t(playback_key(s.playback)),position(s.position_ticks))));
         if model.idle() {

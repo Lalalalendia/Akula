@@ -651,3 +651,23 @@ test('Windows music witness is scoped and required by the existing Main PR gate'
   assert.match(yaml,/true:success\|false:skipped\) ;;/);
   assert.match(yaml,/Required Windows music lane missing or failed"; exit 1/);
 });
+
+test('opt-in native music preview is scoped, gated and not installed',()=>{
+  const yaml=fs.readFileSync(path.join(__dirname,'../workflows/app-checks.yml'),'utf8');
+  const lane=yaml.split('  music-windows:\n')[1].split('\n  checks:\n')[0];
+  const manifest=fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/Cargo.toml'),'utf8');
+  const script=fs.readFileSync(path.join(__dirname,'../../modules/music/wasapi-lab/scripts/package-windows-preview.ps1'),'utf8');
+  assert.match(manifest,/music-control-preview = \["dep:akula-music-wasapi-lab"\]/);
+  assert.doesNotMatch(manifest.match(/^installed = .*$/m)[0],/music/);
+  assert.ok(yaml.includes('music_preview_required: $'+'{{ steps.scope.outputs.music_preview_required }}'));
+  assert.ok(yaml.includes('aquilum-app/native/src/app/music/'));
+  assert.ok(yaml.includes('modules/music/wasapi-lab/src/external/'));
+  assert.ok(yaml.includes('&& [[ "$music_preview_required" == false ]]'));
+  assert.ok(lane.includes("if: needs.classify.outputs.music_preview_required == 'true'"));
+  assert.ok(lane.includes('package-windows-preview.ps1'));
+  assert.ok(lane.includes('akula-native-music-preview-windows-x64'));
+  assert.match(script,/cargo test --locked.*--features music-control-preview app::music::tests::/);
+  assert.match(script,/cargo build --locked.*--features music-control-preview/);
+  assert.ok(script.includes('Expected six native preview tests'));
+  assert.doesNotMatch(script,/--features installed/);
+});
