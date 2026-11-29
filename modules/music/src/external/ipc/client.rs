@@ -38,8 +38,11 @@ pub struct Client<R, W> {
 
 impl<R: Read, W: Write> Client<R, W> {
     pub fn connect(reader: R, writer: W) -> Result<Self, ClientError> {
-        let owner = NEXT_OWNER.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
-            .map_err(|_| ClientError::Exhausted)?;
+        let owner = loop {
+            let current = NEXT_OWNER.load(Ordering::Acquire);
+            let next = current.checked_add(1).ok_or(ClientError::Exhausted)?;
+            if NEXT_OWNER.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire).is_ok() { break current; }
+        };
         let mut client = Self { reader, writer, owner, next: 1, closed: false, listing: None, selected: None };
         client.exchange(Command::Hello)?;
         Ok(client)
