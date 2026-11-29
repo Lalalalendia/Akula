@@ -13,4 +13,3 @@ pub(in super::super) fn summary(mut body:Flex,model:&Model)->Flex {
     }
     super::history::status(body,model)
 }
-

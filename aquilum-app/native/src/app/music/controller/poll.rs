@@ -1,6 +1,6 @@
 use super::{Controller, Notice, Operation, POLL};
 use akula_music_wasapi_lab::external::worker::Phase;
-use std::time::{Duration,Instant};
+use std::time::Instant;
 
 impl Controller {
     pub(super) fn poll_native(&mut self,now:Instant)->bool {
