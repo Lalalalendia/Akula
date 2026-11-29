@@ -102,7 +102,7 @@ function allowedTextDeltaMigration(before, after, read) {
     "name: Require standalone Text Delta wire and hostile-input tests",
     "if: needs.classify.outputs.text_delta_module_required == 'true'",
     "cargo test --manifest-path modules/text-delta-codec/Cargo.toml -- --nocapture",
-    "    needs: [classify, required-tests, native-frames, shared-labs]",
+    "    needs: [classify, required-tests, native-frames, shared-labs, music-windows]",
     "if [ \"$CLASSIFY_RESULT\" != success ] || [ \"$REQUIRED_RESULT\" != success ]; then"
   ];
   if(!mustHave.every(x=>app.includes(x)))return false;
@@ -161,7 +161,7 @@ function allowedWindowsBetaMigration(before, after, read) {
       !sharedJob.includes('uses: ./.github/workflows/ci-shared-manifest-labs.yml') ||
       !mainGate.includes('    name: Main PR gate') ||
       !mainGate.includes("    if: ${{ always() && github.event_name == 'pull_request' }}") ||
-      !mainGate.includes('    needs: [classify, required-tests, native-frames, shared-labs]') ||
+      !mainGate.includes('    needs: [classify, required-tests, native-frames, shared-labs, music-windows]') ||
       !mainGate.includes('          SHARED_RISKY: ${{') ||
       !mainGate.includes("needs.classify.outputs.owned_windows_beta == 'true'") ||
       !mainGate.includes('          ROUTED_SHARED_RESULT: ${{ needs.shared-labs.result }}') ||
@@ -216,7 +216,7 @@ function allowedLinuxBetaMigration(before, after, read) {
       !sharedJob.includes('uses: ./.github/workflows/ci-shared-manifest-labs.yml') ||
       !mainGate.includes('    name: Main PR gate') ||
       !mainGate.includes("    if: ${{ always() && github.event_name == 'pull_request' }}") ||
-      !mainGate.includes('    needs: [classify, required-tests, native-frames, shared-labs]') ||
+      !mainGate.includes('    needs: [classify, required-tests, native-frames, shared-labs, music-windows]') ||
       !mainGate.includes('          SHARED_RISKY: ${{') ||
       !mainGate.includes("needs.classify.outputs.owned_linux_beta == 'true'") ||
       !mainGate.includes('          ROUTED_SHARED_RESULT: ${{ needs.shared-labs.result }}') ||
@@ -275,7 +275,7 @@ function allowedB1b2bMigration(before, after, read) {
     !required.includes('uses: ./.github/workflows/ci-shared-manifest-labs.yml') ||
     !gate.includes('    name: Main PR gate') ||
     !gate.includes('    if: $'+"{{ always() && github.event_name == 'pull_request' }}") ||
-    !gate.includes('    needs: [classify, required-tests, native-frames, shared-labs]') ||
+    !gate.includes('    needs: [classify, required-tests, native-frames, shared-labs, music-windows]') ||
     !gate.includes("needs.classify.outputs.owned_b1b2b_vm == 'true'") ||
     !gate.includes('          ROUTED_SHARED_RESULT: $'+'{{ needs.shared-labs.result }}') ||
     !gate.includes('if [ "$SHARED_RISKY" = true ]; then') ||
@@ -328,7 +328,7 @@ function allowedB1b3cMigration(before, after, read) {
       !required.includes('uses: ./.github/workflows/ci-shared-manifest-labs.yml') ||
       !gate.includes('    name: Main PR gate') ||
       !gate.includes('    if: $'+"{{ always() && github.event_name == 'pull_request' }}") ||
-      !gate.includes('    needs: [classify, required-tests, native-frames, shared-labs]') ||
+      !gate.includes('    needs: [classify, required-tests, native-frames, shared-labs, music-windows]') ||
       !gate.includes("needs.classify.outputs.owned_b1b3c_fd == 'true'") ||
       !gate.includes('          ROUTED_SHARED_RESULT: $'+'{{ needs.shared-labs.result }}') ||
       !gate.includes('if [ "$SHARED_RISKY" = true ]; then') ||
@@ -371,7 +371,7 @@ function allowedB1c0Migration(prior, current, read) {
      !required.includes('      owned_b1c0_node: $'+"{{ needs.classify.outputs.owned_b1c0_node == 'true' }}") ||
      !gate.includes('    name: Main PR gate') ||
      !gate.includes('    if: $'+"{{ always() && github.event_name == 'pull_request' }}") ||
-     !gate.includes('    needs: [classify, required-tests, native-frames, shared-labs]') ||
+     !gate.includes('    needs: [classify, required-tests, native-frames, shared-labs, music-windows]') ||
      !gate.includes("needs.classify.outputs.owned_b1c0_node == 'true'") ||
      !gate.includes('          ROUTED_SHARED_RESULT: $'+'{{ needs.shared-labs.result }}') ||
      !gate.includes('if [ "$SHARED_RISKY" = true ]; then') ||
