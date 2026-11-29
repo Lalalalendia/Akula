@@ -1,4 +1,4 @@
-use rusqlite::{OptionalExtension, Transaction};
+use rusqlite::{OptionalExtension, Transaction, params};
 use super::StoreError;
 
 pub(super) fn owned_outcome(

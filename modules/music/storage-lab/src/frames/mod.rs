@@ -2,7 +2,7 @@
 mod begin;
 mod write;
 mod read;
-mod totals;
+mod totals; mod numbers;
 pub use totals::FrameTotals;
 
 use akula_music::playback::Ticket;

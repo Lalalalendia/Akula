@@ -1,4 +1,4 @@
-use crate::{Store, StoreError, valid_text};
+use crate::{Store, StoreError, valid_text}; use super::numbers::nonnegative;
 
 /// Lifetime totals of frame-mode sessions only. Do not add these to the
 /// UTC interval query for the same session; the modes are mutually exclusive.
@@ -17,8 +17,8 @@ impl Store {
     pub fn frame_totals(&self, account: &str) -> Result<FrameTotals, StoreError> {
         valid_text(account,128)?;
         Ok(self.conn.query_row(include_str!("totals.sql"),[account], |r| {
-            Ok(FrameTotals { listened_ms:r.get(0)?, sessions_with_audio:r.get(1)?,
-                qualified_sessions:r.get(2)?, qualified_tracks:r.get(3)? })
+            Ok(FrameTotals { listened_ms:nonnegative(r,0)?, sessions_with_audio:nonnegative(r,1)?,
+                qualified_sessions:nonnegative(r,2)?, qualified_tracks:nonnegative(r,3)? })
         })?)
     }
 }
