@@ -262,6 +262,9 @@ jobs:
           cargo test --manifest-path modules/music/Cargo.toml --offline -- --nocapture
           grep -Fx '[workspace]' modules/music/Cargo.toml
           ! grep -q 'aquilum-core' modules/music/Cargo.toml
+          cargo test --locked --manifest-path modules/music/wasapi-lab/Cargo.toml
+          rustup target add x86_64-pc-windows-msvc
+          cargo check --locked --manifest-path modules/music/wasapi-lab/Cargo.toml --target x86_64-pc-windows-msvc --all-targets
 
       # Text Delta is outside the Cargo workspace. Tests execute in the existing
       # mandatory runner and therefore block Main PR gate without another workflow.
