@@ -4,6 +4,8 @@
 use akula_music::playback::Ticket;
 use akula_music::playback::pcm::{Format, PcmBuffer, PcmError};
 
+mod input;
+
 pub const MAX_PACKET_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -54,28 +56,6 @@ impl Pump {
         packet.try_reserve_exact(samples).map_err(|_| PumpError::Allocation)?;
         packet.resize(samples, 0);
         Ok(Self { format, ticket: load, ring, packet, staged: 0, ended: false })
-    }
-
-    pub fn packet_frames(&self) -> usize {
-        self.packet.len() / self.format.channels()
-    }
-
-    pub fn queued_frames(&self) -> usize {
-        self.staged + self.ring.queued_frames()
-    }
-
-    pub fn push(&mut self, ticket: Ticket, pcm: &[i16]) -> Result<usize, PumpError> {
-        self.check(ticket)?;
-        if self.ended {
-            return Err(PumpError::InputEnded);
-        }
-        Ok(self.ring.push(ticket, pcm)?)
-    }
-
-    pub fn end_input(&mut self, ticket: Ticket) -> Result<(), PumpError> {
-        self.check(ticket)?;
-        self.ended = true;
-        Ok(())
     }
 
     /// Host must quiesce the old producer before retagging. Preserve the staged
