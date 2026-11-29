@@ -25,15 +25,7 @@ impl Store {
             [account,id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_,Option<String>>(3)?)),
         ).optional()?.ok_or(StoreError::UnknownSession)?;
-        let outcome = match result.3.as_deref() {
-            None => None,
-            Some("natural_end") => Some(StoredOutcome::NaturalEnd),
-            Some("skipped") => Some(StoredOutcome::Skipped),
-            Some("stopped") => Some(StoredOutcome::Stopped),
-            Some("failed") => Some(StoredOutcome::Failed),
-            Some("interrupted") => Some(StoredOutcome::Interrupted),
-            Some(_) => return Err(StoreError::ForeignDatabase),
-        };
+        let outcome = super::outcome::parse(result.3.as_deref())?;
         Ok(Progress { last_seq:result.0, last_end_utc_ms:result.1,
             track_audio_ms:result.2, outcome })
     }
