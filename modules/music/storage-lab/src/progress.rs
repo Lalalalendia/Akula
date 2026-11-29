@@ -21,19 +21,11 @@ impl Store {
             "SELECT COALESCE(MAX(g.seq),0), MAX(g.end_utc_ms),
                     COALESCE(SUM(g.end_utc_ms-g.start_utc_ms),0), s.outcome
              FROM session s LEFT JOIN segment g ON s.id=g.session_id
-             WHERE s.account=?1 AND s.id=?2 GROUP BY s.id",
+             WHERE s.account=?1 AND s.id=?2 AND NOT EXISTS(SELECT 1 FROM frame_counter f WHERE f.session_id=s.id) GROUP BY s.id",
             [account,id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_,Option<String>>(3)?)),
         ).optional()?.ok_or(StoreError::UnknownSession)?;
-        let outcome = match result.3.as_deref() {
-            None => None,
-            Some("natural_end") => Some(StoredOutcome::NaturalEnd),
-            Some("skipped") => Some(StoredOutcome::Skipped),
-            Some("stopped") => Some(StoredOutcome::Stopped),
-            Some("failed") => Some(StoredOutcome::Failed),
-            Some("interrupted") => Some(StoredOutcome::Interrupted),
-            Some(_) => return Err(StoreError::ForeignDatabase),
-        };
+        let outcome = super::outcome::parse(result.3.as_deref())?;
         Ok(Progress { last_seq:result.0, last_end_utc_ms:result.1,
             track_audio_ms:result.2, outcome })
     }

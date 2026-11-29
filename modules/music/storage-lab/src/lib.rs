@@ -4,16 +4,20 @@
 
 mod sessions;
 mod progress;
+mod open;
+mod frames;
+mod outcome;
+mod ownership;
+pub mod writer;
+pub use frames::{FrameProgress, FrameReceipt, FrameTotals};
 pub use progress::Progress;
 
-use rusqlite::{Connection, TransactionBehavior, named_params};
-use std::path::Path;
-use std::time::Duration;
+use rusqlite::{Connection, named_params};
 
 // Storage is separate from the dependency-free audio domain.
 
 const APPLICATION_ID: i64 = 1095454037;
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -63,41 +67,6 @@ pub struct Store {
 }
 
 impl Store {
-    /// Use a dedicated, local database path selected by the trusted host.
-    /// No implicit interruption of other writers' sessions on open.
-    pub fn open(path: &Path) -> Result<Self, StoreError> {
-        let mut conn = Connection::open(path)?;
-        conn.busy_timeout(Duration::from_secs(2))?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let app: i64 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
-            let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-            match (app, version) {
-                (0, 0) => {
-                    let objects: i64 = tx.query_row(
-                        "SELECT COUNT(*) FROM sqlite_schema",
-                        [],
-                        |r| r.get(0),
-                    )?;
-                    if objects != 0 {
-                        return Err(StoreError::ForeignDatabase);
-                    }
-                    tx.execute_batch(include_str!("schema.sql"))?;
-                }
-                (APPLICATION_ID, VERSION) => {}
-                _ => return Err(StoreError::ForeignDatabase),
-            }
-            tx.commit()?;
-        }
-        let mode: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
-        if !mode.eq_ignore_ascii_case("wal") {
-            return Err(StoreError::ForeignDatabase);
-        }
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        Ok(Self { conn })
-    }
-
     /// [lo, hi), UTC milliseconds; crossfade contributes only once to wall_ms.
     pub fn totals(&self, account: &str, lo: i64, hi: i64) -> Result<Totals, StoreError> {
         valid_text(account, 128)?;

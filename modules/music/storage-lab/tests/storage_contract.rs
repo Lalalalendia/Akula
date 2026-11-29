@@ -129,7 +129,7 @@ fn rejects_foreign_database_and_unknown_schema() {
     drop(db);
     let path = f.0.join("history.sqlite3");
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.pragma_update(None,"user_version",2).unwrap();
+    conn.pragma_update(None,"user_version",3).unwrap();
     drop(conn);
     assert!(matches!(Store::open(&path),Err(StoreError::ForeignDatabase)));
 }
