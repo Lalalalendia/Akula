@@ -1,5 +1,5 @@
 //! Read-only, consistent period totals for estimated external playback.
-mod query; mod snapshot; pub mod ranking;
+mod query; mod snapshot; pub mod ranking; pub mod dashboard;
 pub mod worker;
 
 use super::ExternalTotals;

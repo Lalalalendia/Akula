@@ -6,13 +6,13 @@ use std::{sync::mpsc::{Receiver,SyncSender,TryRecvError,TrySendError},thread::Jo
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum ReaderError { InvalidScope,Spawn,Busy,Closed,Panicked }
 
-pub struct ReportReader {
+pub struct ReportReader<T=Report> {
     send:Option<SyncSender<Bounds>>,
-    receive:Receiver<Result<Report,ReportError>>,
+    receive:Receiver<Result<T,ReportError>>,
     pending:bool,
     handle:Option<JoinHandle<()>>,
 }
-impl ReportReader {
+impl<T> ReportReader<T> {
     pub fn request(&mut self,bounds:Bounds)->Result<(),ReaderError> {
         let send=self.send.as_ref().ok_or(ReaderError::Closed)?;
         if self.pending{return Err(ReaderError::Busy);}
@@ -24,7 +24,7 @@ impl ReportReader {
     }
     pub fn pending(&self)->bool {self.pending}
     /// None is not an empty history: it means no completed response yet.
-    pub fn poll(&mut self)->Result<Option<Result<Report,ReportError>>,ReaderError> {
+    pub fn poll(&mut self)->Result<Option<Result<T,ReportError>>,ReaderError> {
         if !self.pending{return Ok(None);}
         match self.receive.try_recv() {
             Ok(r)=>{self.pending=false;Ok(Some(r))}
@@ -39,6 +39,6 @@ impl ReportReader {
         Ok(true)
     }
 }
-impl Drop for ReportReader {
+impl<T> Drop for ReportReader<T> {
     fn drop(&mut self){self.close();}
 }
