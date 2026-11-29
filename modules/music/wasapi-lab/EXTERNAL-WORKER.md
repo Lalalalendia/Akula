@@ -29,6 +29,7 @@ Eight portable threaded contracts: token revisions, cross-owner tokens,
 invalid/vanished sessions, failed selection/list, rejected command,
 opening/unread response backpressure, stop during blocked call, startup
 failure. Existing pinned windows dependency; no new registry packages
-or workflows. Windows cross-check covers the actual console and backend.
+or workflows. Windows cross-check covers the actual console and backend. See
+[WINDOWS-WITNESS.md](WINDOWS-WITNESS.md) for the standalone CI artifact.
 Real signed-in Yandex playback, performance, search/playlists, exact
 external listening statistics and installed UI still require evidence.

@@ -370,7 +370,7 @@ test('required macOS security suites use exact ownership and still test lock beh
   assert.match(yaml,/--features sync-engine/);
   assert.match(yaml,/B1a\/B1b0\/B1b1 release and approval compatibility/);
   assert.match(yaml,/Node D1\/D1\.5\/D2 scoped read and loopback compatibility/);
-  assert.match(yaml,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(yaml,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 test('native-only lane runs all Native tests and still requires frame-fidelity Main PR gate',()=>{
@@ -390,7 +390,7 @@ test('native-only lane runs all Native tests and still requires frame-fidelity M
     'mixed/Core/root changes retain full workspace');
   assert.match(yaml,/cargo test --workspace --locked/);
   assert.match(yaml,/cargo test -p aquilum-core --features sync-engine --locked/);
-  assert.match(yaml,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(yaml,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 test('Linux first-GUI ACK real-process security moved into the required owner fast lane',()=>{
@@ -412,7 +412,7 @@ test('Linux first-GUI ACK real-process security moved into the required owner fa
     assert.ok(segment.includes(proof),'required Linux ACK security proof: '+proof);
     assert.ok(beta.includes(proof),'original independent AppImage proof remains: '+proof);
   }
-  assert.match(app,/needs: \[classify, required-tests, native-frames, shared-labs\]/,
+  assert.match(app,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/,
     'security stage continues to block Main PR gate on failure');
 });
 
@@ -455,14 +455,14 @@ test('every standalone Rust module has a protected CI owner and executable Cargo
       assert.ok(workflow.includes("if: needs.classify.outputs.music_module_required == 'true'"));
       assert.ok(workflow.includes("|| needs.classify.outputs.music_module_required == 'true'"));
       assert.match(workflow,/name: Require standalone music listening contracts/);
-      assert.match(workflow,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+      assert.match(workflow,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
     }else if(name==='text-delta-codec'){
       assert.equal(matches(policy,manifest),false,'no duplicate top-level Text Delta PR workflow');
       const app=fs.readFileSync(path.join(__dirname,'../workflows/app-checks.yml'),'utf8');
       assert.match(app,/text_delta_module_required: \$\{\{ steps\.scope\.outputs\.text_delta_module_required \}\}/);
       assert.match(app,/name: Require standalone Text Delta wire and hostile-input tests/);
       assert.match(app,/cargo test --manifest-path modules\/text-delta-codec\/Cargo\.toml -- --nocapture/);
-      assert.match(app,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+      assert.match(app,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
     }else assert.equal(matches(policy,manifest),true,'missing direct PR subscription: '+manifest);
     const testLine=new RegExp('^\\s*(?:run:\\s*)?cargo test --manifest-path modules/'+name+'/Cargo\\.toml(?:\\s|$)','m');
     assert.match(workflow,testLine,'standalone crate test must run in owner workflow: '+name);
@@ -631,5 +631,23 @@ test('Node V1 runs inside required Linux gate with nonempty real trust witnesses
       'signed_put_receipt_and_independent_read_survive_process_restart','wrong_bytes_rogue_peer_read_write_confusion_and_revoke_are_denied',
       'damaged_durable_blob_cannot_be_served_or_confirmed']) assert.ok(step.includes(name),name);
   assert.ok(step.includes('set -euo pipefail'));
-  assert.ok(yaml.includes('needs: [classify, required-tests, native-frames, shared-labs]'));
+  assert.ok(yaml.includes('needs: [classify, required-tests, native-frames, shared-labs, music-windows]'));
+});
+
+
+test('Windows music witness is scoped and required by the existing Main PR gate',()=>{
+  const yaml=fs.readFileSync(path.join(__dirname,'../workflows/app-checks.yml'),'utf8');
+  const lane=yaml.split('  music-windows:\n')[1].split('\n  checks:\n')[0];
+  assert.ok(lane.includes("if: github.event_name == 'pull_request' && needs.classify.outputs.music_module_required == 'true'"));
+  assert.match(lane,/runs-on: windows-latest/);
+  assert.match(lane,/persist-credentials: false/);
+  assert.match(lane,/--locked --target x86_64-pc-windows-msvc --manifest-path modules\/music\/wasapi-lab\/Cargo\.toml --lib --test external_contract --test external_worker_contract/);
+  assert.match(lane,/--locked --target x86_64-pc-windows-msvc --manifest-path modules\/music\/storage-lab\/Cargo\.toml/);
+  assert.ok(lane.includes('package-windows-probe.ps1'));
+  assert.ok(lane.includes('if-no-files-found: error'));
+  assert.ok(yaml.includes('MUSIC_REQUIRED: $'+'{{ needs.classify.outputs.music_module_required }}'));
+  assert.ok(yaml.includes('MUSIC_WINDOWS_RESULT: $'+'{{ needs.music-windows.result }}'));
+  assert.ok(yaml.includes('case "$MUSIC_REQUIRED:$MUSIC_WINDOWS_RESULT" in'));
+  assert.match(yaml,/true:success\|false:skipped\) ;;/);
+  assert.match(yaml,/Required Windows music lane missing or failed"; exit 1/);
 });
