@@ -91,6 +91,7 @@ jobs:
           set -euo pipefail
           cargo audit --no-yanked --file aquilum-app/Cargo.lock
           cargo audit --no-yanked --no-fetch --file aquilum-app/host-broker-lab/Cargo.lock
+          cargo audit --no-yanked --no-fetch --file modules/music/storage-lab/Cargo.lock
 
       # Precisely once: when installing this workflow into a base WITHOUT
       # the security watchdog. Existing findings remain visible and unwaived;
@@ -263,6 +264,7 @@ jobs:
           grep -Fx '[workspace]' modules/music/Cargo.toml
           ! grep -q 'aquilum-core' modules/music/Cargo.toml
           cargo test --locked --manifest-path modules/music/wasapi-lab/Cargo.toml
+          cargo test --manifest-path modules/music/storage-lab/Cargo.toml --locked -- --nocapture
           rustup target add x86_64-pc-windows-msvc
           cargo check --locked --manifest-path modules/music/wasapi-lab/Cargo.toml --target x86_64-pc-windows-msvc --all-targets
 

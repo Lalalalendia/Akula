@@ -13,6 +13,8 @@ on:
       - 'aquilum-app/**/Cargo.toml'
       - 'aquilum-app/Cargo.lock'
       - 'aquilum-app/Cargo.toml'
+      - 'modules/music/storage-lab/Cargo.lock'
+      - 'modules/music/storage-lab/Cargo.toml'
       - '.github/workflows/dependency-security.yml'
       - '.github/scripts/dependency-security-gate.cjs'
 
@@ -69,4 +71,5 @@ jobs:
           test -s aquilum-app/host-broker-lab/Cargo.lock
           cargo audit --no-yanked --file aquilum-app/Cargo.lock
           cargo audit --no-yanked --no-fetch --file aquilum-app/host-broker-lab/Cargo.lock
-          echo 'Both Cargo.lock audits PASSED (RustSec)' >> "$GITHUB_STEP_SUMMARY"
+          cargo audit --no-yanked --no-fetch --file modules/music/storage-lab/Cargo.lock
+          echo 'All required Cargo.lock audits PASSED (RustSec)' >> "$GITHUB_STEP_SUMMARY"

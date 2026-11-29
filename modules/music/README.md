@@ -18,3 +18,6 @@ The host must fence stale generation/account/session events before delivery.
 Run: `cargo test --manifest-path modules/music/Cargo.toml --offline`.
 The existing mandatory Application checks runner owns this crate. No separate
 PR workflow, workspace dependency, network or live account test is introduced.
+
+Experimental persistent history lives separately in [storage-lab](storage-lab/README.md).
+The music domain and WASAPI package remain independent of SQLite.
