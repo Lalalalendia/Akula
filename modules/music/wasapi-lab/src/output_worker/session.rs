@@ -1,4 +1,7 @@
-use super::{Command, Device, DeviceFault, OutputPhase, PlaybackError, Snapshot};
+use super::{Device, DeviceFault, OutputPhase, PlaybackError, Snapshot};
+mod control;
+mod seek;
+use seek::SeekState;
 use crate::decode_worker::DecodeWorker;
 use crate::pump::{Pump, Transfer, TransferError};
 use akula_music::playback::{Ticket, pcm::Format, worker::frames::RenderedClock};
@@ -9,6 +12,7 @@ pub(super) struct Session<D> {
     clock: RenderedClock,
     pub(super) snapshot: Snapshot,
     prefill: usize,
+    seek: Option<SeekState>,
 }
 
 impl<D: Device> Session<D> {
@@ -21,37 +25,7 @@ impl<D: Device> Session<D> {
         let mut snapshot = Snapshot::loading(load);
         snapshot.phase = OutputPhase::Ready;
         snapshot.sample_rate = Some(format.rate());
-        Ok(Self { device, pump, clock, snapshot, prefill })
-    }
-
-    pub(super) fn command(&mut self, decoder: &mut DecodeWorker, command: Command) -> Result<(), PlaybackError> {
-        let old = self.snapshot.ticket;
-        let new = command.ticket;
-        if new.owner() != old.owner() || new.session() != old.session()
-            || new.revision() <= old.revision()
-        {
-            return Ok(());
-        }
-        if command.paused {
-            decoder.set_paused(old, true)?;
-            self.device.pause(new)?;
-            self.observe()?;
-            self.clock.authorize(new, false)?;
-            self.snapshot.phase = OutputPhase::Paused;
-        } else {
-            if !matches!(self.snapshot.phase, OutputPhase::Ready | OutputPhase::Paused) {
-                return Err(PlaybackError::Protocol);
-            }
-            self.device.prepare(new)?;
-            self.clock.authorize(new, true)?;
-            self.snapshot.phase = OutputPhase::Priming;
-        }
-        // All queued PCM is from the same uninterrupted source generation.
-        self.snapshot.ticket = new;
-        decoder.retag(new)?;
-        self.pump.retag(new)?;
-        if !command.paused { decoder.set_paused(new, false)?; }
-        Ok(())
+        Ok(Self { device, pump, clock, snapshot, prefill, seek: None })
     }
 
     pub(super) fn active(&self) -> bool {

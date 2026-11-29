@@ -110,3 +110,31 @@ fn local_wav_through_both_native_owners_has_exact_confirmed_frames() {
         thread::sleep(Duration::from_millis(1));
     }
 }
+
+#[test]
+fn native_pcm_wav_seek_discards_prefix_without_endpoint() {
+    use akula_music::playback::Event;
+    let expected: Vec<i16> = (0..4_800).map(|i| i as i16).collect();
+    let fixture = wave(&expected);
+    let mut p = Player::new(NonZeroU64::new(1).unwrap());
+    let track = Track::new(TrackKey::new("lab","seek-wav").unwrap(),100).unwrap();
+    let load = p.replace(vec![track],0).unwrap().ticket();
+    p.receive(load,Event::Ready).unwrap();
+    let seek = p.seek(50).unwrap().ticket();
+    let mut decoder = MediaDecoder::open_local_at(&fixture.0,seek,50).unwrap();
+    let mut actual = Vec::new();
+    let mut out = [0i16;128];
+    let mut ended = false;
+    for _ in 0..500 {
+        match decoder.read_next(seek).unwrap() {
+            DecodeStep::Pending(_) => {
+                let n=decoder.copy_pcm(seek,&mut out).unwrap();
+                actual.extend_from_slice(&out[..n]);
+            }
+            DecodeStep::NoProgress => {}
+            DecodeStep::End => { ended=true; break; }
+        }
+    }
+    assert!(ended);
+    assert_eq!(actual,expected[2_400..]);
+}
