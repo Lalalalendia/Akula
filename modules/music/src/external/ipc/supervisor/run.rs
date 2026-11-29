@@ -85,6 +85,7 @@ pub(super) fn run<O, R, W, D>(
     // Publish failure immediately, but the coordinator remains responsible for
     // cancellation and joining; callers must never reuse this connection.
     phase.store(if reason == Phase::Closed { Phase::Closing } else { reason }.encode(), Ordering::Release);
+    stop.store(true, Ordering::Release);
     drop(commands);
     // No new commands are admitted after drive returns; kill wakes blocked
     // reads/writes. Owner must prove bounded cancellation in platform tests.

@@ -60,7 +60,7 @@ fn one_outstanding_operation_and_no_idle_messages() {
 }
 #[test]
 fn handshake_timeout_requires_no_caller_polling() {
-    let (mut s, w) = start(vec![], vec![], Duration::from_millis(120));
+    let (mut s, w) = start(vec![], vec![], Duration::from_millis(500));
     wait(|| s.phase() == Phase::TimedOut);
     finish(&mut s, &w);
     assert_eq!(commands(&w), vec![Command::Hello]);

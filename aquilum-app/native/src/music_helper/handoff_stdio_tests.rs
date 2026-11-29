@@ -3,7 +3,7 @@ use super::super::tests::source_identity;
 use super::super::super::{pin_for_host, HOST, HELPER, version};
 use std::{fs, io::{Read, Write}, path::PathBuf, sync::mpsc, thread, time::Duration};
 
-const DEADLINE: Duration = Duration::from_secs(8);
+const DEADLINE: Duration = Duration::from_secs(8); #[path = "supervisor_witness.rs"] mod supervisor_witness;
 
 // Independent exact wire witness of AKM1 request Hello (6), reply Ready (9).
 // Client correlation/state-machine coverage remains in akula-music itself.
@@ -87,36 +87,4 @@ fn closing_job_unblocks_pending_helper_read_without_replay() {
     drop(diagnostics);
     assert!(session.wait(0).unwrap().is_some());
     println!("AKULA_MUSIC_PRIVATE_STDIO_CANCEL_PASS blocked_read=1 job_closed=1 child_exited=1 replay=0");
-}
-
-
-#[test]
-#[ignore = "requires source-built Windows music helper from hosted CI"]
-fn real_helper_supervisor_handshake_stop_and_reap() {
-    use akula_music::external::ipc::supervisor::{Owner, Phase, Supervisor, Transport};
-    use std::time::Instant;
-    impl Owner for Session {
-        fn cancel(&mut self) -> io::Result<()> { Session::cancel(self) }
-    }
-    let (dir, session) = fixture();
-    let mut supervisor = Supervisor::start(move || {
-        let mut owner = session;
-        let pipes = owner.take_pipes()?;
-        Ok(Transport { owner, reader: pipes.output, writer: pipes.input, diagnostics: pipes.diagnostics })
-    }, Duration::from_secs(8)).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while supervisor.phase() == Phase::Opening {
-        assert!(Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(supervisor.phase(), Phase::Ready);
-    assert!(fs::OpenOptions::new().write(true).open(dir.path().join(HELPER)).is_err());
-    supervisor.stop();
-    while !supervisor.join_finished() {
-        assert!(Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(supervisor.phase(), Phase::Closed);
-    assert!(fs::OpenOptions::new().write(true).open(dir.path().join(HELPER)).is_ok());
-    println!("AKULA_MUSIC_SUPERVISOR_REAL_PASS ready=1 reaped=1 pins_released=1 native_sessions=0");
 }
