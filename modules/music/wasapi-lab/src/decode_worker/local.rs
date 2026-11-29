@@ -3,7 +3,7 @@ mod open;
 use crate::decoder::{DecodeStep, MediaDecoder};
 use akula_music::playback::{Ticket, pcm::Format};
 
-struct LocalSource {
+pub(crate) struct LocalSource {
     decoder: MediaDecoder,
     generation: Ticket,
 }
