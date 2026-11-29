@@ -1,8 +1,8 @@
 //! Dedicated SQLite owner. Queue admission is not a durable acknowledgment.
-mod run;
+mod run; mod spawn;
 use crate::{FrameProgress, FrameReceipt, StoreError, StoredOutcome};
 use akula_music::{TrackKey, playback::Ticket};
-use std::{path::PathBuf, sync::{Arc, Mutex, mpsc::{self, SyncSender, TrySendError}}, thread::{self, JoinHandle}};
+use std::{sync::{Arc, Mutex, mpsc::{SyncSender, TrySendError}}, thread::JoinHandle};
 
 pub const WRITER_SLOTS: usize = 8;
 
@@ -46,21 +46,6 @@ pub struct FrameWriter {
 }
 
 impl FrameWriter {
-    /// Only fresh persistent IDs are admitted. Reopening an old session
-    /// requires explicit host recovery, never automatic playback adoption.
-    pub fn spawn(path: PathBuf, session: FrameSession) -> Result<Self, WriterError> {
-        let (send, receive)=mpsc::sync_channel(WRITER_SLOTS);
-        let state=Arc::new(Mutex::new(WriterState::Opening));
-        let published=state.clone();
-        let handle=thread::Builder::new().name("akula-music-storage".into())
-            .spawn(move || {
-                let result=run::write(path,session,receive,&published);
-                if result.is_err() { run::publish(&published,WriterState::Failed); }
-                result
-            }).map_err(|_| WriterError::Spawn)?;
-        Ok(Self {send,state,handle:Some(handle),finishing:false})
-    }
-
     pub fn try_checkpoint(&self, receipt: FrameReceipt) -> Result<(), WriterError> {
         self.enqueue(Command::Checkpoint(receipt))
     }

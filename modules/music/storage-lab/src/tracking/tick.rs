@@ -14,13 +14,13 @@ impl TrackedOutput {
         }
         let Some(rate)=s.sample_rate else {
             // No negotiated audio stream means no frame-mode history row.
-            if joined { self.completed=Some(None); return Ok(TrackingState::Complete(None)); }
+            if joined { self.lease=None; self.completed=Some(None); return Ok(TrackingState::Complete(None)); }
             return Ok(TrackingState::Opening);
         };
         let value=FrameReceipt {ticket:s.ticket,sample_rate:rate,confirmed_frames:s.confirmed_frames};
         if self.writer.is_none() { self.open(rate)?; }
         let w=self.writer.as_mut().ok_or(TrackingError::Protocol)?;
-        // Join probe first, including panic before a Failed state could publish.
+        // Probe join first, including unreported panic.
         let writer_done=w.join_finished().map_err(|_|TrackingError::Storage)?;
         let state=w.state();
         let committed=match state {
@@ -39,15 +39,14 @@ impl TrackedOutput {
             if writer_done {
                 let Some(p)=committed else { return Ok(TrackingState::Finishing(None)); };
                 if !matches_final(p,last,outcome) { return Err(TrackingError::Protocol); }
-                self.completed=Some(Some(p));
+                self.lease=None; self.completed=Some(Some(p));
                 return Ok(TrackingState::Complete(Some(p)));
             }
             return Ok(TrackingState::Finishing(committed));
         }
         if writer_done { return Err(TrackingError::Storage); }
         if !self.admitted { return Ok(TrackingState::Opening); }
-        // Finalize only after the stable terminal snapshot AND successful
-        // output/decoder join. While cleanup is pending, checkpoint normally.
+        // Finalize only after stable terminal snapshot and output/decoder join.
         if joined {
             let outcome=outcome.ok_or(TrackingError::Protocol)?;
             match w.try_finish(value,outcome) {
@@ -88,9 +87,10 @@ impl TrackedOutput {
     fn open(&mut self,rate:u32)->Result<(),TrackingError> {
         let s=self.session.take().ok_or(TrackingError::Protocol)?;
         let path=self.path.take().ok_or(TrackingError::Protocol)?;
-        let w=FrameWriter::spawn(path,FrameSession {account:s.account,id:s.id,
-            track:s.track.key().clone(),duration_ms:s.track.duration_ms() as i64,
-            load:s.load,sample_rate:rate}).map_err(|_|TrackingError::Storage)?;
+        let session=FrameSession {account:s.account,id:s.id,track:s.track.key().clone(),
+            duration_ms:s.track.duration_ms() as i64,load:s.load,sample_rate:rate};
+        let w=match &self.lease {Some(l)=>FrameWriter::spawn_managed(l.clone(),session),None=>FrameWriter::spawn(path,session)}
+            .map_err(|_|TrackingError::Storage)?;
         self.writer=Some(w);
         Ok(())
     }
