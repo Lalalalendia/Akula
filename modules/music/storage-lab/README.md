@@ -3,10 +3,9 @@
 This package carries the prior SQLite branch's storage implementation,
 isolated from the dependency-free akula-music domain and WASAPI lab. It
 uses the existing application-pinned rusqlite 0.41.1 bundled backend.
-The initial lock is a candidate subset of the application resolution,
-including target-specific dependencies and possibly unified feature
-edges. Cargo --locked must verify it; any proposed lock diff is diagnostic
-only and fails CI. Both the existing required dependency audit and the
+The lock retains application-pinned versions with Cargo's actual standalone
+resolution: the first CI run removed unified workspace-only dependencies.
+Every build remains --locked; a lock mismatch fails CI. Both the existing required dependency audit and the
 periodic RustSec watchdog audit this standalone lock.
 
 Dedicated local SQLite database. WAL, FULL synchronous, foreign keys,
