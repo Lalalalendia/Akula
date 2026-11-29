@@ -3,7 +3,7 @@ use super::super::{App,Popup};
 use crate::ui::{dialog::{self,DialogAnswer},widgets::Pressed};
 use masonry::{app::RenderRoot,core::{ErasedAction,WidgetId}};
 use std::time::Instant;
-mod tick; mod parking;
+mod tick; mod parking; mod search;
 
 impl App {
     pub(in super::super) fn open_music(&mut self,root:&mut RenderRoot) {
@@ -21,10 +21,10 @@ impl App {
     pub(in super::super) fn on_music_action(&mut self,root:&mut RenderRoot,id:WidgetId,action:&ErasedAction,
         mut popup:Box<MusicPopup>)
     {
-        let pressed=action.downcast_ref::<Pressed>().is_some();
+        if popup.edit_search(root,id,action){self.popup=Some(Popup::Music(popup));return;} let pressed=action.downcast_ref::<Pressed>().is_some();
         let close=(id==popup.layer && action.downcast_ref::<DialogAnswer>()==Some(&DialogAnswer::Cancel))
             || (id==popup.ids.close && pressed);
-        if close {
+        if close { if popup.controller.model.maintenance.running(){self.popup=Some(Popup::Music(popup));return;}
             if popup.closing || !popup.controller.history_busy() {
                 dialog::close(root,popup.layer);
                 return;

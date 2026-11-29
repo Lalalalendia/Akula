@@ -6,17 +6,17 @@ const SAMPLE_INTERVAL:Duration=Duration::from_secs(5);
 impl Controller {
     pub(in super::super) fn with_history_directory(mut self,dir:PathBuf)->Self {
         self.history.configure(dir.clone());self.model.history=self.history.view();
-        self.reports.configure(dir);self.model.report=self.reports.view();self
+        self.reports.configure(dir.clone());self.model.report=self.reports.view();self.maintenance.configure(dir.clone());self.model.maintenance=self.maintenance.view();self.browser.configure(dir);self.model.browser=self.browser.view();self
     }
     pub(in super::super) fn history_busy(&self)->bool {self.history.busy()}
     pub(in super::super) fn history_failed(&self)->bool {self.history.view().phase==Phase::Failed}
     pub(in super::super) fn request_close(&mut self,now:Instant) {
         self.fail(Notice::Ready);
         self.history.stop(now);self.model.history=self.history.view();
-        self.reports.close();self.model.report=self.reports.view();
+        self.reports.close();self.model.report=self.reports.view();self.browser.close();self.model.browser=self.browser.view();
     }
 
-    pub(in super::super) fn poll(&mut self,now:Instant)->bool {
+    pub(super) fn poll_recording(&mut self,now:Instant)->bool {
         let report_changed=self.reports.poll(now);
         let before=self.model.history;
         let could_sample=self.history.can_sample();

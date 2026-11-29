@@ -55,7 +55,7 @@ consent is for the selected session, not a verified Yandex account.
 Controls discard the preceding baseline, with no automatic command retry.
 The external player owns playback and can change session contents.
 
-Twenty-one native feature tests use a threaded fake backend and real UI card
+Twenty-nine native feature tests use a threaded fake backend and real UI card
 construction: explicit confirmation, stale/foreign tokens, single
 readback after rejection, source-change/session-loss fence, timeout,
 seek/display/locales, opt-in/out, stale selections, bounded polling, persistence consent,
@@ -63,7 +63,9 @@ confirmed SQLite commits, failure recovery, asynchronous drain, local
 calendar boundaries, read-only report refresh, cached period and category
 selection, consistent totals/rankings until explicit refresh, explicit
 background admission, committed observations across dialog ownership transfer,
-and source-loss stop with no replacement or retries.
+source-loss stop with no replacement or retries, explicit deletion confirmation,
+recording admission fence, cached report invalidation, busy-owner refusal,
+history reader handoff, bounded page navigation, draft filtering and admission.
 The separate portable observation reducer credits only plausible forward
 position changes between timely Playing reports with identical source,
 title, artist and album; slow reads, pauses, jumps and long gaps break
@@ -95,8 +97,24 @@ album labels are excluded from their own rankings. Period/category
 selection uses cached results without another query. The read
 worker has process-wide admission retained through detached completion;
 no player selection, history creation or collection is required to read.
-History deletion UI, restart consent policy and real GUI background witness
-remain follow-ups. The tests do not prove live Yandex/physical audio or
+Manage local music history provides a separate confirmation and cancel action.
+Only after recording and its writer drain stop may the user confirm whole-scope
+logical deletion. A one-shot background task obtains the same recorder lock;
+active owners are refused. While deletion is pending, the dialog remains open,
+new sampling and report refresh are rejected, and cached totals/rankings are
+invalidated. On success, reset the local volatile estimate and show the committed
+number of removed observations. No automatic retry or new collection, no
+secure erase of old database pages/backups. Browse saved history opens a distinct, read-only mode after observation and
+writer drain stop. It releases the idle dashboard worker and waits for actual
+teardown before acquiring the shared reader lease. Search is explicit, literal,
+ASCII-case-insensitive with a 256-byte cap; choose track, artist, album or all
+fields and a local calendar period. Newest-first pages contain 25 committed
+receipts (not track plays), with at most 32 previous-page requests retained.
+Back waits for reader teardown before enabling dashboard refresh. No
+collection, play commands or deletion in browse mode. Missing/empty history
+and read errors are distinct. Each page is a new committed snapshot, not an
+archive-wide transaction. Restart consent policy, individual receipt deletion,
+Unicode case folding and real GUI background witness remain follow-ups. The tests do not prove live Yandex/physical audio or
 a rendered GUI interaction. The required Windows music lane compiles
 the actual installed-feature app, executes these tests, builds a separate
 x64 dev EXE with debug symbols disabled, checks its PE architecture and

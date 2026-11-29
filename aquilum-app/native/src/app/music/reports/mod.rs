@@ -5,7 +5,7 @@ use chrono::Local;
 use std::{path::PathBuf,sync::Arc,time::{Duration,Instant}};
 
 const POLL:Duration=Duration::from_millis(100);
-mod view; pub(super) use view::{Category,Period,Phase,Request,View};
+mod view; mod release; pub(super) use view::{Category,Period,Phase,Request,View};
 #[derive(Default)]
 pub(super) struct Reports {
     directory:Option<PathBuf>,
@@ -62,7 +62,7 @@ impl Reports {
         self.due=None;true
     }
     pub(super) fn close(&mut self) {
-        self.reader=None;self.due=None;
-        if self.view.phase==Phase::Loading{self.view.phase=Phase::Idle;}
+        self.reader=None;self.due=None;self.view.report=None;
+        if self.view.phase!=Phase::Unavailable{self.view.phase=Phase::Idle;}
     }
 }

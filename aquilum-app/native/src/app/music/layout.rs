@@ -1,5 +1,5 @@
 use super::model::{Intent,Model};
-mod observation; mod reports;
+mod observation; mod reports; mod maintenance; mod content; mod browse;
 use akula_music_wasapi_lab::external::{Control,MediaStatus,seek_ticks};
 use masonry::{accesskit::Role,core::{NewWidget,PropertySet,WidgetId},kurbo::Size,layout::Length,
     properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
@@ -12,7 +12,7 @@ pub(super) enum Action {Worker(Intent),OpenOfficial,Background}
 
 pub(super) struct Ids {
     pub(super) close:WidgetId,
-    pub(super) actions:Vec<(WidgetId,Action)>,
+    pub(super) actions:Vec<(WidgetId,Action)>, pub(super) search:Option<browse::SearchField>,
 }
 
 pub(super) fn title()->String {t("musicPreview.title")}
@@ -25,47 +25,13 @@ pub(super) fn dialog(model:&Model)->(NewWidget<Modal>,Ids) {
 
 pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
     let close=NewWidget::new(IconButton::new(icons::X,t("musicPreview.close")));
-    let mut ids=Ids{close:close.id(),actions:Vec::new()};
-    let mut body=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_fixed(label(&t("musicPreview.description")))
-        .with_fixed(button(&t("musicPreview.openOfficial"),Action::OpenOfficial,&mut ids))
-        .with_fixed(label(&t(model.notice.key())));
-    body=reports::section(observation::summary(body,model),model,&mut ids);
-    if model.pending.is_some() {
-        body=body.with_fixed(label(&t("musicPreview.waiting")));
-    }
-    if model.idle() {
-        body=body.with_fixed(button(&t("musicPreview.list"),Action::Worker(Intent::List),&mut ids));
-    }
-    if let Some(selected)=model.selected.as_ref() {
-        let s=&selected.status;
-        for (key,value) in [("musicPreview.track",&s.title),("musicPreview.artist",&s.artist),("musicPreview.album",&s.album),("musicPreview.source",&s.source)] {
-            body=body.with_fixed(label(&format!("{}: {}",t(key),safe(value))));
-        }
-        body=body.with_fixed(label(&format!("{} · {}",t(playback_key(s.playback)),observation::position(s.position_ticks))));
-        body=observation::toggle(body,model,selected,&mut ids);
-        if model.idle() {
-            body=body.with_fixed(button(&t("musicPreview.refresh"),Action::Worker(Intent::Status(selected.token)),&mut ids));
-            if !selected.approved {
-                body=body.with_fixed(label(&t("musicPreview.confirmHint")))
-                    .with_fixed(button(&t("musicPreview.confirm"),Action::Worker(Intent::Confirm(selected.token)),&mut ids));
-            } else {
-                for (key,cmd) in controls(s) {
-                    body=body.with_fixed(button(&t(key),Action::Worker(Intent::Control(selected.token,cmd)),&mut ids));
-                }
-            }
-        }
-    } else if model.idle() && let Some((listing,names))=&model.listing {
-        if names.is_empty(){body=body.with_fixed(label(&t("musicPreview.empty")));}
-        for (i,name) in names.iter().enumerate() {
-            body=body.with_fixed(button(&format!("{}: {}",i+1,safe(name)),Action::Worker(Intent::Select(*listing,i)),&mut ids));
-        }
-    }
+    let mut ids=Ids{close:close.id(),actions:Vec::new(),search:None};
+    let body=content::body(model,&mut ids);
     let body=NewWidget::new(body).with_props(PropertySet::new()
         .with(Gap::new(Length::px(size::SPACE_8)))
         .with(Padding::all(Length::px(size::DIALOG_PADDING))));
     let card=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_fixed(header(&title(),Some(close)))
+        .with_fixed(header(&title(),if model.maintenance.running(){None}else{Some(close)}))
         .with(NewWidget::new(ScrollArea::new(body)),1.0);
     (NewWidget::new(card),ids)
 }
