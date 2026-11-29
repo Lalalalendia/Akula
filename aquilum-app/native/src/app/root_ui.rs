@@ -14,7 +14,7 @@ impl App {
         let widget = self.build_ui();
         root.set_default_properties(Arc::new(theme::default_properties()));
         root.edit_widget_with_tag(ROOT_TAG, |mut slot| Slot::set_child(&mut slot, widget));
-        self.render_panel(root);
+        self.render_panel(root); #[cfg(all(windows, feature = "music-control-preview"))] self.restore_music_rail(root);
     }
 
     pub(in crate::app) fn restyle(&mut self, root: &mut RenderRoot, fonts: bool) {

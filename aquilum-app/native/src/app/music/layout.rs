@@ -8,7 +8,7 @@ use crate::ui::{dialog::{CardSize,Modal,header},icons,scroll::ScrollArea,text::s
     tokens::size,widgets::{IconButton,Label,Leading,TextButton,Variant}};
 
 #[derive(Clone,Copy)]
-pub(super) enum Action {Worker(Intent),OpenOfficial}
+pub(super) enum Action {Worker(Intent),OpenOfficial,Background}
 
 pub(super) struct Ids {
     pub(super) close:WidgetId,

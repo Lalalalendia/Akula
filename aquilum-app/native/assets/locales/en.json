@@ -1,5 +1,10 @@
 {
   "musicPreview": {
+    "continueBackground": "Continue recording in background",
+    "backgroundHint": "Continue observing the selected session while Akula is running, even after this dialog closes. A browser session may report other media. Reopen Music to stop.",
+    "backgroundRecording": "Music — background recording active",
+    "backgroundDraining": "Music — finishing background history",
+    "backgroundStopped": "Music — background recording stopped",
     "rankTitle": "Top 10 by estimated playback time",
     "rankTracks": "Tracks",
     "rankArtists": "Artists",

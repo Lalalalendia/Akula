@@ -3,12 +3,15 @@ use super::super::{App,Popup};
 use crate::ui::{dialog::{self,DialogAnswer},widgets::Pressed};
 use masonry::{app::RenderRoot,core::{ErasedAction,WidgetId}};
 use std::time::Instant;
+mod tick; mod parking;
 
 impl App {
     pub(in super::super) fn open_music(&mut self,root:&mut RenderRoot) {
         if self.popup.is_some(){return;}
-        let controller=Controller::open(Instant::now())
-            .with_history_directory(self.workspace.data_dir.clone());
+        let controller=if let Some(controller)=self.music_background.take() {
+            self.sync_music_rail(root);controller
+        } else {Controller::open(Instant::now())
+            .with_history_directory(self.workspace.data_dir.clone())};
         let (layer,ids)=layout::dialog(&controller.model);
         let id=layer.id();
         super::super::ui_actions::mount_modal(root,layer,id);
@@ -34,6 +37,7 @@ impl App {
             && let Some((_,command))=popup.ids.actions.iter().find(|(widget,_)|*widget==id)
         {
             match *command {
+                Action::Background=>{self.park_music(root,popup);return;}
                 Action::OpenOfficial=>{crate::system::open_url("https://music.yandex.ru/");}
                 Action::Worker(intent)=>{
                     if popup.controller.action(intent,Instant::now()){popup.refresh(root);}
@@ -41,23 +45,5 @@ impl App {
             }
         }
         self.popup=Some(Popup::Music(popup));
-    }
-
-    pub(in super::super) fn poll_music(&mut self,root:&mut RenderRoot,now:Instant) {
-        let Some(Popup::Music(popup))=&mut self.popup else{return;};
-        let changed=popup.controller.poll(now);
-        if popup.closing && !popup.controller.history_busy() {
-            if popup.controller.history_failed() {
-                popup.closing=false;popup.refresh(root);
-            } else {
-                dialog::close(root,popup.layer);self.popup=None;
-            }
-            return;
-        }
-        if changed{popup.refresh(root);}
-    }
-
-    pub(in super::super) fn music_deadline(&self)->Option<Instant> {
-        match &self.popup {Some(Popup::Music(popup))=>popup.controller.deadline(),_=>None}
     }
 }
