@@ -38,8 +38,7 @@ external player. A timed-out native call can still hold the admission.
 Uses existing ExternalWorker with process-wide native admission,
 revision-scoped list and selected tokens, one pending operation, no
 automatic retry/fallback. User approval is additional UI state, not an
-OS/session-identity guarantee. No persistent metadata or account state,
-no exact-frame credit, no SQLite call or synchronous WinRT call on the
+OS/session-identity guarantee. No credentials, provider account state or exact-frame credit, no SQLite call or synchronous WinRT call on the
 UI thread. Poll only while opening or handling a request (100 ms);
 15 s host timeout abandons the request and stops the worker without
 forcing cancellation of a native call. No idle host polling by default. After explicit selection/confirmation,
@@ -49,18 +48,31 @@ Stop, re-list, session loss, timeout or closing the window stops sampling.
 Controls discard the preceding baseline, with no automatic command retry.
 The external player owns playback and can change session contents.
 
-Nine native feature tests use a threaded fake backend and real UI card
+Thirteen native feature tests use a threaded fake backend and real UI card
 construction: explicit confirmation, stale/foreign tokens, single
 readback after rejection, source-change/session-loss fence, timeout,
-seek/display/locales, opt-in/out, stale selections and bounded polling.
+seek/display/locales, opt-in/out, stale selections, bounded polling, persistence consent,
+confirmed SQLite commits, failure recovery and asynchronous drain.
 The separate portable observation reducer credits only plausible forward
 position changes between timely Playing reports with identical source,
 title, artist and album; slow reads, pauses, jumps and long gaps break
 credit. There are at most 256 distinct metadata labels per window; a plus
 sign indicates additional labels. This is volatile estimated playback
 progress, NOT audible output or verified plays. Pauses or seeks hidden
-between samples are unknowable. No data are written to SQLite or the
-vault; closing the dialog discards the estimate. The tests do not prove live Yandex/physical audio or
+between samples are unknowable. The ordinary estimate stays in memory. An additional explicit Save
+estimated statistics on this device action enables local history. It
+uses the app data directory (not the vault), external-history.sqlite3
+and its cooperative owner lock, local scope, and one unacknowledged
+receipt at a time. Each timely positive delta is rounded down separately;
+its UTC report timestamp and metadata are committed by a dedicated
+SQLite thread. No exact audio, account linkage or inferred listening
+interval. Sampling waits for durable acknowledgment. The dialog shows
+committed/admitted receipt counts, and stop drains the current receipt.
+First close stops observation and drains asynchronously; closing again
+or terminating the process can leave writes unconfirmed. Errors stop
+persistence and remain visible; voluntary in-memory observation is still
+available. Period totals, history deletion UI and closed-window tracking
+are follow-ups, not part of this candidate. The tests do not prove live Yandex/physical audio or
 a rendered GUI interaction. The required Windows music lane compiles
 the actual installed-feature app, executes these tests, builds a separate
 x64 dev EXE with debug symbols disabled, checks its PE architecture and

@@ -1,26 +1,13 @@
 use super::{Controller, Notice, Operation, POLL};
 use akula_music_wasapi_lab::external::worker::Phase;
-use std::time::{Duration,Instant};
-
-const OBSERVE_INTERVAL:Duration=Duration::from_secs(5);
+use std::time::Instant;
 
 impl Controller {
-    fn after_status(&mut self,is_status:bool,started:Option<Instant>,now:Instant) {
-        if !self.model.observing {return;}
-        let Some(s)=self.model.selected.as_ref().filter(|s|s.approved) else {
-            self.model.stop_observing();return;
-        };
-        if is_status && let Some(started)=started {
-            self.model.observation.observe(&s.status,started,now);
-        }
-        self.next_sample=Some(now+OBSERVE_INTERVAL);
-    }
-
-    pub(in super::super) fn poll(&mut self,now:Instant)->bool {
+    pub(super) fn poll_native(&mut self,now:Instant)->bool {
         let Some((due,expires))=self.schedule else {
             if self.next_sample.is_some_and(|due|now>=due) {
                 self.next_sample=None;
-                if self.model.observing && self.model.idle()
+                if self.model.observing && self.model.idle() && self.history.can_sample()
                     && let Some(s)=self.model.selected.as_ref().filter(|s|s.approved)
                 {
                     self.send(Operation::Status{selection:s.token},now);

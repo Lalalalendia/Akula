@@ -1,5 +1,5 @@
 //! Host authorization is deliberately separate from Windows session identity.
-use akula_music_wasapi_lab::external::{Control, MediaStatus, seek_ticks, observation::Observer};
+use akula_music_wasapi_lab::external::{Control, MediaStatus, seek_ticks, observation::Observer}; use super::history::View;
 use akula_music_wasapi_lab::external::worker::{Operation, Token};
 mod receive;
 
@@ -8,7 +8,7 @@ pub(super) enum Intent {
     List,
     Select(Token,usize),
     Confirm(Token),
-    Observe(Token,bool),
+    Observe(Token,bool), Persist(Token),
     Status(Token),
     Control(Token,Control),
 }
@@ -49,7 +49,7 @@ pub(super) struct Model {
     pub(super) notice:Notice,
     pub(super) observing:bool,
     pub(super) observation_used:bool,
-    pub(super) observation:Observer,
+    pub(super) observation:Observer, pub(super) history:View,
 }
 
 impl Model {
@@ -63,7 +63,7 @@ impl Model {
                 let (token,names)=self.listing.as_ref()?;
                 (*token==listing && index<names.len()).then_some(Operation::Select{listing,index})
             }
-            Intent::Confirm(_) | Intent::Observe(..)=>None,
+            Intent::Confirm(_) | Intent::Observe(..) | Intent::Persist(_)=>None,
             Intent::Status(selection)=>{
                 (self.selected.as_ref()?.token==selection).then_some(Operation::Status{selection})
             }
@@ -114,6 +114,6 @@ impl Model {
     pub(super) fn fail(&mut self,notice:Notice) {
         self.stop_observing();
         let observation=std::mem::take(&mut self.observation);
-        *self=Self{notice,observation,observation_used:self.observation_used,..Self::default()};
+        *self=Self{notice,observation,observation_used:self.observation_used,history:self.history,..Self::default()};
     }
 }

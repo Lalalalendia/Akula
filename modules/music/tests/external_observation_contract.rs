@@ -92,3 +92,19 @@ fn metadata_memory_is_bounded_and_repeated_labels_deduplicate() {
     let huge="x".repeat(2049);
     assert!(!observe(&mut o,b,3_010_000,&huge,0,"playing"));
 }
+
+#[test]
+fn durable_delta_is_per_sample_and_never_uses_cumulative_fractional_carry() {
+    let b=Instant::now();let mut o=Observer::default();
+    let mut s=report("a",0,"playing");
+    assert_eq!(o.observe_delta_ms(&s,at(b,0),at(b,100)),0);
+    s.position_ticks=19_999;
+    assert_eq!(o.observe_delta_ms(&s,at(b,5000),at(b,5100)),1);
+    s.position_ticks=39_998;
+    assert_eq!(o.observe_delta_ms(&s,at(b,10000),at(b,10100)),1);
+    assert_eq!(o.summary().progress_ms,3);
+    o.break_chain();s.title="b".into();
+    assert_eq!(o.observe_delta_ms(&s,at(b,15000),at(b,15100)),0);
+    s.position_ticks+=50_000_000;
+    assert_eq!(o.observe_delta_ms(&s,at(b,20000),at(b,20100)),4900);
+}

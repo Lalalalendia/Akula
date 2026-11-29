@@ -1,6 +1,6 @@
 //! Bounded, approximate progress from a selected external player's reports.
 //! Never produces a rendered-frame ListenRecord or a provider track ID.
-use super::MediaStatus;
+use super::MediaStatus; mod receipt;
 use std::{collections::BTreeSet,time::{Duration,Instant}};
 
 const MAX_LABELS:usize=256;
