@@ -8,7 +8,7 @@ mod open;
 mod frames;
 mod outcome;
 mod ownership;
-pub mod writer; pub mod tracking;
+pub mod writer; pub mod tracking; pub mod managed;
 pub use frames::{FrameProgress, FrameReceipt, FrameTotals};
 pub use progress::Progress;
 
@@ -17,7 +17,7 @@ use rusqlite::{Connection, named_params};
 // Storage is separate from the dependency-free audio domain.
 
 const APPLICATION_ID: i64 = 1095454037;
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 #[derive(Debug)]
 pub enum StoreError {
