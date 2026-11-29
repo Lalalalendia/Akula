@@ -9,7 +9,6 @@ pub(crate) enum Tool {
     Model,
     Vad,
 }
-
 impl Tool {
     pub(crate) const ALL: [Self; 5] = [
         Self::Probe,
@@ -53,4 +52,5 @@ pub(crate) enum Command {
     Export(JobId, PathBuf),
     CaptionPage(Arc<playback::Attached>, i64),
     Action(Action), Transcript(super::transcript::Request), Shutdown,
+    VideoTranscript(super::transcript::VideoRequest),
 }

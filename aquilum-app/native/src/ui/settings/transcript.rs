@@ -1,5 +1,5 @@
-mod card;
-mod preview; mod playback;
+mod card; mod form;
+mod preview; mod playback; mod video; mod events;
 
 use crate::i18n::t;
 use crate::ui::dialog::{CardSize, DialogAnswer, Modal};
@@ -18,11 +18,12 @@ use masonry::widgets::Flex;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Button {
     Close,
+    Install,
     Page(i64),
     Edit(edits::CueId),
     Jump(i64),
@@ -33,7 +34,8 @@ pub(crate) enum Button {
 
 pub(crate) struct Editor {
     layer: Option<WidgetId>,
-    job: JobId,
+    job: Option<JobId>,
+    video: Option<video::Video>,
     page: Option<edits::Page>,
     edit: Option<(edits::Row, String)>,
     pending: Option<Receiver<Response>>,
@@ -56,12 +58,21 @@ impl Editor {
     }
 
     fn with_task(dispatcher: &Dispatcher, job: JobId, task: Task) -> (NewWidget<Modal>, Self) {
+        Self::with_request(Some(job), dispatcher.transcript(job, task), None)
+    }
+
+    fn with_request(
+        job: Option<JobId>,
+        pending: Receiver<Response>,
+        video: Option<video::Video>,
+    ) -> (NewWidget<Modal>, Self) {
         let mut editor = Self {
             layer: None,
             job,
+            video,
             page: None,
             edit: None,
-            pending: Some(dispatcher.transcript(job, task)),
+            pending: Some(pending),
             error: None,
             media: None,
             pending_playback: None,
@@ -83,122 +94,6 @@ impl Editor {
 
     pub(crate) fn layer(&self) -> WidgetId {
         self.layer.expect("transcript modal has a layer")
-    }
-
-    pub(crate) fn action(
-        &mut self,
-        root: &mut RenderRoot,
-        dispatcher: &Dispatcher,
-        id: WidgetId,
-        action: &ErasedAction,
-    ) -> bool {
-        let button = if id == self.layer()
-            && action.downcast_ref::<DialogAnswer>() == Some(&DialogAnswer::Cancel)
-        {
-            Button::Close
-        } else if let (Some(_), Some(button)) =
-            (action.downcast_ref::<Pressed>(), self.buttons.get(&id))
-        {
-            *button
-        } else {
-            return false;
-        };
-        if button == Button::Close && self.edit.is_none() {
-            return true;
-        }
-        if self.pending.is_some() {
-            return false;
-        }
-        self.error = None;
-        match button {
-            Button::Close => {
-                root.focus_on(self.input.map(Handle::id));
-                return false;
-            }
-            Button::Page(number) if self.edit.is_none() => {
-                self.pending = Some(dispatcher.transcript(self.job, Task::Page(number)));
-            }
-            Button::Edit(id) => {
-                if let Some(row) = self
-                    .page
-                    .as_ref()
-                    .and_then(|page| page.rows.iter().find(|row| row.id == id))
-                {
-                    self.edit = Some((row.clone(), row.cue.text.clone()));
-                }
-            }
-            Button::Save => {
-                if let Some((row, draft)) = self.edit.as_mut() {
-                    if let Some(input) = self.input.and_then(|input| input.get(root)) {
-                        *draft = input.inner().text();
-                    }
-                    self.pending = Some(
-                        dispatcher
-                            .transcript(self.job, Task::Save(row.id, row.revision, draft.clone())),
-                    );
-                }
-            }
-            Button::Discard => self.edit = None,
-            Button::Jump(_) | Button::Toggle => {
-                self.capture_draft(root);
-                if self.media.is_some() {
-                    self.play(button);
-                } else {
-                    self.pending_playback = Some(button);
-                    self.pending = Some(dispatcher.transcript(self.job, Task::VerifyMedia));
-                }
-            }
-            Button::Page(_) => return false,
-        }
-        self.render(root, false);
-        false
-    }
-
-    pub(crate) fn poll(&mut self, root: &mut RenderRoot) {
-        let Some(pending) = self.pending.as_ref() else {
-            return;
-        };
-        let reply = match pending.try_recv() {
-            Ok(response) => response,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err(label("transcriptUnavailable")),
-        };
-        self.pending = None;
-        let playback = self.pending_playback.take();
-        let mut reset_scroll = false;
-        match reply {
-            Ok(Reply::Page(page)) => {
-                reset_scroll = self
-                    .page
-                    .as_ref()
-                    .is_none_or(|old| old.number != page.number);
-                self.page = Some(page);
-            }
-            Ok(Reply::Saved(row)) => {
-                if let Some(existing) = self
-                    .page
-                    .as_mut()
-                    .and_then(|page| page.rows.iter_mut().find(|existing| existing.id == row.id))
-                {
-                    *existing = row;
-                }
-                self.edit = None;
-            }
-            Ok(Reply::Located(page, media, time)) => {
-                self.page = Some(page);
-                self.media = Some(media);
-                self.play(Button::Jump(time));
-                reset_scroll = true;
-            }
-            Ok(Reply::Media(media)) => {
-                self.media = Some(media);
-                if let Some(button) = playback {
-                    self.play(button);
-                }
-            }
-            Err(error) => self.error = Some(error.chars().take(300).collect()),
-        }
-        self.render(root, reset_scroll);
     }
 
     fn render(&mut self, root: &mut RenderRoot, reset_scroll: bool) {

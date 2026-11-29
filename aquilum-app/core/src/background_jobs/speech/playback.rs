@@ -1,5 +1,5 @@
 //! Bounded reads of committed speech against a verified media revision.
-
+mod local_job; pub use local_job::local_job;
 use super::{
     fingerprint, local_file, read_cues, same_file, Cue, Error, Queue, Result, KIND, WINDOW_MS,
 }; use crate::background_jobs::JobId;

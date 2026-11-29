@@ -1,5 +1,5 @@
 mod batch; mod downloads; mod intake; mod transcript; mod worker; mod view;
-mod install;
+mod install; mod video_transcript; mod captions;
 use worker::Worker;
 use super::config::Config;
 use super::playback::Attached;
@@ -18,6 +18,7 @@ struct Manager<'a> {
     config: Config,
     downloads: downloads::Downloads,
     installation: Option<install::Installation>,
+    video_transcript: Option<video_transcript::Pending>,
     worker: Option<Worker>,
     bounds: Vec<JobId>,
     view: View,
@@ -55,6 +56,7 @@ pub(super) fn serve(
         config: Config::default(),
         downloads: downloads::Downloads::default(),
         installation: None,
+        video_transcript: None,
         worker: None,
         bounds: Vec::new(),
         view: View {
@@ -74,7 +76,7 @@ pub(super) fn serve(
         let command = if manager.worker.is_some()
             || manager.view.processing_queue
             || manager.downloads.busy()
-            || manager.installation.is_some()
+            || manager.installation.is_some() || manager.video_transcript.is_some()
         {
             match commands.recv_timeout(POLL) {
                 Ok(command) => Some(command),
@@ -91,7 +93,7 @@ pub(super) fn serve(
             if matches!(command, Command::Shutdown) {
                 break;
             }
-            if !matches!(command, Command::CaptionPage(..) | Command::Transcript(_) | Command::PublishedVideo(_)) {
+            if !matches!(command, Command::CaptionPage(..) | Command::Transcript(_) | Command::PublishedVideo(_) | Command::VideoTranscript(_)) {
                 manager.view.notice = None;
             }
             if let Err(error) = manager.handle(command) {
@@ -101,6 +103,7 @@ pub(super) fn serve(
         manager.reap();
         manager.poll_installation();
         manager.poll_downloads();
+        manager.poll_video_transcript();
         manager.advance_queue();
         manager.refresh_captions();
         manager.publish();
@@ -134,18 +137,9 @@ impl Manager<'_> {
                 this.view.notice = Some(Notice::Exported);
                 Ok(())
             }),
-            Command::CaptionPage(track, page) => {
-                if self
-                    .shared
-                    .playback
-                    .selected()
-                    .is_some_and(|active| Arc::ptr_eq(&active, &track))
-                {
-                    self.caption_update(track.load(&self.queue, page));
-                }
-                Ok(())
-            }
+            Command::CaptionPage(track, page) => { self.caption_page(track, page); Ok(()) }
             Command::Transcript(request) => { self.transcript(request); Ok(()) }
+            Command::VideoTranscript(request) => { self.open_video_transcript(request); Ok(()) }
             Command::Action(Action::ShowCaptions(id)) => self.prepare(|this| {
                 let track = Attached::new(&this.queue, id, this.page_requests.clone())?;
                 this.shared
@@ -184,23 +178,6 @@ impl Manager<'_> {
             }
             Command::Action(Action::Refresh | Action::OpenTranscript(_) | Action::PickTool(_) | Action::PickMedia | Action::PickBatch | Action::Export(_))
             | Command::Shutdown => Ok(()),
-        }
-    }
-
-    fn refresh_captions(&mut self) {
-        if let Some(track) = self.shared.playback.selected() {
-            self.caption_update(track.update_if_advanced(&self.queue));
-        }
-    }
-
-    fn caption_update(&mut self, result: Result<bool, String>) {
-        match result {
-            Ok(true) => self.shared.playback.notify(self.wake),
-            Ok(false) => (),
-            Err(error) => {
-                self.shared.playback.select(None, self.wake);
-                self.view.notice = Some(Notice::Error(error));
-            }
         }
     }
 

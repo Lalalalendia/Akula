@@ -59,6 +59,7 @@ pub enum Request {
     TableMenu { at: Point, commands: Vec<(Command, bool)> },
     Open { target: String, wiki: bool, new_tab: bool },
     DownloadVideo { url: String },
+    VideoTranscript { source: std::path::PathBuf, menu_at: Option<masonry::kurbo::Point> },
     View(ImageBrush, Option<std::path::PathBuf>),
     ToggleTask { target: String, line: usize },
     Read { file: std::path::PathBuf, page: Option<std::path::PathBuf>, title: String },
@@ -66,7 +67,6 @@ pub enum Request {
     LinkTitle { editor: masonry::core::WidgetId, placeholder: String, url: String },
     ContextMenu { at: Point, has_selection: bool, code: Option<(masonry::core::WidgetId, usize)> }, AnnotationPressed { editor: masonry::core::WidgetId, range: std::ops::Range<usize> },
 }
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Suggestions {
     pub editor: masonry::core::WidgetId,

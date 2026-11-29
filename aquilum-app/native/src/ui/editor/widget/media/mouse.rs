@@ -37,26 +37,13 @@ impl TextEditor {
             }
             MediaHit::Source => self.show_source(ctx, start),
             MediaHit::Download => self.request(Request::DownloadVideo { url: line.src }),
+            MediaHit::Transcript => {
+                if let Some(source) = path { self.request(Request::VideoTranscript { source, menu_at: None }); }
+            }
             MediaHit::Grip => {
                 let step = if matches!(line.params.align, Alignment::Center) { 2.0 } else { 1.0 }; self.media.drag = Some((start, Drag::Resize { x0: point.x, w0: frame.width(), step })); ctx.capture_pointer();
             }
-            MediaHit::Play | MediaHit::Toggle => {
-                if let Some(path) = path {
-                    #[cfg(all(windows, any(feature = "video-ui-e2e", feature = "video-tools-gui-e2e")))]
-                    crate::video::ui_acceptance::mark("CLICK_LOCAL_PLAY_ATTEMPT");
-                    if crate::video::toggle(&path) {
-                        #[cfg(all(windows, any(feature = "video-ui-e2e", feature = "video-tools-gui-e2e")))]
-                        crate::video::ui_acceptance::mark("CLICK_LOCAL_PLAY");
-                        self.videos.add(path);
-                        ctx.request_anim_frame();
-                    } else {
-                        self.request(Request::Open { target: path.to_string_lossy().into_owned(), wiki: false, new_tab: false });
-                    }
-                } else if crate::video::youtube::video_id(&line.src).is_some() {
-                    // Remote preview opens the URL; no implicit download.
-                    self.request(Request::Open { target: line.src, wiki: false, new_tab: false });
-                }
-            }
+            MediaHit::Play | MediaHit::Toggle => self.toggle_video(ctx, path, line.src),
             MediaHit::Mute => { if let Some(path) = &path { crate::video::mute(path); } }
             MediaHit::Bar => {
                 if let Some(path) = &path {

@@ -1,16 +1,9 @@
 use masonry::imaging::Painter;
 use masonry::kurbo::{Affine, BezPath, Circle, Point, Rect, RoundedRect, Stroke, Vec2};
-use masonry::parley::Alignment;
 use masonry::peniko::Color;
-use super::{BUTTON, HANDLE, MediaHit, MediaOverlay, MediaView, PLAY};
-use crate::ui::icons::{self, Icon};
-use crate::ui::menu::box_shadow;
+use super::{HANDLE, MediaOverlay, MediaView, PLAY};
 use crate::ui::theme;
 const RADIUS: f64 = 8.0;
-const BAR_RADIUS: f64 = 8.0;
-const BUTTON_RADIUS: f64 = 6.0;
-const ICON: f64 = 16.0;
-const ICON_STROKE: f64 = 1.6;
 const FOCUS: f64 = 1.0;
 const RING: f64 = 4.0;
 pub fn draw_image(painter: &mut Painter<'_, impl masonry::imaging::PaintSink + ?Sized>, image: &masonry::peniko::ImageBrush, frame: Rect, crop: [f64; 4]) {
@@ -21,19 +14,6 @@ pub fn draw_image(painter: &mut Painter<'_, impl masonry::imaging::PaintSink + ?
     let x = frame.x0 + (frame.width() - w * k) / 2.0 - iw * l / 100.0 * k;
     let y = frame.y0 + (frame.height() - h * k) / 2.0 - ih * t / 100.0 * k;
     painter.with_fill_clip(RoundedRect::from_rect(frame, RADIUS), |painter| painter.draw_image(image, Affine::translate((x, y)) * Affine::scale(k)));
-}
-fn icon_for(view: &MediaView, hit: MediaHit) -> Icon {
-    match hit {
-        MediaHit::Zoom => icons::ZOOM_IN,
-        MediaHit::Crop => icons::CROP,
-        MediaHit::Source => icons::CODE_XML,
-        MediaHit::Download => icons::DOWNLOAD,
-        _ => match view.line.params.align {
-            Alignment::Start | Alignment::Left => icons::ALIGN_LEFT,
-            Alignment::End | Alignment::Right => icons::ALIGN_RIGHT,
-            _ => icons::ALIGN_CENTER,
-        },
-    }
 }
 
 impl MediaView {
@@ -135,37 +115,4 @@ impl MediaView {
         }
     }
 
-    fn paint_toolbar(&self, painter: &mut Painter<'_>, at: Vec2, overlay: &MediaOverlay) {
-        let tm = theme::current();
-        {
-            let bar = RoundedRect::from_rect(self.toolbar() + at, BAR_RADIUS);
-            box_shadow(painter, bar, tm.shadow_action);
-            painter.fill(bar, tm.bg_scrim).draw();
-            painter.stroke(RoundedRect::from_rect((self.toolbar() + at).inset(-0.5), BAR_RADIUS), &Stroke::new(1.0), tm.border_contrast_inverse).draw();
-            for (button, rect) in self.toolbar_items() {
-                let rect = rect + at;
-                match button {
-                    None => painter.fill(RoundedRect::from_rect(rect, 2.0), tm.icon_quiet).draw(),
-                    Some(hit) => {
-                        let active = overlay.hover == Some(hit) || (hit == MediaHit::Crop && overlay.crop.is_some());
-                        if active {
-                            painter.fill(RoundedRect::from_rect(rect, BUTTON_RADIUS), tm.bg_surface_overlay).draw();
-                        }
-                        let color = if active { tm.icon_primary } else { tm.icon_secondary };
-                        let origin = Point::new(rect.x0 + (BUTTON - ICON) / 2.0, rect.y0 + (BUTTON - ICON) / 2.0);
-                        icon_for(self, hit).draw(painter, origin, ICON, ICON_STROKE, color);
-                    }
-                }
-            }
-            if crate::video::youtube::video_id(&self.line.src).is_some() { return; }
-            let grip = RoundedRect::from_rect(self.grip() + at, BUTTON_RADIUS);
-            box_shadow(painter, grip, tm.shadow_action);
-            painter.fill(grip, tm.bg_scrim).draw();
-            if overlay.hover == Some(MediaHit::Grip) {
-                painter.fill(grip, tm.bg_surface_overlay).draw();
-            }
-            let g = self.grip() + at;
-            icons::MOVE_DIAGONAL.draw(painter, Point::new(g.x0 + (BUTTON - ICON) / 2.0, g.y0 + (BUTTON - ICON) / 2.0), ICON, ICON_STROKE, tm.icon_muted);
-        }
-    }
 }
