@@ -1,4 +1,4 @@
-mod batch; mod downloads; mod playback; mod transcript;
+mod batch; mod downloads; mod playback; mod transcript; mod video_transcript;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod stock;
 use super::*;

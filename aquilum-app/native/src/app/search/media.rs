@@ -160,7 +160,7 @@ impl App {
         self.popup = Some(Popup::Transcript(Box::new(editor)));
     }
 
-    pub(in crate::app) fn on_search_transcript_action(
+    pub(in crate::app) fn on_standalone_transcript_action(
         &mut self,
         root: &mut RenderRoot,
         id: WidgetId,

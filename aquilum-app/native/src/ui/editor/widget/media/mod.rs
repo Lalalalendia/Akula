@@ -1,5 +1,6 @@
 mod keys;
-mod mouse;
+mod mouse; mod video;
+#[cfg(test)] mod transcript_tests;
 #[cfg(feature = "memory-probe")]
 mod probe;
 use super::*;
@@ -7,7 +8,6 @@ use crate::ui::editor::embed::media::{self, EmbedLine};
 use crate::ui::editor::embed::{MediaHit, MediaOverlay, MediaView, View};
 use crate::ui::editor::resolve::Request;
 const FULL: [f64; 4] = [0.0, 0.0, 100.0, 100.0];
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Drag {
     Resize { x0: f64, w0: f64, step: f64 },
@@ -142,7 +142,7 @@ impl TextEditor {
             MediaHit::Handle(2 | 6) => CursorIcon::NeswResize,
             MediaHit::Handle(1 | 5) => CursorIcon::NsResize,
             MediaHit::Handle(_) => CursorIcon::EwResize,
-            MediaHit::Zoom | MediaHit::Align | MediaHit::Crop | MediaHit::Source | MediaHit::Download | MediaHit::Play | MediaHit::Toggle | MediaHit::Mute | MediaHit::Bar => CursorIcon::Pointer,
+            MediaHit::Zoom | MediaHit::Align | MediaHit::Crop | MediaHit::Source | MediaHit::Download | MediaHit::Transcript | MediaHit::Play | MediaHit::Toggle | MediaHit::Mute | MediaHit::Bar => CursorIcon::Pointer,
             MediaHit::CropBox => CursorIcon::Move,
             MediaHit::Image | MediaHit::Outside => CursorIcon::Default,
         })

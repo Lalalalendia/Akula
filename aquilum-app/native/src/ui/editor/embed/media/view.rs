@@ -3,7 +3,7 @@ use masonry::kurbo::{Point, Rect};
 use masonry::parley::Alignment;
 use masonry::peniko::ImageBrush;
 use super::super::metrics::{IMAGE_PAD_X, IMAGE_PAD_Y};
-use super::{BAR_GAP, BAR_PAD, BUTTON, EmbedLine, FULL, INSET, MIN_HEIGHT, MIN_WIDTH, MediaHit, SEPARATOR, VIDEO_MIN_HEIGHT};
+use super::{BUTTON, EmbedLine, FULL, INSET, MIN_HEIGHT, MIN_WIDTH, VIDEO_MIN_HEIGHT};
 use crate::ui::editor::resolve::{Fetch, Media};
 #[cfg(test)]
 #[path = "video_download_tests.rs"]
@@ -45,6 +45,10 @@ impl MediaView {
         let frame = Rect::new(x, IMAGE_PAD_Y, x + w, IMAGE_PAD_Y + h);
         MediaView { height: h + IMAGE_PAD_Y * 2.0, line, image, video, path, frame, room, uncropped }
     }
+    pub(crate) fn transcript_source(&self) -> Option<&std::path::Path> {
+        self.path.as_deref().filter(|_| self.video)
+    }
+
     pub fn crop(&self) -> [f64; 4] {
         if self.uncropped { FULL } else { self.line.params.crop.unwrap_or(FULL) }
     }
@@ -54,44 +58,6 @@ impl MediaView {
     pub fn min_width(&self) -> f64 {
         MIN_WIDTH.max(self.toolbar_width() + INSET * 2.0).max(((if self.video { VIDEO_MIN_HEIGHT } else { MIN_HEIGHT }) * self.aspect()).round())
     }
-    fn buttons(&self) -> Vec<Option<MediaHit>> {
-        if crate::video::youtube::video_id(&self.line.src).is_some() {
-            let mut buttons = vec![Some(MediaHit::Source)];
-            if self.path.is_none() { buttons.extend([None, Some(MediaHit::Download)]); }
-            return buttons;
-        }
-        let mut out = Vec::new();
-        if !self.video {
-            out.extend([Some(MediaHit::Zoom), None]);
-        }
-        out.extend([Some(MediaHit::Align), None, Some(MediaHit::Crop), None, Some(MediaHit::Source)]);
-        out
-    }
-    fn toolbar_width(&self) -> f64 {
-        let items = self.buttons();
-        let widths: f64 = items.iter().map(|b| if b.is_some() { BUTTON } else { SEPARATOR }).sum();
-        widths + BAR_GAP * (items.len() - 1) as f64 + BAR_PAD * 2.0
-    }
-    pub fn toolbar(&self) -> Rect {
-        let w = self.toolbar_width();
-        Rect::new(self.frame.x1 - INSET - w, self.frame.y0 + INSET, self.frame.x1 - INSET, self.frame.y0 + INSET + BUTTON + BAR_PAD * 2.0)
-    }
-
-    pub fn toolbar_items(&self) -> Vec<(Option<MediaHit>, Rect)> {
-        let bar = self.toolbar();
-        let mut x = bar.x0 + BAR_PAD;
-        let y = bar.y0 + BAR_PAD;
-        self.buttons()
-            .into_iter()
-            .map(|b| {
-                let w = if b.is_some() { BUTTON } else { SEPARATOR };
-                let rect = if b.is_some() { Rect::new(x, y, x + w, y + BUTTON) } else { Rect::new(x, bar.center().y - 8.0, x + w, bar.center().y + 8.0) };
-                x += w + BAR_GAP;
-                (b, rect)
-            })
-            .collect()
-    }
-
     pub fn grip(&self) -> Rect {
         let bottom = self.frame.y1 - INSET;
         Rect::new(self.frame.x1 - INSET - BUTTON, bottom - BUTTON, self.frame.x1 - INSET, bottom)

@@ -1,17 +1,15 @@
-use super::{Button, Editor, label, preview::Preview};
+use super::{Button, Editor, form::spaced, label, preview::Preview};
 use crate::i18n::t_with;
 use crate::ui::dialog::header;
-use crate::ui::editor::TextEditor;
 use crate::ui::handle::Handle;
 use crate::ui::scroll::ScrollArea;
 use crate::ui::text;
-use crate::ui::widgets::{Leading, Rule, TextButton, Variant};
-use crate::ui::{style, theme};
-use masonry::core::{NewWidget, PropertySet};
+use crate::ui::widgets::{Leading, Rule, Variant};
+use crate::ui::theme;
+use masonry::core::NewWidget;
 use masonry::kurbo::Axis;
 use masonry::layout::Length;
 use masonry::properties::types::CrossAxisAlignment;
-use masonry::properties::{Gap, Padding};
 use masonry::widgets::{Flex, SizedBox};
 
 impl Editor {
@@ -31,7 +29,9 @@ impl Editor {
 
         let page = self.page.as_ref();
         let source = page
-            .and_then(|page| std::path::Path::new(&page.source).file_name())
+            .map(|page| std::path::Path::new(&page.source))
+            .or_else(|| self.video.as_ref().map(|video| video.source.as_path()))
+            .and_then(std::path::Path::file_name)
             .map(|file| file.to_string_lossy().into_owned());
         let number = page.map_or(0, |page| page.number);
         let pages = page.map_or(1, |page| page.pages);
@@ -68,7 +68,7 @@ impl Editor {
                 Variant::Ghost,
             ));
         }
-        if !busy && !editing {
+        if self.page.is_some() && !busy && !editing {
             controls = controls.with_fixed(self.button(
                 Button::Page(number),
                 label("refresh"),
@@ -125,11 +125,16 @@ impl Editor {
         if let Some(preview) = preview {
             body = body.with_fixed(preview);
         }
-        body = body.with_fixed(spaced(controls));
-        if let Some(error) = self.error.as_ref() {
-            body = body.with_fixed(message(error));
-        } else if busy {
-            body = body.with_fixed(message(&label("transcriptLoading")));
+        if self.page.is_some() {
+            body = body.with_fixed(spaced(controls));
+        }
+        if let Some(status) = self.message() {
+            body = body.with_fixed(message(&status));
+        }
+        if self.can_install_video() {
+            body = body.with_fixed(message(&label("installHint"))).with_fixed(
+                self.button(Button::Install, label("installTools"), Variant::Primary),
+            );
         }
         body = body.with(list, 1.0);
         if let Some((row, draft)) = self.edit.as_ref() {
@@ -139,47 +144,9 @@ impl Editor {
         NewWidget::new(top.with(spaced(body), 1.0))
     }
 
-    fn edit_form(&mut self, at: &str, busy: bool, draft: String) -> NewWidget<Flex> {
-        let heading = t_with("settings.system.speech.transcriptEditAt", &[("time", at)]);
-        let mut body = Flex::column()
-            .cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_fixed(message(&heading));
-        if !busy {
-            let input = NewWidget::new(TextEditor::new(&draft).styled(|| style::ui_text(20.0)))
-                .with_class(style::FIELD);
-            self.input = Some(Handle::of(&input));
-            let input = NewWidget::new(ScrollArea::new(input));
-            let input = NewWidget::new(SizedBox::new(input).height(Length::px(70.0)))
-                .with_class(style::CARD)
-                .with_props(PropertySet::new().with(Padding::all(Length::px(8.0))));
-            let commands = Flex::row()
-                .with_fixed(self.button(Button::Save, label("transcriptSave"), Variant::Primary))
-                .with_fixed(self.button(
-                    Button::Discard,
-                    label("transcriptDiscard"),
-                    Variant::Ghost,
-                ));
-            body = body.with_fixed(input).with_fixed(spaced(commands));
-        }
-        spaced(body)
-    }
-
-    fn button(&mut self, action: Button, title: String, variant: Variant) -> NewWidget<TextButton> {
-        let widget = NewWidget::new(TextButton::new(title, variant));
-        self.buttons.insert(widget.id(), action);
-        widget
-    }
 }
 
-fn spaced(flex: Flex) -> NewWidget<Flex> {
-    NewWidget::new(flex).with_props(
-        PropertySet::new()
-            .with(Gap::new(Length::px(6.0)))
-            .with(Padding::all(Length::px(6.0))),
-    )
-}
-
-fn message(text: &str) -> NewWidget<crate::ui::widgets::Label> {
+pub(super) fn message(text: &str) -> NewWidget<crate::ui::widgets::Label> {
     text::selectable(text, |theme| theme.text_secondary, None, Leading::Px(20.0))
 }
 

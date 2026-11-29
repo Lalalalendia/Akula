@@ -1,5 +1,5 @@
 pub(crate) mod captions; mod controls;
-mod hit;
+mod hit; mod toolbar;
 mod markdown;
 mod paint;
 mod view;

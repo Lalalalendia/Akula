@@ -809,6 +809,7 @@
         "transcriptEdit": "Edit",
         "transcriptHidden": "Hidden in subtitles",
         "transcriptEmpty": "No speech on this page.",
+        "videoTranscriptBusy": "Another transcription is waiting to start. Try again later.",
         "transcriptLoading": "Loading…",
         "transcriptEditAt": "Editing at {{time}}",
         "transcriptSave": "Save",

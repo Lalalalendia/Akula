@@ -811,6 +811,7 @@
         "transcriptEdit": "Править",
         "transcriptHidden": "Скрыто в субтитрах",
         "transcriptEmpty": "На этой странице речь не распознана.",
+        "videoTranscriptBusy": "Другая задача распознавания ждёт запуска. Повторите позже.",
         "transcriptLoading": "Загрузка…",
         "transcriptEditAt": "Правка реплики на {{time}}",
         "transcriptSave": "Сохранить",
