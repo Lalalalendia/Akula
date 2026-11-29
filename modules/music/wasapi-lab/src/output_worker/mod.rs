@@ -3,6 +3,8 @@
 mod run;
 mod control;
 mod session;
+mod endpoint;
+pub use endpoint::{Device, DeviceFault};
 #[cfg(windows)] mod local;
 
 use crate::decode_worker::{DecodeWorker, WorkerError};
@@ -12,30 +14,6 @@ use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::SyncSender};
 use std::thread::JoinHandle;
 
 pub const COMMAND_SLOTS: usize = 8;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DeviceFault {
-    Backpressure,
-    Native,
-}
-
-/// Device contract: dedicated FIFO, stop settles the final old-ticket receipt.
-/// A retryable submit must not have accepted any bytes.
-pub trait Device {
-    fn capacity(&self) -> usize;
-    fn available(&mut self, ticket: Ticket) -> Result<usize, DeviceFault>;
-    fn confirmed(&self) -> u64;
-    fn prepare(&mut self, ticket: Ticket) -> Result<(), DeviceFault>;
-    fn start(&mut self, ticket: Ticket) -> Result<(), DeviceFault>;
-    fn pause(&mut self, ticket: Ticket) -> Result<(), DeviceFault>;
-    /// Quiesce, settle and reset old queued frames before changing ticket.
-    fn seek_reset(&mut self, _ticket: Ticket) -> Result<(), DeviceFault> {
-        Err(DeviceFault::Native)
-    }
-    fn submit(&mut self, ticket: Ticket, pcm: &[i16]) -> Result<(), DeviceFault>;
-    /// Terminal stop/settle, never subsequently reused. Do not invent receipts.
-    fn finish(&mut self, ticket: Ticket) -> Result<(), DeviceFault>;
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlaybackError {
@@ -73,6 +51,8 @@ pub enum OutputPhase {
     Playing,
     Paused,
     Seeking,
+    /// Invalidated endpoint released; explicit seek/reopen required.
+    DeviceLost,
     /// Source positioning succeeded; requested, not measured media time.
     Seeked { requested_ms: u64 },
     Ended,

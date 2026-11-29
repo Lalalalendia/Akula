@@ -1,8 +1,7 @@
-use super::{OutputError, WasapiOutput, State};
+use super::{WasapiOutput, State, fault::classify as fault};
 use crate::output_worker::{Device, DeviceFault};
-use akula_music::playback::{Ticket, device::DeviceError};
+use akula_music::playback::Ticket;
 
-fn fault(_: OutputError) -> DeviceFault { DeviceFault::Native }
 impl Device for WasapiOutput {
     fn capacity(&self) -> usize { self.capacity_frames() }
     fn available(&mut self, t: Ticket) -> Result<usize, DeviceFault> {
@@ -20,10 +19,7 @@ impl Device for WasapiOutput {
         WasapiOutput::seek_reset(self, t).map_err(fault)
     }
     fn submit(&mut self, t: Ticket, pcm: &[i16]) -> Result<(), DeviceFault> {
-        WasapiOutput::submit(self, t, pcm, 0).map_err(|e| match e {
-            OutputError::Ledger(DeviceError::Full | DeviceError::TooFragmented) => DeviceFault::Backpressure,
-            _ => DeviceFault::Native,
-        })
+        WasapiOutput::submit(self, t, pcm, 0).map_err(fault)
     }
     fn finish(&mut self, t: Ticket) -> Result<(), DeviceFault> {
         self.validate_current(t).map_err(fault)?;

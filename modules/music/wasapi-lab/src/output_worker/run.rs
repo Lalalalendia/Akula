@@ -1,4 +1,4 @@
-use super::{Command, Device, DeviceFault, OutputPhase, PlaybackError, SeekFactory, Snapshot, session::Session};
+use super::{Command, Device, DeviceFault, OutputPhase, PlaybackError, SeekFactory, Snapshot, session::Session, endpoint::{Endpoint, Reopen}};
 mod active;
 use crate::decode_worker::DecodeWorker;
 use akula_music::playback::{Ticket, pcm::Format};
@@ -15,7 +15,7 @@ fn publish(status: &Mutex<Snapshot>, value: Snapshot) {
 pub(super) fn run<D: Device>(
     load: Ticket, mut decoder: DecodeWorker,
     open: impl FnOnce(Format, Ticket) -> Result<D, DeviceFault>,
-    mut replace: Option<SeekFactory>, receive: Receiver<Command>, stop: Arc<AtomicBool>, status: Arc<Mutex<Snapshot>>,
+    mut replace: Option<SeekFactory>, reopen: Option<Reopen<D>>, receive: Receiver<Command>, stop: Arc<AtomicBool>, status: Arc<Mutex<Snapshot>>,
 ) {
     let mut snapshot = Snapshot::loading(load);
     let initial = loop {
@@ -25,7 +25,7 @@ pub(super) fn run<D: Device>(
                 if let Err(e) = decoder.set_paused(load, true) { break Err(e.into()); }
                 if stop.load(Ordering::Acquire) { break Ok(None); }
                 break open(format, load).map_err(PlaybackError::from)
-                    .and_then(|device| Session::new(load, format, device)).map(Some);
+                    .and_then(|device| Session::new(load, format, Endpoint::new(device, reopen, load, format))).map(Some);
             }
             Ok(None) => thread::park_timeout(IDLE),
             Err(e) => break Err(e.into()),

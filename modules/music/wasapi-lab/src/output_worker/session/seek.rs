@@ -9,8 +9,7 @@ pub(super) struct SeekState {
 }
 
 impl<D: Device> Session<D> {
-    /// Cancel old source, settle old receipts, then reset all pending PCM.
-    /// No replacement until the old worker is both joined and dropped.
+    /// Settle/reset old PCM; no replacement decoder before old join/drop.
     pub(in crate::output_worker) fn begin_seek(&mut self, decoder: &mut Option<DecodeWorker>,
         ticket: Ticket, requested_ms: u64) -> Result<(), PlaybackError>
     {
@@ -31,6 +30,7 @@ impl<D: Device> Session<D> {
         self.clock.authorize(ticket, false)?;
         self.snapshot.ticket = ticket;
         self.pump.reset(ticket)?;
+        self.prefill = (self.pump.format().rate() as usize).div_ceil(20).min(self.device.capacity());
         self.snapshot.phase = OutputPhase::Seeking;
         self.seek = Some(SeekState { requested_ms, opened: false });
         Ok(())
