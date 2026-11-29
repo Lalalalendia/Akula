@@ -1,21 +1,14 @@
 //! Read-only image admission; NOT process-launch authority.
 //! The caller will supply a trusted, release-bound digest, never an adjacent manifest.
 #[path = "version.rs"] mod version;
-
+#[path = "paths.rs"] mod paths;
+use paths::{local_absolute, check_path, check_ancestors, checked_open};
 use sha2::{Digest, Sha256};
-use std::{
-    ffi::OsStr, fs::{self, File, Metadata, OpenOptions}, io::{self, Read},
-    os::windows::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt}},
-    path::{Component, Path, PathBuf, Prefix},
-};
+use std::{ffi::OsStr, fs::File, io::{self, Read}, path::{Path, PathBuf}};
 
 const HOST: &str = "akula-app.exe";
 const HELPER: &str = "akula-music.exe";
 const MAX_IMAGE_BYTES: u64 = 128 * 1024 * 1024;
-const REPARSE: u32 = 0x400;
-const SHARE_READ: u32 = 1;
-const OPEN_REPARSE: u32 = 0x0020_0000;
-const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 
 #[derive(Clone, Copy)]
 pub(crate) struct ImageIdentity { pub bytes: u64, pub sha256: [u8; 32] }
@@ -23,7 +16,7 @@ pub(crate) struct ImageIdentity { pub bytes: u64, pub sha256: [u8; 32] }
 /// Keeps the same verified file and its installation directory open. No path
 /// is exported here, and no executable is launched by this read-only stage.
 #[must_use]
-pub(crate) struct PinnedImage { _root: File, _image: File }
+pub(crate) struct PinnedImage { root: File, image: File, path: PathBuf }
 
 fn denied(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, reason)
@@ -32,49 +25,6 @@ fn invalid(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
 }
 
-fn local_absolute(path: &Path) -> bool {
-    let mut parts = path.components();
-    if !matches!(parts.next(), Some(Component::Prefix(p))
-        if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))) {
-        return false;
-    }
-    if parts.next() != Some(Component::RootDir) { return false; }
-    parts.all(|part| match part {
-        Component::Normal(name) => {
-            let mut last = 0;
-            for unit in name.encode_wide() {
-                if matches!(unit, 0 | 58) { return false; } // no ADS or NUL
-                last = unit;
-            }
-            !matches!(last, 0 | 32 | 46) // no trailing space/dot aliases
-        }
-        _ => false,
-    })
-}
-fn ordinary(meta: &Metadata, directory: bool) -> bool {
-    meta.file_attributes() & REPARSE == 0 &&
-        if directory { meta.is_dir() } else { meta.is_file() }
-}
-fn check_path(path: &Path, directory: bool) -> io::Result<()> {
-    if !ordinary(&fs::symlink_metadata(path)?, directory) {
-        return Err(denied("music helper path is reparse or wrong type"));
-    }
-    Ok(())
-}
-fn check_ancestors(root: &Path) -> io::Result<()> {
-    if !local_absolute(root) { return Err(denied("music helper root must be a local drive path")); }
-    for ancestor in root.ancestors() { check_path(ancestor, true)?; }
-    Ok(())
-}
-fn checked_open(path: &Path, directory: bool) -> io::Result<File> {
-    check_path(path, directory)?;
-    let file = OpenOptions::new().read(true).share_mode(SHARE_READ)
-        .custom_flags(OPEN_REPARSE | if directory { BACKUP_SEMANTICS } else { 0 })
-        .open(path)?;
-    if !ordinary(&file.metadata()?, directory) { return Err(denied("held music object changed type")); }
-    check_path(path, directory)?;
-    Ok(file)
-}
 fn verify(file: &mut File, identity: ImageIdentity) -> io::Result<()> {
     if file.metadata()?.len() != identity.bytes { return Err(invalid("music helper size mismatch")); }
     let mut digest = Sha256::new();
@@ -108,7 +58,7 @@ fn pin_for_host(host: &Path, identity: ImageIdentity) -> io::Result<PinnedImage>
     verify(&mut image, identity)?;
     check_ancestors(root)?;
     check_path(&path, false)?;
-    Ok(PinnedImage { _root: pinned_root, _image: image })
+    Ok(PinnedImage { root: pinned_root, image, path })
 }
 
 /// This function is not yet wired to runtime. In 08g the identity must come
@@ -122,5 +72,5 @@ pub(crate) fn pin_current(identity: ImageIdentity) -> io::Result<PinnedImage> {
     pin_for_host(&std::env::current_exe()?, identity)
 }
 
-#[cfg(test)]
-#[path = "admission_tests.rs"] mod tests;
+#[cfg(test)] #[path = "admission_tests.rs"] mod tests;
+#[cfg(test)] #[path = "handoff.rs"] mod handoff;

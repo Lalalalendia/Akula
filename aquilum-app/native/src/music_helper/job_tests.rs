@@ -1,7 +1,7 @@
 //! Real suspended and running child witnesses with bounded waits.
 #[path = "job_witness_process.rs"] mod process;
 use super::Job;
-use process::{Child, CHILD_CASE, duplicate_from, exited};
+use process::{CHILD_CASE, duplicate_from, exited, spawn};
 use std::{
     fs, os::windows::io::AsRawHandle, path::{Path, PathBuf},
     process::{Command, Stdio}, thread, time::{Duration, Instant},
@@ -42,17 +42,17 @@ fn owner_entry() {
     let mode = std::env::var(MODE_ENV).unwrap();
     assert!(mode == "suspended" || mode == "running");
     let job = Job::new().unwrap();
-    let child = Child::spawn(&job).unwrap();
-    assert!(job.contains(&child.process).unwrap());
-    assert!(!exited(&child.process, 0).unwrap());
+    let child = spawn(&job).unwrap();
+    assert!(job.contains(child.handle()).unwrap());
+    assert!(!exited(child.handle(), 0).unwrap());
     if mode == "running" { child.resume().unwrap(); }
     let pending = dir.join("child-handle.tmp");
-    fs::write(&pending, (child.process.as_raw_handle() as usize).to_string()).unwrap();
+    fs::write(&pending, (child.handle().as_raw_handle() as usize).to_string()).unwrap();
     fs::rename(&pending, dir.join("child-handle")).unwrap();
     // Keep the sole job handle AND the child's process handle live.
     thread::sleep(FIXTURE_LIFETIME);
     drop(job);
-    assert!(exited(&child.process, 5000).unwrap());
+    assert!(exited(child.handle(), 5000).unwrap());
 }
 
 struct Owner(std::process::Child);
@@ -100,11 +100,11 @@ fn hard_kill(mode: &str) {
 fn closing_job_terminates_suspended_child_and_fresh_job_restarts() {
     for _ in 0..2 {
         let job = Job::new().unwrap();
-        let child = Child::spawn(&job).unwrap();
-        assert!(job.contains(&child.process).unwrap());
-        assert!(!exited(&child.process, 0).unwrap());
+        let child = spawn(&job).unwrap();
+        assert!(job.contains(child.handle()).unwrap());
+        assert!(!exited(child.handle(), 0).unwrap());
         drop(job);
-        assert!(exited(&child.process, 5000).unwrap());
+        assert!(exited(child.handle(), 5000).unwrap());
     }
 }
 

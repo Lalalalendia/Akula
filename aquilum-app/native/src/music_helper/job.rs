@@ -9,6 +9,7 @@ const KILL_ON_CLOSE: u32 = 0x2000;
 const ACTIVE_PROCESS_LIMIT: u32 = 0x0008;
 const EXTENDED_LIMIT_INFORMATION: i32 = 9;
 const JOB_LIST_ATTRIBUTE: usize = 0x0002_000D;
+const HANDLE_LIST_ATTRIBUTE: usize = 0x0002_0002;
 const MAX_ATTRIBUTE_BYTES: usize = 64 * 1024;
 
 #[repr(C)]
@@ -74,7 +75,10 @@ impl Job {
     /// The caller must pass this list to STARTUPINFOEX at CreateProcessW,
     /// never create first and attach later. Unsupported attributes fail closed.
     pub(super) fn attributes(&self) -> io::Result<JobAttributes<'_>> {
-        JobAttributes::new(self)
+        JobAttributes::new(self, None)
+    }
+    pub(super) fn stdio_attributes<'a>(&'a self, handles: [&'a OwnedHandle; 3]) -> io::Result<JobAttributes<'a>> {
+        JobAttributes::new(self, Some(handles))
     }
 }
 
@@ -84,28 +88,40 @@ pub(super) struct JobAttributes<'a> {
     storage: Vec<usize>,
     _values: Box<[RawHandle; 1]>,
     _job: &'a Job,
+    stdio: Option<Box<[RawHandle; 3]>>,
+    _stdio_borrow: Option<[&'a OwnedHandle; 3]>,
 }
 impl<'a> JobAttributes<'a> {
-    fn new(job: &'a Job) -> io::Result<Self> {
+    fn new(job: &'a Job, handles: Option<[&'a OwnedHandle; 3]>) -> io::Result<Self> {
+        let count = if handles.is_some() { 2 } else { 1 };
         let mut bytes = 0;
         // The size query is documented to fail with insufficient buffer.
-        let first = unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &mut bytes) };
+        let first = unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), count, 0, &mut bytes) };
         let error = io::Error::last_os_error();
         if first != 0 || error.raw_os_error() != Some(122) || bytes == 0 || bytes > MAX_ATTRIBUTE_BYTES {
             return Err(io::Error::other("invalid process attribute list size query"));
         }
         let mut storage = vec![0usize; bytes.div_ceil(size_of::<usize>())];
         let ptr = storage.as_mut_ptr().cast();
-        if unsafe { InitializeProcThreadAttributeList(ptr, 1, 0, &mut bytes) } == 0 {
+        if unsafe { InitializeProcThreadAttributeList(ptr, count, 0, &mut bytes) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        let mut list = Self { storage, _values: Box::new([job.0.as_raw_handle()]), _job: job };
+        let mut list = Self { storage, _values: Box::new([job.0.as_raw_handle()]), _job: job,
+            stdio: handles.map(|h| Box::new(h.map(|v| v.as_raw_handle()))), _stdio_borrow: handles };
         if unsafe { UpdateProcThreadAttribute(list.as_mut_ptr(), 0, JOB_LIST_ATTRIBUTE,
             list._values.as_mut_ptr().cast(), size_of::<RawHandle>(), ptr::null_mut(), ptr::null_mut()) } == 0 {
             return Err(io::Error::last_os_error());
         }
+        if let Some(handles) = list.stdio.as_mut() {
+            let values = handles.as_mut_ptr().cast();
+            if unsafe { UpdateProcThreadAttribute(list.as_mut_ptr(), 0, HANDLE_LIST_ATTRIBUTE,
+                values, 3 * size_of::<RawHandle>(), ptr::null_mut(), ptr::null_mut()) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
         Ok(list)
     }
+    pub(super) fn stdio_handles(&self) -> Option<[RawHandle; 3]> { self.stdio.as_deref().copied() }
     pub(super) fn as_mut_ptr(&mut self) -> *mut c_void { self.storage.as_mut_ptr().cast() }
 }
 impl Drop for JobAttributes<'_> {
