@@ -1,6 +1,6 @@
 use akula_music::playback::Ticket;
 use akula_music::playback::device::{DeviceError, DeviceLedger};
-mod lifecycle;
+mod lifecycle; mod worker_device;
 use lifecycle::State;
 use akula_music::playback::pcm::Format;
 use std::marker::PhantomData;
