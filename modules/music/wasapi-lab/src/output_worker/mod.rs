@@ -1,6 +1,6 @@
 //! Single-session playback owner; no native output on the UI.
 mod run;
-mod control;
+mod control; mod identity;
 mod session;
 mod endpoint;
 pub(crate) mod admission;

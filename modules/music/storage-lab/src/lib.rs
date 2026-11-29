@@ -8,7 +8,7 @@ mod open;
 mod frames;
 mod outcome;
 mod ownership;
-pub mod writer;
+pub mod writer; pub mod tracking;
 pub use frames::{FrameProgress, FrameReceipt, FrameTotals};
 pub use progress::Progress;
 

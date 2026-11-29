@@ -10,4 +10,5 @@ description = "Non-shipping account-scoped SQLite listening history"
 
 [dependencies]
 akula-music = { path = ".." }
+akula-music-wasapi-lab = { path = "../wasapi-lab" }
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
