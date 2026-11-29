@@ -29,8 +29,11 @@ impl ExternalWorker {
     pub fn spawn<B:Backend+'static>(factory:impl FnOnce()->Result<B,Fault>+Send+'static)
         ->Result<Self,WorkerError>
     {
-        let owner=NEXT_OWNER.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1))
-            .map_err(|_|WorkerError::Exhausted)?;
+        let owner=loop {
+            let current=NEXT_OWNER.load(Ordering::Acquire);
+            let next=current.checked_add(1).ok_or(WorkerError::Exhausted)?;
+            if NEXT_OWNER.compare_exchange_weak(current,next,Ordering::AcqRel,Ordering::Acquire).is_ok(){break current}
+        };
         let (send,commands)=mpsc::sync_channel(1);
         let (replies,receive)=mpsc::sync_channel(1);
         let phase=Arc::new(AtomicU8::new(0));
