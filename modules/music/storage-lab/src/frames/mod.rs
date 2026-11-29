@@ -2,6 +2,8 @@
 mod begin;
 mod write;
 mod read;
+mod totals;
+pub use totals::FrameTotals;
 
 use akula_music::playback::Ticket;
 use crate::{StoreError, StoredOutcome};

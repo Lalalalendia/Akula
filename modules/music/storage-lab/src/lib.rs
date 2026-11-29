@@ -9,7 +9,7 @@ mod frames;
 mod outcome;
 mod ownership;
 pub mod writer;
-pub use frames::{FrameProgress, FrameReceipt};
+pub use frames::{FrameProgress, FrameReceipt, FrameTotals};
 pub use progress::Progress;
 
 use rusqlite::{Connection, named_params};

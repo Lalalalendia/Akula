@@ -5,7 +5,8 @@ CREATE TABLE frame_counter (
     generation INTEGER NOT NULL CHECK(generation > 0),
     revision INTEGER NOT NULL CHECK(revision >= generation),
     sample_rate INTEGER NOT NULL CHECK(sample_rate BETWEEN 8000 AND 384000),
-    frames INTEGER NOT NULL CHECK(frames >= 0)
+    frames INTEGER NOT NULL CHECK(frames >= 0),
+    UNIQUE(owner,generation)
 ) STRICT;
 CREATE TRIGGER frame_excludes_segments BEFORE INSERT ON frame_counter
 WHEN EXISTS(SELECT 1 FROM segment WHERE session_id=NEW.session_id)
