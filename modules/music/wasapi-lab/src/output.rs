@@ -1,5 +1,7 @@
 use akula_music::playback::Ticket;
-use akula_music::playback::device::{DeviceError, DeviceLedger, Transition};
+use akula_music::playback::device::{DeviceError, DeviceLedger};
+mod lifecycle;
+use lifecycle::State;
 use akula_music::playback::pcm::Format;
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -60,8 +62,7 @@ pub struct WasapiOutput {
     format: Format,
     ticket: Ticket,
     capacity: usize,
-    running: bool,
-    failed: bool,
+    state: State,
     // COM must outlive both interfaces. Rc marker also prevents Send/Sync.
     _apartment: Apartment,
 }
@@ -97,7 +98,7 @@ impl WasapiOutput {
         let ledger = DeviceLedger::new(format, load, capacity)?;
         Ok(Self {
             render, client, ledger, format, ticket: load, capacity,
-            running: false, failed: false, _apartment: apartment,
+            state: State::Held, _apartment: apartment,
         })
     }
 
@@ -110,66 +111,12 @@ impl WasapiOutput {
         self.ledger.confirmed_audio_frames()
     }
 
-    pub fn resume(&mut self, ticket: Ticket) -> Result<(), OutputError> {
-        self.validate_transition(ticket)?;
-        if self.running {
-            return Err(OutputError::InvalidState);
-        }
-        self.ledger.advance(ticket, true, Transition::Retain)?;
-        self.ticket = ticket;
-        let result = unsafe { self.client.Start() };
-        self.native(result)?;
-        self.running = true;
-        Ok(())
-    }
-
-    /// Stop, settle the old ticket, then fence and retain the paused queue.
-    pub fn pause(&mut self, ticket: Ticket) -> Result<(), OutputError> {
-        self.transition_held(ticket, Transition::Retain)
-    }
-
-    /// Stop and settle, then reset. Never credit discarded queued frames.
-    pub fn seek_reset(&mut self, ticket: Ticket) -> Result<(), OutputError> {
-        self.transition_held(ticket, Transition::Reset)
-    }
-
-    fn transition_held(&mut self, ticket: Ticket, mode: Transition) -> Result<(), OutputError> {
-        self.validate_transition(ticket)?;
-        if self.running {
-            let result = unsafe { self.client.Stop() };
-            self.native(result)?;
-            self.running = false;
-        }
-        // The ledger is still on the old authorization during settlement.
-        self.poll(self.ticket)?;
-        if mode == Transition::Reset {
-            let result = unsafe { self.client.Reset() };
-            self.native(result)?;
-        }
-        if let Err(e) = self.ledger.advance(ticket, false, mode) {
-            return Err(self.poison(e.into()));
-        }
-        self.ticket = ticket;
-        Ok(())
-    }
-
-    /// An ordered padding receipt; failure is never interpreted as zero.
-    pub fn poll(&mut self, ticket: Ticket) -> Result<u64, OutputError> {
-        self.validate_current(ticket)?;
-        let result = unsafe { self.client.GetCurrentPadding() };
-        let padding = self.native(result)? as usize;
-        match self.ledger.observe_padding(ticket, padding) {
-            Ok(frames) => Ok(frames),
-            Err(e) => Err(self.poison(e.into())),
-        }
-    }
-
     /// Caller retains the borrowed input until success. On Full/fragmentation
     /// retry later with the same packet. On native failure abandon this stream.
     /// Silence is generated in-place, not read from caller-provided samples.
     pub fn submit(&mut self, ticket: Ticket, audio: &[i16], silence: usize) -> Result<(), OutputError> {
         self.validate_current(ticket)?;
-        if !self.running {
+        if !matches!(self.state, State::Prepared | State::Running) {
             return Err(OutputError::InvalidState);
         }
         let pull = super::packet::shape(self.format, audio.len(), silence, self.capacity)
@@ -201,36 +148,7 @@ impl WasapiOutput {
         Ok(())
     }
 
-    fn validate_current(&self, ticket: Ticket) -> Result<(), OutputError> {
-        if self.failed {
-            return Err(OutputError::Poisoned);
-        }
-        if self.ticket != ticket {
-            return Err(OutputError::InvalidTicket);
-        }
-        Ok(())
-    }
 
-    fn validate_transition(&self, ticket: Ticket) -> Result<(), OutputError> {
-        self.validate_current(self.ticket)?;
-        if ticket.owner() != self.ticket.owner() || ticket.session() != self.ticket.session()
-            || ticket.revision() <= self.ticket.revision()
-        {
-            return Err(OutputError::InvalidTicket);
-        }
-        Ok(())
-    }
-
-    fn native<T>(&mut self, result: windows::core::Result<T>) -> Result<T, OutputError> {
-        result.map_err(|e| self.poison(e.into()))
-    }
-
-    fn poison(&mut self, error: OutputError) -> OutputError {
-        self.failed = true;
-        self.running = false;
-        let _ = unsafe { self.client.Stop() };
-        error
-    }
 }
 
 impl Drop for WasapiOutput {
