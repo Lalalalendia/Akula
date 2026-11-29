@@ -1,0 +1,15 @@
+[package]
+name = "akula-music-wasapi-lab"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+description = "Non-shipping Windows music output experiment"
+
+[workspace]
+
+[dependencies]
+akula-music = { path = ".." }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
