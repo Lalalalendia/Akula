@@ -70,6 +70,7 @@ fn fresh_windows_profile_installs_speech_and_transcribes_from_system_settings() 
     assert_eq!(std::fs::read(&local_source).unwrap(), original);
 
     assert!(profile.join("speech-tools.json").is_file());
+    eprintln!("AKULA_SPEECH_SETTINGS_WITNESS_PASS");
     let tools = h
         .app
         .workspace
@@ -101,5 +102,23 @@ fn fresh_windows_profile_installs_speech_and_transcribes_from_system_settings() 
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    video_transcript::assert_toolbar_recognition(&std::fs::read(video).unwrap(), tools);
+    let original_video = std::fs::read(video).unwrap();
+    eprintln!("AKULA_SPEECH_MP4_FIXTURE_READY");
+
+    // Harness holds the global theme mutex. Retain the installed toolkit's
+    // temporary profile, but shut down and release the first GUI before the next.
+    h.app.shutdown();
+    let Harness {
+        app,
+        root,
+        signals,
+        vault,
+        _data: installed_profile,
+        _theme,
+    } = h;
+    drop((app, root, signals, vault, _theme));
+    eprintln!("AKULA_SPEECH_FIRST_GUI_RELEASED");
+    video_transcript::assert_toolbar_recognition(&original_video, tools);
+    eprintln!("AKULA_SPEECH_VIDEO_TOOLBAR_WITNESS_PASS");
+    drop(installed_profile);
 }
