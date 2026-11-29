@@ -48,11 +48,12 @@ Stop, re-list, session loss, timeout or closing the window stops sampling.
 Controls discard the preceding baseline, with no automatic command retry.
 The external player owns playback and can change session contents.
 
-Thirteen native feature tests use a threaded fake backend and real UI card
+Seventeen native feature tests use a threaded fake backend and real UI card
 construction: explicit confirmation, stale/foreign tokens, single
 readback after rejection, source-change/session-loss fence, timeout,
 seek/display/locales, opt-in/out, stale selections, bounded polling, persistence consent,
-confirmed SQLite commits, failure recovery and asynchronous drain.
+confirmed SQLite commits, failure recovery, asynchronous drain, local
+calendar boundaries, read-only report refresh and cached period selection.
 The separate portable observation reducer credits only plausible forward
 position changes between timely Playing reports with identical source,
 title, artist and album; slow reads, pauses, jumps and long gaps break
@@ -71,8 +72,14 @@ committed/admitted receipt counts, and stop drains the current receipt.
 First close stops observation and drains asynchronously; closing again
 or terminating the process can leave writes unconfirmed. Errors stop
 persistence and remain visible; voluntary in-memory observation is still
-available. Period totals, history deletion UI and closed-window tracking
-are follow-ups, not part of this candidate. The tests do not prove live Yandex/physical audio or
+available. The saved statistics section explicitly refreshes a read-only
+committed snapshot for today, the Monday–Sunday week, calendar month and
+all time. Uses system local time at request, UTC boundaries, a fixed
+snapshot cutoff and earliest valid local midnight (including gaps/folds).
+Period selection uses cached results without another query. The read
+worker has process-wide admission retained through detached completion;
+no player selection, history creation or collection is required to read.
+History deletion UI and closed-window tracking remain follow-ups. The tests do not prove live Yandex/physical audio or
 a rendered GUI interaction. The required Windows music lane compiles
 the actual installed-feature app, executes these tests, builds a separate
 x64 dev EXE with debug symbols disabled, checks its PE architecture and

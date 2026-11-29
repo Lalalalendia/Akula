@@ -154,3 +154,18 @@ fn worker_admits_one_request_and_refreshes_after_commit() {
     assert_eq!(wait(||reader.poll().unwrap()).unwrap().totals.day,total(2000,1,1));
     wait(||reader.join_finished().unwrap().then_some(()));
 }
+
+#[test]
+fn exclusive_ui_reader_keeps_admission_until_worker_teardown() {
+    let f=Fixture::new();
+    let mut reader=ReportReader::spawn_exclusive(f.0.clone(),"local".into()).unwrap();
+    assert!(matches!(ReportReader::spawn_exclusive(f.0.clone(),"local".into()),Err(ReaderError::Busy)));
+    reader.request(bounds()).unwrap();
+    reader.close();
+    assert!(!wait(||reader.poll().unwrap()).unwrap().exists);
+    wait(||reader.join_finished().unwrap().then_some(()));
+    let mut next=ReportReader::spawn_exclusive(f.0.clone(),"local".into()).unwrap();
+    next.close();
+    wait(||next.join_finished().unwrap().then_some(()));
+    assert_eq!(fs::read_dir(&f.0).unwrap().count(),0);
+}

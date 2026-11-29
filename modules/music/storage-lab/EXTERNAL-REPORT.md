@@ -38,3 +38,8 @@ identity, invalid inputs, foreign DB rejection, uncommitted WAL rows,
 and bounded asynchronous refresh/close. No new dependencies, database
 migration or CI workflow. Native calendar bounds, UI and refresh policy
 are follow-up integration.
+
+MUSIC-09c-b adds process-wide exclusive admission for the native reader.
+The lease lives inside the actual worker and survives a detached query.
+The isolated storage API remains available for independent callers.
+An eighth SQLite contract checks exclusive admission and teardown.

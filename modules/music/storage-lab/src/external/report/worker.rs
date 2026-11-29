@@ -1,7 +1,7 @@
 //! Bounded report reader; one outstanding request including unread reply.
-use super::{Bounds,Report,ReportError,read_report};
-use crate::valid_text;
-use std::{path::PathBuf,sync::mpsc::{self,Receiver,SyncSender,TryRecvError,TrySendError},thread::{self,JoinHandle}};
+use super::{Bounds,Report,ReportError};
+mod spawn;
+use std::{sync::mpsc::{Receiver,SyncSender,TryRecvError,TrySendError},thread::JoinHandle};
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum ReaderError { InvalidScope,Spawn,Busy,Closed,Panicked }
@@ -13,20 +13,6 @@ pub struct ReportReader {
     handle:Option<JoinHandle<()>>,
 }
 impl ReportReader {
-    /// Opening a reader does not access the filesystem or create a history.
-    /// The fixed scope cannot change during the worker's lifetime.
-    pub fn spawn(directory:PathBuf,scope:String)->Result<Self,ReaderError> {
-        valid_text(&scope,128).map_err(|_|ReaderError::InvalidScope)?;
-        let (send,requests)=mpsc::sync_channel(1);
-        let (reply,receive)=mpsc::sync_channel(1);
-        let handle=thread::Builder::new().name("akula-external-report".into())
-            .spawn(move|| {
-                for bounds in requests {
-                    if reply.send(read_report(&directory,&scope,bounds)).is_err(){break;}
-                }
-            }).map_err(|_|ReaderError::Spawn)?;
-        Ok(Self{send:Some(send),receive,pending:false,handle:Some(handle)})
-    }
     pub fn request(&mut self,bounds:Bounds)->Result<(),ReaderError> {
         let send=self.send.as_ref().ok_or(ReaderError::Closed)?;
         if self.pending{return Err(ReaderError::Busy);}

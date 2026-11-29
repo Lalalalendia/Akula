@@ -1,46 +1,23 @@
-use super::{Controller,Intent,Notice,Operation};
+use super::{Controller,Notice};
 use super::super::history::Phase;
 use std::{path::PathBuf,time::{Duration,Instant}};
 
 const SAMPLE_INTERVAL:Duration=Duration::from_secs(5);
 impl Controller {
     pub(in super::super) fn with_history_directory(mut self,dir:PathBuf)->Self {
-        self.history.configure(dir);self.model.history=self.history.view();self
+        self.history.configure(dir.clone());self.model.history=self.history.view();
+        self.reports.configure(dir);self.model.report=self.reports.view();self
     }
     pub(in super::super) fn history_busy(&self)->bool {self.history.busy()}
     pub(in super::super) fn history_failed(&self)->bool {self.history.view().phase==Phase::Failed}
     pub(in super::super) fn request_close(&mut self,now:Instant) {
         self.fail(Notice::Ready);
         self.history.stop(now);self.model.history=self.history.view();
-    }
-
-    pub(in super::super) fn action(&mut self,intent:Intent,now:Instant)->bool {
-        if let Intent::Confirm(token)=intent {return self.model.confirm(token);}
-        if let Intent::Persist(token)=intent {
-            if !self.history.view().can_start() || self.history.busy() || self.model.observing
-                || !self.model.set_observing(token,true){return false;}
-            self.next_sample=None;
-            if !self.history.start(now){self.model.stop_observing();}
-            self.model.history=self.history.view();
-            return true;
-        }
-        if let Intent::Observe(token,enabled)=intent {
-            if enabled && self.history.busy(){return false;}
-            if !self.model.set_observing(token,enabled){return false;}
-            self.next_sample=None;
-            if enabled {self.send(Operation::Status{selection:token},now);}
-            else {self.history.stop(now);}
-            self.model.history=self.history.view();
-            return true;
-        }
-        let Some(op)=self.model.operation(intent) else{return false;};
-        self.send(op,now);
-        if !self.model.observing {self.history.stop(now);}
-        self.model.history=self.history.view();
-        true
+        self.reports.close();self.model.report=self.reports.view();
     }
 
     pub(in super::super) fn poll(&mut self,now:Instant)->bool {
+        let report_changed=self.reports.poll(now);
         let before=self.model.history;
         let could_sample=self.history.can_sample();
         self.history.poll(now);
@@ -55,7 +32,8 @@ impl Controller {
         let changed=self.poll_native(now);
         if !self.model.observing {self.history.stop(now);}
         self.model.history=self.history.view();
-        changed || before!=self.model.history
+        self.model.report=self.reports.view();
+        changed || report_changed || before!=self.model.history
     }
 
     pub(super) fn after_status(&mut self,is_status:bool,started:Option<Instant>,now:Instant) {
