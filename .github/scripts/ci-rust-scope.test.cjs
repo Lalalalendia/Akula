@@ -665,6 +665,10 @@ test('opt-in native music preview is scoped, gated and not installed',()=>{
   assert.ok(yaml.includes('&& [[ "$music_preview_required" == false ]]'));
   assert.ok(lane.includes("if: needs.classify.outputs.music_preview_required == 'true'"));
   assert.ok(lane.includes('package-windows-preview.ps1'));
+  const preview=lane.split('      - name: Test and build opt-in native music preview\n')[1].split('\n      - name: Upload opt-in native music preview')[0];
+  assert.match(lane,/env:\n      RUSTFLAGS: -D warnings/);
+  assert.match(preview,/RUSTFLAGS: ""/);
+  assert.match(fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/src/app/music/mod.rs'),'utf8'),/#!\[deny\(warnings\)\]/);
   assert.ok(lane.includes('akula-native-music-preview-windows-x64'));
   assert.match(script,/cargo test --locked.*--features music-control-preview app::music::tests::/);
   assert.match(script,/cargo build --locked.*--features music-control-preview/);

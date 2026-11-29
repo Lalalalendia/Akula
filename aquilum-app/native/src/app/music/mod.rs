@@ -1,4 +1,5 @@
 //! Explicit, non-shipping external music preview. No account or PCM history.
+#![deny(warnings)]
 mod controller;
 mod layout;
 mod model;
