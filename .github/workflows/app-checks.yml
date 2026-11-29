@@ -148,6 +148,7 @@ jobs:
           if git diff --quiet "$BASE_SHA" HEAD -- \
             aquilum-app/Cargo.toml aquilum-app/Cargo.lock aquilum-app/native/Cargo.toml \
             aquilum-app/native/src/app/music/ aquilum-app/native/src/app/mod.rs \
+            aquilum-app/native/src/music_helper/ aquilum-app/native/tests/music_helper_admission.rs \
             aquilum-app/native/src/app/actions/dispatch.rs aquilum-app/native/src/app/file_menu/popup/dispatch.rs \
             aquilum-app/native/src/app/lifecycle.rs aquilum-app/native/src/app/lifecycle/tick.rs \
             aquilum-app/native/src/ui/rail.rs aquilum-app/native/src/ui/rail/ \
@@ -839,6 +840,9 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           & ./modules/music/wasapi-lab/scripts/package-windows-preview.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $target = Join-Path $env:RUNNER_TEMP 'akula-music-ui-build'
+          cargo test --locked --manifest-path aquilum-app/Cargo.toml -p aquilum-native --target x86_64-pc-windows-msvc --target-dir $target --features installed --test music_helper_admission -- --nocapture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload opt-in native music preview
