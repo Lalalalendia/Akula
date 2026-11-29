@@ -1,5 +1,5 @@
 use super::*;
-use std::io::ErrorKind;
+use std::{fs::{self, OpenOptions}, io::ErrorKind};
 
 fn fixture() -> (tempfile::TempDir, PathBuf, ImageIdentity) {
     let dir = tempfile::tempdir().unwrap();

@@ -842,7 +842,12 @@ jobs:
           & ./modules/music/wasapi-lab/scripts/package-windows-preview.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $target = Join-Path $env:RUNNER_TEMP 'akula-music-ui-build'
-          cargo test --locked --manifest-path aquilum-app/Cargo.toml -p aquilum-native --target x86_64-pc-windows-msvc --target-dir $target --features installed --test music_helper_admission -- --nocapture
+          $helperTarget = Join-Path $env:GITHUB_WORKSPACE 'modules/music/wasapi-lab/target'
+          cargo build --locked --target x86_64-pc-windows-msvc --target-dir $helperTarget --manifest-path modules/music/wasapi-lab/Cargo.toml --bin akula-music
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:AKULA_MUSIC_HELPER_WITNESS = Join-Path $helperTarget 'x86_64-pc-windows-msvc/debug/akula-music.exe'
+          if (-not (Test-Path -LiteralPath $env:AKULA_MUSIC_HELPER_WITNESS -PathType Leaf)) { throw 'Source-built helper missing' }
+          cargo test --locked --manifest-path aquilum-app/Cargo.toml -p aquilum-native --target x86_64-pc-windows-msvc --target-dir $target --features installed --test music_helper_admission -- --include-ignored --nocapture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload opt-in native music preview
