@@ -10,7 +10,7 @@ impl App {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        [self.note.as_ref().and_then(Note::deadline), self.view_due, self.hold, #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] self.music_deadline()].into_iter().flatten().min()
+        [self.note.as_ref().and_then(Note::deadline), self.view_due, self.hold, #[cfg(all(windows, feature = "music-control-preview"))] self.music_deadline()].into_iter().flatten().min()
     }
 
     pub fn scale(&self) -> f64 {

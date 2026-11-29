@@ -1,4 +1,4 @@
-//! Explicit, non-shipping external music preview. No account or PCM history.
+//! Explicit Windows external-player control preview. No account or PCM history.
 #![deny(warnings)]
 mod controller;
 mod layout;

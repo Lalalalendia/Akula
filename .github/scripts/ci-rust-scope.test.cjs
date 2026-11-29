@@ -652,7 +652,7 @@ test('Windows music witness is scoped and required by the existing Main PR gate'
   assert.match(yaml,/Required Windows music lane missing or failed"; exit 1/);
 });
 
-test('opt-in native music preview is scoped, gated and not installed',()=>{
+test('modern installed music preview is scoped and gated without changing Win7 publisher',()=>{
   const yaml=fs.readFileSync(path.join(__dirname,'../workflows/app-checks.yml'),'utf8');
   const lane=yaml.split('  music-windows:\n')[1].split('\n  checks:\n')[0];
   const manifest=fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/Cargo.toml'),'utf8');
@@ -670,8 +670,17 @@ test('opt-in native music preview is scoped, gated and not installed',()=>{
   assert.match(preview,/RUSTFLAGS: ""/);
   assert.match(fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/src/app/music/mod.rs'),'utf8'),/#!\[deny\(warnings\)\]/);
   assert.ok(lane.includes('akula-native-music-preview-windows-x64'));
-  assert.match(script,/cargo test --locked.*--features music-control-preview app::music::tests::/);
-  assert.match(script,/cargo build --locked.*--features music-control-preview/);
+  assert.match(script,/cargo test --locked.*--features installed,music-control-preview app::music::tests::/);
+  assert.match(script,/cargo build --locked.*--features installed,music-control-preview/);
   assert.ok(script.includes('Expected six native preview tests'));
-  assert.doesNotMatch(script,/--features installed/);
+  assert.ok(script.includes('installed_feature=true'));
+  const modern=fs.readFileSync(path.join(__dirname,'../workflows/windows-beta.yml'),'utf8');
+  const signed=fs.readFileSync(path.join(__dirname,'../../scripts/akula-win7-signed-stage.ps1'),'utf8');
+  assert.match(modern,/cargo build --release --locked -p aquilum-native --features installed,music-control-preview/);
+  assert.doesNotMatch(signed,/--features[^\n]*music-control-preview/);
+  for(const name of ["app/actions/dispatch.rs","app/file_menu/popup/dispatch.rs","app/lifecycle.rs","app/lifecycle/tick.rs","app/mod.rs","ui/rail.rs","ui/rail/tools.rs","ui/shell.rs","ui/shell/chrome.rs"]){
+    const source=fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/src',name),'utf8');
+    assert.match(source,/cfg\(all\(windows, feature = "music-control-preview"\)\)/,name);
+    assert.doesNotMatch(source,/music-control-preview[^\n]*not\(feature = "installed"\)/,name);
+  }
 });

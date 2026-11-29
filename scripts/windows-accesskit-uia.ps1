@@ -230,6 +230,48 @@ try {
     }
     Write-Host 'AKULA_WINDOWS_ACCESSKIT_KEYS_PASS enter=1 space=1 tab_forward=1 shift_tab_reverse=1 source_unchanged=True'
 
+    # Only the modern NSIS lane opts into this assertion. Never start, select,
+    # approve or control an actual external media session on the runner.
+    if ($env:AKULA_EXPECT_INSTALLED_MUSIC -eq '1') {
+        $musicNames = @()
+        $officialNames = @()
+        foreach ($lang in @('en', 'ru')) {
+            $locale = Join-Path $env:GITHUB_WORKSPACE "aquilum-app\native\assets\locales\$lang.json"
+            $config = [System.IO.File]::ReadAllText($locale, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+            $musicNames += [string]$config.musicPreview.title
+            $officialNames += [string]$config.musicPreview.openOfficial
+        }
+        if (@(($musicNames + $officialNames) | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -ne 0) {
+            throw 'Missing installed music accessibility labels'
+        }
+        $music = @()
+        for ($poll = 0; $poll -lt 80; $poll++) {
+            try { $music = @(Find-CodeCopyButtons -Root $root -LocalizedNames $musicNames) }
+            catch [System.Windows.Automation.ElementNotAvailableException] { $music = @() }
+            if ($music.Count -eq 1) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        if ($music.Count -ne 1 -or !$music[0].Current.IsEnabled -or $music[0].Current.IsOffscreen) {
+            throw 'Expected one visible enabled Music button in the installed Akula rail'
+        }
+        $musicInvoke = $music[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        ([System.Windows.Automation.InvokePattern]$musicInvoke).Invoke()
+        $official = @()
+        for ($poll = 0; $poll -lt 80; $poll++) {
+            try { $official = @(Find-CodeCopyButtons -Root $root -LocalizedNames $officialNames) }
+            catch [System.Windows.Automation.ElementNotAvailableException] { $official = @() }
+            if ($official.Count -eq 1) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        if ($official.Count -ne 1 -or $official[0].Current.IsOffscreen) {
+            throw 'Installed Music button did not open the expected external-player dialog'
+        }
+        if ((Get-FileHash -LiteralPath $note -Algorithm SHA256).Hash -ne $initialHash) {
+            throw 'Opening installed Music changed the note'
+        }
+        Write-Host 'AKULA_INSTALLED_MUSIC_UIA_PASS button=1 dialog=1 external_commands=0 source_unchanged=True'
+    }
+
 } finally {
     if ($null -ne $proc) {
         $proc.Refresh()

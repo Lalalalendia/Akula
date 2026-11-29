@@ -36,7 +36,8 @@ video-tools-gui-e2e = []
 # Public install includes read-only Dropbox authorization; cloud writes remain disabled.
 installed = ["dropbox-readonly-preview", "server-readonly-preflight"]
 messaging-w4-pilot = []
-# Opt-in native external-player preview; never in the installed feature.
+# Windows 10 1809+ media controls. Modern NSIS candidate explicitly enables this;
+# keep the base installed feature free of new WinRT imports for the audited Win7 publisher.
 music-control-preview = ["dep:akula-music-wasapi-lab"]
 memory-probe = []
 # Opt-in experimental local DICOM viewing. Not included in the installed build.

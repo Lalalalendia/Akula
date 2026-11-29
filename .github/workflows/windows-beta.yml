@@ -73,13 +73,14 @@ jobs:
         run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Build local-only native application
         working-directory: aquilum-app
-        run: cargo build --release --locked -p aquilum-native --features installed
+        # Modern Windows NSIS candidate only; the Win7 signed publisher stays on its audited features.
+        run: cargo build --release --locked -p aquilum-native --features installed,music-control-preview
       - name: Verify Windows Credential Manager with synthetic isolated credentials
         shell: pwsh
         working-directory: aquilum-app
         run: |
           # Native Windows API test; never uses Yandex credentials, network, or Akula vault data.
-          cargo test --release --locked -p aquilum-native --features installed --bin aquilum-native yandex_credentials::tests::windows_credential_manager_isolated_roundtrip -- --exact --test-threads=1
+          cargo test --release --locked -p aquilum-native --features installed,music-control-preview --bin aquilum-native yandex_credentials::tests::windows_credential_manager_isolated_roundtrip -- --exact --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "Synthetic Windows Credential Manager round-trip failed" }
       - name: Compile pinned Shiva CLI as Akula's PDF sidecar
         shell: pwsh
@@ -118,6 +119,8 @@ jobs:
           Get-ChildItem $dist | Format-Table Name, Length
       - name: Install, verify UIA Copy, edit, restart and uninstall beside Aquilum sentinel
         shell: pwsh
+        env:
+          AKULA_EXPECT_INSTALLED_MUSIC: '1'
         run: ./scripts/test-windows-beta.ps1
       # Provenance is recorded only after the installed UIA/edit/reopen test.
       # The Git checkout can be a synthetic PR integration commit, not branch HEAD.

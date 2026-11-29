@@ -22,7 +22,7 @@ pub(super) struct Rail {
     pub(super) home_button: Option<WidgetId>,
     pub(super) graph_button: Option<WidgetId>,
     pub(super) transfer_button: WidgetId,
-    #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] pub(super) music_button: WidgetId,
+    #[cfg(all(windows, feature = "music-control-preview"))] pub(super) music_button: WidgetId,
 }
 
 pub fn home_widget(show: bool) -> (NewWidget<dyn Widget>, Option<WidgetId>) {
@@ -58,5 +58,5 @@ pub(super) fn rail(sidebar_open: bool, home: bool, focus_mode: bool) -> Rail {
     let rail = NewWidget::new(rail).with_class(style::SIDEBAR).erased();
     let widget = Collapse::new(rail, size::SIDEBAR_RAIL_WIDTH, !focus_mode, !focus_mode, on_sidebar);
     let handle = Handle::of(&widget);
-    Rail { widget, handle, toggle_sidebar, search_button: built.search_button, home_slot: built.home_slot, home_button: built.home_button, graph_button: built.graph_button, transfer_button: built.transfer_button, #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] music_button: built.music_button }
+    Rail { widget, handle, toggle_sidebar, search_button: built.search_button, home_slot: built.home_slot, home_button: built.home_button, graph_button: built.graph_button, transfer_button: built.transfer_button, #[cfg(all(windows, feature = "music-control-preview"))] music_button: built.music_button }
 }
