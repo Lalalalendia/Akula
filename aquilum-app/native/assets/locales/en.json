@@ -1,5 +1,10 @@
 {
   "musicPreview": {
+    "observationScope": "Estimate for this open window only; based on player reports, not audible output.",
+    "observedTime": "Estimated playback progress",
+    "observedTracks": "Distinct reported track labels",
+    "startObservation": "Start estimated statistics",
+    "stopObservation": "Stop estimated statistics",
     "title": "Music — external player (preview)",
     "close": "Close",
     "description": "Sign in and start music in the official player first.",

@@ -42,13 +42,25 @@ OS/session-identity guarantee. No persistent metadata or account state,
 no exact-frame credit, no SQLite call or synchronous WinRT call on the
 UI thread. Poll only while opening or handling a request (100 ms);
 15 s host timeout abandons the request and stops the worker without
-forcing cancellation of a native call. No idle host polling.
+forcing cancellation of a native call. No idle host polling by default. After explicit selection/confirmation,
+Start estimated statistics requests one status immediately and then one
+status every five seconds after each reply, only while the dialog is open.
+Stop, re-list, session loss, timeout or closing the window stops sampling.
+Controls discard the preceding baseline, with no automatic command retry.
 The external player owns playback and can change session contents.
 
-Six native feature tests use a threaded fake backend and real UI card
+Nine native feature tests use a threaded fake backend and real UI card
 construction: explicit confirmation, stale/foreign tokens, single
 readback after rejection, source-change/session-loss fence, timeout,
-seek/display/locales. They do not prove live Yandex/physical audio or
+seek/display/locales, opt-in/out, stale selections and bounded polling.
+The separate portable observation reducer credits only plausible forward
+position changes between timely Playing reports with identical source,
+title, artist and album; slow reads, pauses, jumps and long gaps break
+credit. There are at most 256 distinct metadata labels per window; a plus
+sign indicates additional labels. This is volatile estimated playback
+progress, NOT audible output or verified plays. Pauses or seeks hidden
+between samples are unknowable. No data are written to SQLite or the
+vault; closing the dialog discards the estimate. The tests do not prove live Yandex/physical audio or
 a rendered GUI interaction. The required Windows music lane compiles
 the actual installed-feature app, executes these tests, builds a separate
 x64 dev EXE with debug symbols disabled, checks its PE architecture and
