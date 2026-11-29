@@ -84,7 +84,7 @@ test('Vello profiling workflows do not fan out on generic renderer/pass or DXGI 
   assert.deepEqual(consumers('aquilum-app/native/src/app/tests/perf/vello_release.rs'),['native-vello-release-profile.yml']);
   const gate=fs.readFileSync(path.join(__dirname,'../workflows/app-checks.yml'),'utf8');
   assert.match(gate,/name: Native frame fidelity/);
-  assert.match(gate,/needs: \[classify, required-tests, native-frames, shared-labs\]/);
+  assert.match(gate,/needs: \[classify, required-tests, native-frames, shared-labs, music-windows\]/);
 });
 
 
