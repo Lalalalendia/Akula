@@ -1,6 +1,6 @@
 //! A bounded asynchronous owner of estimated history, never an audio/UI thread.
 mod owner;
-mod run;
+mod run; pub mod maintenance;
 
 use super::Observation;
 use crate::{StoreError,valid_text};
