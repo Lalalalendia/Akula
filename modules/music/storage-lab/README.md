@@ -34,3 +34,18 @@ This is process termination, not a power-loss/storage-controller test.
 No claim of hard clock or multi-process ownership fencing yet.
 
 Run: cargo test --manifest-path modules/music/storage-lab/Cargo.toml --locked
+
+## MUSIC-08f3b1 — storage-only dependency boundary
+
+The default `playback-adapter` feature preserves the complete existing lab,
+including local output tracking and managed playback. Consumers of external
+history can set `default-features = false`: SQLite, external reporting,
+maintenance, raw exact history and its writer remain available without a
+normal dependency on the WASAPI crate. Only the two audio-adapter integration
+targets require the default feature; the managed writer lease unit test still
+runs in both configurations. No schema or lockfile change is intended.
+The existing Linux and Windows music lanes test both configurations and reject
+a WASAPI dependency in the normal storage-only graph. This is a dependency
+boundary, not proof of Win7 installed compatibility or live Yandex access.
+
+Run: `cargo test --locked --no-default-features --manifest-path modules/music/storage-lab/Cargo.toml`

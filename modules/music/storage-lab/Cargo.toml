@@ -8,7 +8,19 @@ description = "Non-shipping account-scoped SQLite listening history"
 
 [workspace]
 
+[features]
+default = ["playback-adapter"]
+playback-adapter = ["dep:akula-music-wasapi-lab"]
+
 [dependencies]
 akula-music = { path = ".." }
-akula-music-wasapi-lab = { path = "../wasapi-lab" }
+akula-music-wasapi-lab = { path = "../wasapi-lab", optional = true }
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
+
+[[test]]
+name = "managed_history_contract"
+required-features = ["playback-adapter"]
+
+[[test]]
+name = "tracking_contract"
+required-features = ["playback-adapter"]

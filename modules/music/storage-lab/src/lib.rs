@@ -8,7 +8,10 @@ mod open;
 mod frames;
 mod outcome;
 mod ownership;
-pub mod writer; pub mod tracking; pub mod managed; pub mod external;
+pub mod writer;
+#[cfg(feature = "playback-adapter")]
+pub mod tracking;
+pub mod managed; pub mod external;
 pub use frames::{FrameProgress, FrameReceipt, FrameTotals};
 pub use progress::Progress;
 
