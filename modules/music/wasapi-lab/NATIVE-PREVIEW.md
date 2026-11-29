@@ -1,0 +1,55 @@
+# MUSIC-08a — opt-in Akula native music preview
+
+This is a non-installed, unsigned Windows x64 development build of the
+actual native Akula interface, not a release or installer. The explicit
+`music-control-preview` feature is excluded from the installed UI and
+only enabled on Windows. The standard installation remains unchanged.
+No native guest plugin loader is introduced.
+
+## Try it on Windows 10 1809+ / Windows 11
+
+Open and sign in to the official Yandex Music client or
+https://music.yandex.ru/ first, then start a track. The preview does not
+handle passwords, tokens, cookies, or audio streams. Extract the CI ZIP
+to a separate folder. Open PowerShell in that folder and run with an
+isolated test vault and data directory, not your personal workspace:
+
+```powershell
+$vault = Join-Path $PWD 'music-test-vault'
+$data = Join-Path $PWD 'music-test-data'
+New-Item -ItemType Directory -Force $vault,$data | Out-Null
+.\aquilum-native.exe --vault "$vault" --data-dir "$data"
+```
+
+Click the music-note icon on the left rail. Select the intended session,
+review track/artist/source metadata, then confirm. Buttons are only shown
+for advertised supported commands. After each command a single status
+readback runs; an accepted command is not evidence that audio played.
+Refresh manually when the external player changes. Browser app IDs do
+not identify the website. Do not select ambiguous/unrelated sessions.
+Close the modal to stop the controller; it does not stop or log out the
+external player. A timed-out native call can still hold the admission.
+
+## Architecture and verification
+
+Uses existing ExternalWorker with process-wide native admission,
+revision-scoped list and selected tokens, one pending operation, no
+automatic retry/fallback. User approval is additional UI state, not an
+OS/session-identity guarantee. No persistent metadata or account state,
+no exact-frame credit, no SQLite call or synchronous WinRT call on the
+UI thread. Poll only while opening or handling a request (100 ms);
+15 s host timeout abandons the request and stops the worker without
+forcing cancellation of a native call. No idle host polling.
+The external player owns playback and can change session contents.
+
+Six native feature tests use a threaded fake backend and real UI card
+construction: explicit confirmation, stale/foreign tokens, single
+readback after rejection, source-change/session-loss fence, timeout,
+seek/display/locales. They do not prove live Yandex/physical audio or
+a rendered GUI interaction. The required Windows music lane compiles
+the actual opt-in app, executes these tests, builds a separate x64 dev
+EXE with debug symbols disabled, checks its PE architecture and uploads
+the artifact with provenance and SHA-256. No installed activation,
+release, new registry package version or new workflow. The app EXE is
+not a signed release; startup and actual interaction still need a user
+witness.

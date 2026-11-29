@@ -1,7 +1,7 @@
 use super::super::*; #[cfg(windows)] #[path = "tick_video_tools.rs"] mod video_tools;
 impl App {
     pub fn tick(&mut self, root: &mut RenderRoot, now: Instant) {
-        self.poll_speech_settings(root);
+        self.poll_speech_settings(root); #[cfg(all(windows, feature = "music-control-preview", not(feature = "installed")))] self.poll_music(root,now);
         if self.yandex_probe.poll()
             && matches!(&self.popup, Some(Popup::Settings { dialog, .. })
                 if dialog.section == crate::ui::settings::schema::Section::Sync)

@@ -1,0 +1,180 @@
+use super::{controller::Controller,layout::{self,Action},model::{Intent,Notice}};
+use akula_music_wasapi_lab::external::{Capabilities,Control,MediaStatus,ProbeError};
+use akula_music_wasapi_lab::external::worker::{Backend,ExternalWorker,Fault,Token};
+use std::{sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering},mpsc},thread,time::{Duration,Instant}};
+
+#[derive(Default)]
+struct Witness {
+    controls:AtomicUsize,
+    statuses:AtomicUsize,
+    rejected:AtomicBool,
+    gone:AtomicBool,
+    changed_source:AtomicBool,
+}
+struct Fake {
+    witness:Arc<Witness>,
+    selected:Option<usize>,
+    block:Option<(mpsc::Sender<()>,mpsc::Receiver<()>)>,
+}
+fn status(source:String)->MediaStatus {
+    MediaStatus{source,title:"Track".into(),artist:"Artist".into(),album:"Album".into(),
+        playback:"paused",position_ticks:300_000_000,min_seek_ticks:0,max_seek_ticks:600_000_000,
+        capabilities:Capabilities{play:true,pause:true,next:true,previous:false,seek:true}}
+}
+impl Backend for Fake {
+    fn list(&mut self)->Result<Vec<String>,Fault> {Ok(vec!["same-browser".into(),"same-browser".into()])}
+    fn select(&mut self,index:usize)->Result<MediaStatus,Fault> {self.selected=Some(index);self.status()}
+    fn status(&mut self)->Result<MediaStatus,Fault> {
+        let i=self.selected.ok_or(Fault::Contract(ProbeError::NoSelection))?;
+        self.witness.statuses.fetch_add(1,Ordering::AcqRel);
+        if self.witness.gone.load(Ordering::Acquire){return Err(ProbeError::SessionGone.into());}
+        let source=if self.witness.changed_source.load(Ordering::Acquire) {"changed".into()}else{format!("app-{i}")};
+        Ok(status(source))
+    }
+    fn control(&mut self,_:Control)->Result<bool,Fault> {
+        if self.selected.is_none(){return Err(ProbeError::NoSelection.into());}
+        self.witness.controls.fetch_add(1,Ordering::AcqRel);
+        if let Some((entered,release))=self.block.take(){entered.send(()).unwrap();release.recv().unwrap();}
+        Ok(!self.witness.rejected.load(Ordering::Acquire))
+    }
+    fn clear(&mut self){self.selected=None;}
+}
+fn wait(c:&mut Controller){
+    let deadline=Instant::now()+Duration::from_secs(8);
+    while c.deadline().is_some() {
+        let now=Instant::now();
+        assert!(now<deadline,"music preview timeout");
+        c.poll(now);
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+fn start(w:Arc<Witness>,block:Option<(mpsc::Sender<()>,mpsc::Receiver<()>)>)->Controller {
+    let worker=ExternalWorker::spawn(move||Ok(Fake{witness:w,selected:None,block})).unwrap();
+    let mut c=Controller::with_worker(worker,Instant::now());wait(&mut c);
+    assert!(c.model.idle());assert_eq!(c.model.listing.as_ref().unwrap().1.len(),2);
+    c
+}
+fn select(c:&mut Controller,index:usize)->Token {
+    let listing=c.model.listing.as_ref().unwrap().0;
+    assert!(c.action(Intent::Select(listing,index),Instant::now()));wait(c);
+    c.model.selected.as_ref().unwrap().token
+}
+fn approve(c:&mut Controller,index:usize)->Token {
+    let token=select(c,index);
+    assert!(c.action(Intent::Confirm(token),Instant::now()));
+    token
+}
+fn controls_in_card(c:&Controller)->Vec<Control> {
+    let (_card,ids)=layout::card(&c.model);
+    ids.actions.into_iter().filter_map(|(_,a)|match a {
+        Action::Worker(Intent::Control(_,command))=>Some(command),_=>None,
+    }).collect()
+}
+
+#[test]
+fn explicit_review_precedes_native_control_and_ui_buttons() {
+    let w=Arc::new(Witness::default());let mut c=start(w.clone(),None);
+    let s=select(&mut c,1);
+    assert_eq!(c.model.selected.as_ref().unwrap().status.source,"app-1");
+    assert!(!c.action(Intent::Control(s,Control::Play),Instant::now()));
+    assert!(controls_in_card(&c).is_empty());
+    assert_eq!(w.controls.load(Ordering::Acquire),0);
+    assert!(c.action(Intent::Confirm(s),Instant::now()));
+    let cmds=controls_in_card(&c);
+    assert!(cmds.contains(&Control::Play));assert!(!cmds.contains(&Control::Previous));
+    assert!(!c.action(Intent::Control(s,Control::Previous),Instant::now()));
+    assert!(c.action(Intent::Control(s,Control::Play),Instant::now()));
+    assert!(controls_in_card(&c).is_empty());
+    assert!(!c.action(Intent::Control(s,Control::Next),Instant::now()));
+    wait(&mut c);
+    assert_eq!(w.controls.load(Ordering::Acquire),1);
+    assert_eq!(w.statuses.load(Ordering::Acquire),2);
+    assert_eq!(c.model.notice,Notice::Accepted);
+    assert!(c.deadline().is_none());
+}
+
+#[test]
+fn relist_and_foreign_tokens_cannot_reauthorize_a_player() {
+    let w=Arc::new(Witness::default());let mut c=start(w.clone(),None);
+    let old_list=c.model.listing.as_ref().unwrap().0;
+    let old=approve(&mut c,0);
+    assert!(c.action(Intent::List,Instant::now()));wait(&mut c);
+    assert!(!c.action(Intent::Confirm(old),Instant::now()));
+    assert!(!c.action(Intent::Select(old_list,0),Instant::now()));
+    let current=select(&mut c,1);
+    assert_ne!(current,old);
+    assert!(!c.action(Intent::Control(old,Control::Next),Instant::now()));
+    assert!(!c.action(Intent::Confirm(old),Instant::now()));
+    assert_eq!(w.controls.load(Ordering::Acquire),0);
+    let mut foreign=start(Arc::new(Witness::default()),None);
+    let other=approve(&mut foreign,0);
+    assert!(!c.action(Intent::Confirm(other),Instant::now()));
+}
+
+#[test]
+fn rejected_command_gets_one_status_read_and_no_retry() {
+    let w=Arc::new(Witness::default());let mut c=start(w.clone(),None);
+    let s=approve(&mut c,0);
+    w.rejected.store(true,Ordering::Release);
+    assert!(c.action(Intent::Control(s,Control::Next),Instant::now()));wait(&mut c);
+    assert_eq!(c.model.notice,Notice::Rejected);
+    assert_eq!(w.controls.load(Ordering::Acquire),1);
+    assert_eq!(w.statuses.load(Ordering::Acquire),2);
+    assert!(c.model.idle());assert!(c.deadline().is_none());
+}
+
+#[test]
+fn failed_or_changed_source_requires_new_explicit_selection() {
+    let w=Arc::new(Witness::default());let mut c=start(w.clone(),None);
+    let s=approve(&mut c,0);
+    w.changed_source.store(true,Ordering::Release);
+    assert!(c.action(Intent::Status(s),Instant::now()));wait(&mut c);
+    assert_eq!(c.model.notice,Notice::RequestFailed);
+    assert!(c.model.selected.is_none());assert!(c.model.listing.is_none());
+    assert!(!c.action(Intent::Control(s,Control::Play),Instant::now()));
+    w.changed_source.store(false,Ordering::Release);
+    assert!(c.action(Intent::List,Instant::now()));wait(&mut c);
+    let s=approve(&mut c,0);w.gone.store(true,Ordering::Release);
+    assert!(c.action(Intent::Status(s),Instant::now()));wait(&mut c);
+    assert!(c.model.selected.is_none());assert!(controls_in_card(&c).is_empty());
+    assert_eq!(w.controls.load(Ordering::Acquire),0);
+}
+
+#[test]
+fn hung_native_request_times_out_without_waiting_or_retrying() {
+    let w=Arc::new(Witness::default());
+    let (entered,observed)=mpsc::channel();let (release,rx)=mpsc::channel();
+    let mut c=start(w.clone(),Some((entered,rx)));let s=approve(&mut c,0);
+    let now=Instant::now();
+    assert!(c.action(Intent::Control(s,Control::Next),now));
+    observed.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(c.poll(now+Duration::from_secs(16)));
+    assert_eq!(c.model.notice,Notice::TimedOut);
+    assert!(c.deadline().is_none());assert!(!c.model.ready);
+    assert!(!c.action(Intent::List,Instant::now()));
+    assert!(controls_in_card(&c).is_empty());
+    release.send(()).unwrap();
+    assert_eq!(w.controls.load(Ordering::Acquire),1);
+}
+
+#[test]
+fn display_bounds_seek_and_locales_are_explicit() {
+    let mut s=status("app".into());
+    let commands=layout::controls(&s).into_iter().map(|(_,c)|c).collect::<Vec<_>>();
+    assert!(commands.contains(&Control::SeekMs(15_000)));
+    assert!(commands.contains(&Control::SeekMs(45_000)));
+    s.position_ticks=10_000_000;
+    let commands=layout::controls(&s).into_iter().map(|(_,c)|c).collect::<Vec<_>>();
+    assert!(!commands.contains(&Control::SeekMs(0)));
+    assert!(commands.contains(&Control::SeekMs(16_000)));
+    s.position_ticks=i64::MAX;
+    assert!(!layout::controls(&s).iter().any(|(_,c)|matches!(c,Control::SeekMs(_))));
+    assert_eq!(layout::safe("a\n\u{202e}b"),"a  b");
+    assert_eq!(layout::safe(&"я".repeat(300)).chars().count(),240);
+    let en:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/en.json")).unwrap();
+    let ru:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap();
+    let a=en["musicPreview"].as_object().unwrap();let b=ru["musicPreview"].as_object().unwrap();
+    assert_eq!(a.keys().collect::<Vec<_>>(),b.keys().collect::<Vec<_>>());
+    assert_eq!(a.len(),31);
+    assert!(a.values().chain(b.values()).all(|v|v.as_str().is_some_and(|s|!s.is_empty())));
+}

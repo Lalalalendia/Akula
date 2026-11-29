@@ -59,6 +59,7 @@ jobs:
       owned_s3_reservation: ${{ steps.scope.outputs.owned_s3_reservation }}
       owned_s3_minio: ${{ steps.scope.outputs.owned_s3_minio }}
       music_module_required: ${{ steps.scope.outputs.music_module_required }}
+      music_preview_required: ${{ steps.scope.outputs.music_preview_required }}
       text_delta_module_required: ${{ steps.scope.outputs.text_delta_module_required }}
       text_delta_pack_fast_path: ${{ steps.scope.outputs.text_delta_pack_fast_path }}
       text_delta_pack_boundary_changed: ${{ steps.scope.outputs.text_delta_pack_boundary_changed }}
@@ -143,7 +144,23 @@ jobs:
           node --test .github/scripts/ci-rust-scope.test.cjs
           node .github/scripts/ci-rust-scope.cjs --base="$BASE_SHA" --head=HEAD >> "$GITHUB_OUTPUT"
           # Standalone music contract; reuse the required runner, not another PR workflow.
-          if git diff --quiet "$BASE_SHA" HEAD -- modules/music/ .github/workflows/app-checks.yml .github/scripts/ci-rust-scope.test.cjs; then
+          # The opt-in app integration has a separate, narrow Windows compile/test lane.
+          if git diff --quiet "$BASE_SHA" HEAD -- \
+            aquilum-app/Cargo.toml aquilum-app/Cargo.lock aquilum-app/native/Cargo.toml \
+            aquilum-app/native/src/app/music/ aquilum-app/native/src/app/mod.rs \
+            aquilum-app/native/src/app/actions/dispatch.rs aquilum-app/native/src/app/file_menu/popup/dispatch.rs \
+            aquilum-app/native/src/app/lifecycle.rs aquilum-app/native/src/app/lifecycle/tick.rs \
+            aquilum-app/native/src/ui/rail.rs aquilum-app/native/src/ui/rail/ \
+            aquilum-app/native/src/ui/shell.rs aquilum-app/native/src/ui/shell/ \
+            aquilum-app/native/assets/locales/en.json aquilum-app/native/assets/locales/ru.json \
+            modules/music/wasapi-lab/src/external/ modules/music/wasapi-lab/Cargo.toml modules/music/wasapi-lab/Cargo.lock \
+            modules/music/wasapi-lab/scripts/package-windows-preview.ps1 .github/workflows/app-checks.yml .github/scripts/ci-rust-scope.test.cjs; then
+            music_preview_required=false
+          else
+            music_preview_required=true
+          fi
+          echo "music_preview_required=$music_preview_required" >> "$GITHUB_OUTPUT"
+          if git diff --quiet "$BASE_SHA" HEAD -- modules/music/ .github/workflows/app-checks.yml .github/scripts/ci-rust-scope.test.cjs && [[ "$music_preview_required" == false ]]; then
             echo 'music_module_required=false' >> "$GITHUB_OUTPUT"
           else
             echo 'music_module_required=true' >> "$GITHUB_OUTPUT"
@@ -766,7 +783,7 @@ jobs:
     if: github.event_name == 'pull_request' && needs.classify.outputs.music_module_required == 'true'
     needs: classify
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -806,6 +823,30 @@ jobs:
         with:
           name: akula-music-windows-x64-witness
           path: ${{ runner.temp }}/akula-music-witness/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Test and build opt-in native music preview
+        if: needs.classify.outputs.music_preview_required == 'true'
+        shell: pwsh
+        env:
+          # Match the existing full-app build policy. Standalone music contracts remain strict.
+          RUSTFLAGS: ""
+          CARGO_BUILD_JOBS: "2"
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          & ./modules/music/wasapi-lab/scripts/package-windows-preview.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload opt-in native music preview
+        if: needs.classify.outputs.music_preview_required == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: akula-native-music-preview-windows-x64
+          path: ${{ runner.temp }}/akula-native-music-preview/
           if-no-files-found: error
           retention-days: 14
 
