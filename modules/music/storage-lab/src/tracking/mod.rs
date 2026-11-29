@@ -75,10 +75,10 @@ impl TrackedOutput {
     pub fn snapshot(&self) -> Option<Snapshot> { self.output.snapshot() }
     pub fn stop(&self) { self.output.stop(); }
 
-    /// Do not start/resume before durable session creation is acknowledged.
+    /// No reducer commands before durable session creation is acknowledged.
     pub fn set_paused(&self,ticket:Ticket,paused:bool)->Result<(),TrackingError> {
         self.commands_allowed()?;
-        if !paused && !self.admitted { return Err(TrackingError::NotReady); }
+        if !self.admitted { return Err(TrackingError::NotReady); }
         self.output.set_paused(ticket,paused).map_err(TrackingError::Output)
     }
 
