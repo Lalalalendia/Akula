@@ -71,3 +71,42 @@ fn native_wav_decoder_feeds_exact_pcm_without_endpoint() {
     assert!(ended);
     assert_eq!(actual, expected);
 }
+
+#[test]
+#[ignore = "requires an accessible Windows default audio endpoint; opt in manually"]
+fn local_wav_through_both_native_owners_has_exact_confirmed_frames() {
+    use akula_music::playback::Event;
+    use akula_music_wasapi_lab::output_worker::{OutputPhase, OutputWorker};
+    use std::{thread, time::{Duration, Instant}};
+    let fixture = wave(&[0; 4_800]);
+    let mut p = Player::new(NonZeroU64::new(1).unwrap());
+    let track = Track::new(TrackKey::new("lab", "native-pipeline").unwrap(), 100).unwrap();
+    let load = p.replace(vec![track], 0).unwrap().ticket();
+    let mut worker = OutputWorker::spawn_local(fixture.0.clone(), load).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut commanded = false;
+    loop {
+        if let Some(s) = worker.snapshot() {
+            match s.phase {
+                OutputPhase::Ready if !commanded => {
+                    let t = p.receive(load, Event::Ready).unwrap().unwrap().ticket();
+                    worker.set_paused(t, false).unwrap();
+                    commanded = true;
+                }
+                OutputPhase::Ended if s.cleaned => {
+                    assert_eq!(s.confirmed_frames, 4_800);
+                    assert_eq!(s.listened_ms, 100);
+                    break;
+                }
+                OutputPhase::Failed(e) => panic!("native pipeline failed: {e:?}"),
+                _ => {}
+            }
+        }
+        assert!(Instant::now() < deadline, "native pipeline timed out");
+        thread::sleep(Duration::from_millis(5));
+    }
+    while !worker.join_finished().unwrap() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+}
