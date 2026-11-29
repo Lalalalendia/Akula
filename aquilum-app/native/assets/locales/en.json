@@ -1,5 +1,13 @@
 {
   "musicPreview": {
+    "startHistory": "Save estimated statistics on this device",
+    "historyConsent": "Stores track, artist, album and source labels and estimated progress in a local SQLite database. This is not verified listening or provider history.",
+    "historyOpening": "Opening local history…",
+    "historyRecording": "Recording estimated progress locally.",
+    "historyDraining": "Finishing accepted history writes. Closing again can leave writes unconfirmed.",
+    "historySaved": "Local history saved.",
+    "historyFailed": "Local history could not be fully saved. Only acknowledged writes are confirmed.",
+    "historyCommitted": "Committed / admitted receipts",
     "observationScope": "Estimate for this open window only; based on player reports, not audible output.",
     "observedTime": "Estimated playback progress",
     "observedTracks": "Distinct reported track labels",

@@ -190,6 +190,15 @@ name = "akula-music"
 version = "0.1.0"
 
 [[package]]
+name = "akula-music-storage"
+version = "0.1.0"
+dependencies = [
+ "akula-music",
+ "akula-music-wasapi-lab",
+ "rusqlite",
+]
+
+[[package]]
 name = "akula-music-wasapi-lab"
 version = "0.1.0"
 dependencies = [
@@ -421,6 +430,7 @@ dependencies = [
  "akula-dropbox-connect-lab",
  "akula-dropbox-secret-store",
  "akula-dropbox-t0",
+ "akula-music-storage",
  "akula-music-wasapi-lab",
  "akula-yandex-disk-connect-lab",
  "aq_trace",
