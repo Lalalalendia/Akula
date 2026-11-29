@@ -20,6 +20,7 @@ impl Background {
         self.0=Some(controller);Ok(())
     }
     pub(super) fn take(&mut self)->Option<Controller> {self.0.take()}
+    #[cfg(test)] pub(super) fn committed(&self)->Option<i64> {self.0.as_ref().map(|c|c.model.history.committed)}
     pub(super) fn state(&self)->Option<RailState> {
         self.0.as_ref().map(|c| {
             if c.model.observing {RailState::Recording}
