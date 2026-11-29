@@ -24,7 +24,8 @@ cargo run --locked --manifest-path modules/music/wasapi-lab/Cargo.toml --example
    https://music.yandex.ru/download/. Sign in there, never in the probe.
 2. Start a track. Type `list`. Find the intended source app.
 3. Type `select INDEX`. Check the displayed source/title/artist/album.
-   Browser app IDs can represent multiple websites; they do not prove
+   An unsuccessful selection clears the old target. Browser app IDs can
+   represent multiple websites; they do not prove
    the source is Yandex. Do not select unrelated or ambiguous sessions.
 4. Type `status`, then test `pause`, `play`, `next`, `previous`,
    and `seek 15000` only if advertised capabilities allow them. Seek uses

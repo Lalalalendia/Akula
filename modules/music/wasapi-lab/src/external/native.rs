@@ -62,10 +62,12 @@ impl Probe {
         self.selected.replace(rows)?;
         Ok(names)
     }
-    pub fn select(&mut self,index:usize)->Result<()> {
+    pub fn unselect(&mut self) {self.selected.unselect();}
+    pub fn select(&mut self,index:usize)->Result<MediaStatus> {
         self.selected.choose(index)?;
-        if let Err(e)=self.current() {self.selected.clear();return Err(e);}
-        Ok(())
+        let status=self.status();
+        if status.is_err() {self.selected.unselect();}
+        status
     }
     fn current(&self)->Result<&Session> {
         let live=self.enumerate()?;

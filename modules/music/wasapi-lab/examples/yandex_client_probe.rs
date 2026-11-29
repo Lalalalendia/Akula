@@ -19,6 +19,7 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
         let mut line=String::new();
         if input.read_line(&mut line)?==0 {break;}
         let args=line.split_whitespace().collect::<Vec<_>>();
+        if args.first()==Some(&"select") {probe.unselect();}
         let result=match args.as_slice() {
             ["quit"]=>break,
             ["list"]=>probe.list().map(|rows|{
@@ -26,7 +27,7 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
                 if rows.is_empty(){println!("No media sessions found.");}
             }),
             ["select",i]=>i.parse::<usize>().map_err(|e|Box::new(e) as Box<dyn std::error::Error>)
-                .and_then(|i|probe.select(i)).and_then(|_|probe.status())
+                .and_then(|i|probe.select(i))
                 .map(|s|println!("{s:#?}")),
             ["status"]=>probe.status().map(|s|println!("{s:#?}")),
             ["play"]=>probe.request(Control::Play).map(report),

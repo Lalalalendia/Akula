@@ -26,6 +26,7 @@ pub struct Selection<T> {
 }
 impl<T: Eq> Selection<T> {
     pub fn new()->Self {Self{rows:Vec::new(),chosen:None}}
+    pub fn unselect(&mut self) {self.chosen=None;}
     pub fn clear(&mut self) {self.rows.clear();self.chosen=None;}
     pub fn replace(&mut self,rows:Vec<T>)->Result<(),ProbeError> {
         self.clear();
