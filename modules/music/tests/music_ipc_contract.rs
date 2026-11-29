@@ -27,7 +27,7 @@ fn roundtrip_all_commands() {
         Command::Control { selection: 2, command: Control::Next },
         Command::Control { selection: 2, command: Control::Previous },
         Command::Control { selection: 2, command: Control::SeekMs(u64::MAX) },
-        Command::Clear { selection: 2 },
+        Command::Clear { selection: 2 }, Command::Confirm { selection: 2 }, Command::Hello,
     ];
     for command in commands {
         assert_eq!(read_request(&mut request_bytes(command).as_slice()).unwrap(), Some(Request { id: 8, command }));
@@ -38,7 +38,7 @@ fn roundtrip_all_replies_and_max_catalog() {
     let mut responses = vec![
         Response::Listed(vec![]), Response::Listed(vec!["😀".repeat(512); MAX_SESSIONS]),
         Response::Selected(status()), Response::Status(status()), Response::Accepted(true),
-        Response::Accepted(false), Response::Cleared, Response::Error(Fault::Native), Response::Error(Fault::Stale),
+        Response::Accepted(false), Response::Cleared, Response::Confirmed, Response::Ready, Response::Error(Fault::Native), Response::Error(Fault::Stale),
     ];
     for e in [ProbeError::TooManySessions, ProbeError::InvalidSelection, ProbeError::NoSelection,
         ProbeError::SessionGone, ProbeError::Unsupported, ProbeError::InvalidSeek] {

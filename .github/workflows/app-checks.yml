@@ -800,7 +800,7 @@ jobs:
       - name: Run media-control contracts on Windows
         shell: pwsh
         run: |
-          cargo test --locked --target x86_64-pc-windows-msvc --manifest-path modules/music/wasapi-lab/Cargo.toml --lib --test external_contract --test external_worker_contract
+          cargo test --locked --target x86_64-pc-windows-msvc --manifest-path modules/music/wasapi-lab/Cargo.toml --lib --test external_contract --test external_worker_contract --test music_helper_service --test music_helper_process
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run real SQLite and managed history contracts on Windows
