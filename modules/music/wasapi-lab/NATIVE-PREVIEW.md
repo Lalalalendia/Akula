@@ -48,12 +48,13 @@ Stop, re-list, session loss, timeout or closing the window stops sampling.
 Controls discard the preceding baseline, with no automatic command retry.
 The external player owns playback and can change session contents.
 
-Seventeen native feature tests use a threaded fake backend and real UI card
+Eighteen native feature tests use a threaded fake backend and real UI card
 construction: explicit confirmation, stale/foreign tokens, single
 readback after rejection, source-change/session-loss fence, timeout,
 seek/display/locales, opt-in/out, stale selections, bounded polling, persistence consent,
 confirmed SQLite commits, failure recovery, asynchronous drain, local
-calendar boundaries, read-only report refresh and cached period selection.
+calendar boundaries, read-only report refresh, cached period and category
+selection, consistent totals/rankings until explicit refresh.
 The separate portable observation reducer credits only plausible forward
 position changes between timely Playing reports with identical source,
 title, artist and album; slow reads, pauses, jumps and long gaps break
@@ -76,7 +77,11 @@ available. The saved statistics section explicitly refreshes a read-only
 committed snapshot for today, the Monday–Sunday week, calendar month and
 all time. Uses system local time at request, UTC boundaries, a fixed
 snapshot cutoff and earliest valid local midnight (including gaps/folds).
-Period selection uses cached results without another query. The read
+The same committed SQLite snapshot also includes top ten tracks, artists
+and albums for each period, ordered by estimated playback time (not play
+counts), with source and metadata identity preserved. Missing artist or
+album labels are excluded from their own rankings. Period/category
+selection uses cached results without another query. The read
 worker has process-wide admission retained through detached completion;
 no player selection, history creation or collection is required to read.
 History deletion UI and closed-window tracking remain follow-ups. The tests do not prove live Yandex/physical audio or

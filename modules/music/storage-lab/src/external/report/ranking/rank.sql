@@ -14,7 +14,8 @@ WITH labels AS (
     WHERE s.scope=?1 AND o.observed_at_ms>=?3 AND o.observed_at_ms<?2
         AND (?4<>1 OR trim(o.artist, char(9,10,11,12,13,32))<>'')
         AND (?4<>2 OR trim(o.album, char(9,10,11,12,13,32))<>'')
-    GROUP BY source COLLATE BINARY,title COLLATE BINARY,artist COLLATE BINARY,album COLLATE BINARY
+    GROUP BY o.source COLLATE BINARY,(CASE WHEN ?4=0 THEN o.title ELSE '' END) COLLATE BINARY,
+        o.artist COLLATE BINARY,(CASE WHEN ?4=1 THEN '' ELSE o.album END) COLLATE BINARY
 ), windows AS (
     SELECT 0 AS period,source,title,artist,album,day_ms AS ms,day_n AS n FROM labels WHERE day_n>0
     UNION ALL SELECT 1,source,title,artist,album,week_ms,week_n FROM labels WHERE week_n>0

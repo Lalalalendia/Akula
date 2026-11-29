@@ -28,3 +28,10 @@ network access or actual-audio claims.
 Six real SQLite tests cover validation and missing history, duration
 versus receipt count, period/scope isolation, metadata grouping, stable
 top limits, uncommitted WAL rows and foreign database refusal.
+
+MUSIC-09d-b adds a native dashboard snapshot: all four periods' totals
+and rankings share one read transaction. Three metadata groupings
+produce the top ten for each calendar window, with a bounded 120-label
+result. The same reader supports standalone totals or dashboard results;
+exclusive admission is shared. The UI switches period and category from
+the cached snapshot without new I/O or changing the snapshot timestamp.
