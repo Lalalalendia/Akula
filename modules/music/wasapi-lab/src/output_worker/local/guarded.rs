@@ -14,4 +14,3 @@ impl OutputWorker {
             move |ticket, ms| LocalSource::open(path.clone(), ticket, ms))
     }
 }
-
