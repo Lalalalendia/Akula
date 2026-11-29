@@ -1,6 +1,6 @@
 //! Bounded host control for an external player. No network or PCM credit.
 mod protocol;
-mod run;
+mod run; mod actor; pub mod service;
 #[cfg(windows)] mod native;
 pub use protocol::{Backend,Fault,Operation,Reply,Response,Token};
 
