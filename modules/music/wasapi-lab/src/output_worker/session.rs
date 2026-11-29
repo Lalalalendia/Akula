@@ -1,13 +1,13 @@
 use super::{Device, DeviceFault, OutputPhase, PlaybackError, Snapshot};
 mod control;
-mod seek;
-use seek::SeekState;
+mod seek; mod recovery;
+use seek::SeekState; use super::endpoint::Endpoint;
 use crate::decode_worker::DecodeWorker;
 use crate::pump::{Pump, Transfer, TransferError};
 use akula_music::playback::{Ticket, pcm::Format, worker::frames::RenderedClock};
 
 pub(super) struct Session<D> {
-    device: D,
+    device: Endpoint<D>,
     pump: Pump,
     clock: RenderedClock,
     pub(super) snapshot: Snapshot,
@@ -16,7 +16,7 @@ pub(super) struct Session<D> {
 }
 
 impl<D: Device> Session<D> {
-    pub(super) fn new(load: Ticket, format: Format, device: D) -> Result<Self, PlaybackError> {
+    pub(super) fn new(load: Ticket, format: Format, device: Endpoint<D>) -> Result<Self, PlaybackError> {
         let capacity = device.capacity();
         if capacity == 0 { return Err(PlaybackError::Protocol); }
         let prefill = (format.rate() as usize).div_ceil(20).min(capacity);
@@ -69,7 +69,7 @@ impl<D: Device> Session<D> {
     }
 
     fn observe(&mut self) -> Result<(), PlaybackError> {
-        self.clock.observe(self.snapshot.ticket, self.device.confirmed())?;
+        self.clock.observe(self.snapshot.ticket, self.device.confirmed()?)?;
         self.snapshot.confirmed_frames = self.clock.frames();
         self.snapshot.listened_ms = self.clock.elapsed_ms();
         Ok(())
