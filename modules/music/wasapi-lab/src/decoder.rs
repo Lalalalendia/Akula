@@ -4,7 +4,7 @@ mod local;
 mod native;
 use crate::decode_buffer::{BlockError, DecodedBlock, MAX_DECODE_BYTES};
 mod access;
-use akula_music::playback::{Ticket, pcm::Format};
+use akula_music::playback::Ticket;
 use native::Runtime;
 use std::path::Path;
 use windows::Win32::Media::MediaFoundation::{
