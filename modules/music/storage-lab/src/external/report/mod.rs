@@ -1,11 +1,10 @@
 //! Read-only, consistent period totals for estimated external playback.
-mod query;
+mod query; mod snapshot; pub mod ranking;
 pub mod worker;
 
-use super::{APPLICATION_ID,VERSION,ExternalTotals};
+use super::ExternalTotals;
 use crate::{StoreError,valid_text};
-use rusqlite::{Connection,OpenFlags};
-use std::{fs,io,path::Path,time::Duration};
+use std::{io,path::Path};
 
 /// The host computes independent local calendar boundaries and converts
 /// them to UTC milliseconds. A week may start before or after a month.
@@ -65,23 +64,6 @@ impl From<io::Error> for ReportError {
 pub fn read_report(directory:&Path,scope:&str,bounds:Bounds)->Result<Report,ReportError> {
     valid_text(scope,128)?;
     bounds.validate()?;
-    let dir=fs::canonicalize(directory)?;
-    if !dir.is_dir(){return Err(ReportError::InvalidDirectory);}
-    let path=dir.join("external-history.sqlite3");
-    match fs::symlink_metadata(&path) {
-        Ok(m) if m.is_file()=>{},
-        Ok(_)=>return Err(ReportError::InvalidFile),
-        Err(e) if e.kind()==io::ErrorKind::NotFound=>
-            return Ok(Report{bounds,exists:false,totals:PeriodTotals::default()}),
-        Err(e)=>return Err(e.into()),
-    }
-    let mut conn=Connection::open_with_flags(&path,OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    conn.busy_timeout(Duration::from_secs(2))?;
-    let tx=conn.transaction()?;
-    let app:i64=tx.pragma_query_value(None,"application_id",|r|r.get(0))?;
-    let version:i64=tx.pragma_query_value(None,"user_version",|r|r.get(0))?;
-    if (app,version)!=(APPLICATION_ID,VERSION){return Err(StoreError::ForeignDatabase.into());}
-    let totals=query::totals(&tx,scope,bounds)?;
-    tx.commit()?;
-    Ok(Report{bounds,exists:true,totals})
+    let result=snapshot::read(directory,|conn|Ok(query::totals(conn,scope,bounds)?))?;
+    Ok(Report{bounds,exists:result.is_some(),totals:result.unwrap_or_default()})
 }
