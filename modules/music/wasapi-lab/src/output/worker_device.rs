@@ -3,7 +3,6 @@ use crate::output_worker::{Device, DeviceFault};
 use akula_music::playback::{Ticket, device::DeviceError};
 
 fn fault(_: OutputError) -> DeviceFault { DeviceFault::Native }
-
 impl Device for WasapiOutput {
     fn capacity(&self) -> usize { self.capacity_frames() }
     fn available(&mut self, t: Ticket) -> Result<usize, DeviceFault> {
@@ -16,8 +15,9 @@ impl Device for WasapiOutput {
     fn start(&mut self, t: Ticket) -> Result<(), DeviceFault> {
         WasapiOutput::start(self, t).map_err(fault)
     }
-    fn pause(&mut self, t: Ticket) -> Result<(), DeviceFault> {
-        WasapiOutput::pause(self, t).map_err(fault)
+    fn pause(&mut self, t: Ticket) -> Result<(), DeviceFault> { WasapiOutput::pause(self, t).map_err(fault) }
+    fn seek_reset(&mut self, t: Ticket) -> Result<(), DeviceFault> {
+        WasapiOutput::seek_reset(self, t).map_err(fault)
     }
     fn submit(&mut self, t: Ticket, pcm: &[i16]) -> Result<(), DeviceFault> {
         WasapiOutput::submit(self, t, pcm, 0).map_err(|e| match e {

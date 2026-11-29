@@ -2,14 +2,14 @@
 //! Synchronous native I/O may block: never call on the UI or render owner.
 mod local;
 mod native;
-use crate::decode_buffer::{BlockError, DecodedBlock, MAX_DECODE_BYTES};
+use crate::decode_buffer::{BlockError, DecodedBlock};
+mod read;
+mod seek;
 mod access;
 use akula_music::playback::Ticket;
 use native::Runtime;
 use std::path::Path;
-use windows::Win32::Media::MediaFoundation::{
-    IMFSourceReader, MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_STREAMTICK,
-};
+use windows::Win32::Media::MediaFoundation::IMFSourceReader;
 
 #[derive(Debug)]
 pub enum DecodeError {
@@ -17,6 +17,7 @@ pub enum DecodeError {
     Native(windows::core::Error),
     Block(BlockError),
     InvalidPath,
+    InvalidPosition,
     UnsupportedFormat,
     InvalidBuffer,
     UnexpectedFlags(u32),
@@ -47,6 +48,7 @@ pub struct MediaDecoder {
     block: DecodedBlock,
     eof: bool,
     failed: bool,
+    seek_target: Option<i64>,
     // Source reader released before MFShutdown and CoUninitialize.
     _runtime: Runtime,
 }
@@ -59,7 +61,7 @@ impl MediaDecoder {
         let runtime = Runtime::enter()?;
         let (reader, format) = native::open(&path)?;
         let block = DecodedBlock::new(format, load)?;
-        Ok(Self { reader, block, eof: false, failed: false, _runtime: runtime })
+        Ok(Self { reader, block, eof: false, failed: false, seek_target: None, _runtime: runtime })
     }
 
     /// One source read at most; no native read while a suffix is pending.
@@ -81,31 +83,5 @@ impl MediaDecoder {
             self.failed = true;
         }
         result
-    }
-
-    fn read_one(&mut self, ticket: Ticket) -> Result<DecodeStep, DecodeError> {
-        let (mut flags, mut sample) = (0u32, None);
-        unsafe {
-            self.reader.ReadSample(native::STREAM, 0, None, Some(&mut flags), None, Some(&mut sample))?;
-        }
-        let allowed = (MF_SOURCE_READERF_ENDOFSTREAM.0 | MF_SOURCE_READERF_STREAMTICK.0) as u32;
-        // Abort rather than reinterpret changed or invalid PCM format.
-        if flags & !allowed != 0 {
-            return Err(DecodeError::UnexpectedFlags(flags));
-        }
-        self.eof = flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0;
-        if let Some(sample) = sample {
-            let total = unsafe { sample.GetTotalLength()? } as usize;
-            if total > MAX_DECODE_BYTES {
-                return Err(BlockError::Oversize.into());
-            }
-            if total != 0 {
-                native::copy_sample(&sample, total, ticket, &mut self.block)?;
-            }
-        }
-        let pending = self.block.pending_frames();
-        Ok(if pending != 0 { DecodeStep::Pending(pending) }
-            else if self.eof { DecodeStep::End }
-            else { DecodeStep::NoProgress })
     }
 }

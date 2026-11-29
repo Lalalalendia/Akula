@@ -1,7 +1,7 @@
 //! Bounded decoded PCM16 block. A producer retains the unaccepted suffix.
 //! No OS objects cross the producer/consumer boundary.
 use crate::pump::PumpError;
-mod transfer;
+mod transfer; mod trim;
 use akula_music::playback::{Ticket, pcm::Format};
 
 pub const MAX_DECODE_BYTES: usize = 256 * 1024;

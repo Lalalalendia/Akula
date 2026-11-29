@@ -1,10 +1,10 @@
-use super::{Command, Device, DeviceFault, OutputPhase, PlaybackError, Snapshot, session::Session};
+use super::{Command, Device, DeviceFault, OutputPhase, PlaybackError, SeekFactory, Snapshot, session::Session};
+mod active;
 use crate::decode_worker::DecodeWorker;
 use akula_music::playback::{Ticket, pcm::Format};
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{Receiver, TryRecvError}};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::Receiver};
 use std::{thread, time::Duration};
 
-const ACTIVE: Duration = Duration::from_millis(5);
 const IDLE: Duration = Duration::from_millis(20);
 
 fn publish(status: &Mutex<Snapshot>, value: Snapshot) {
@@ -15,7 +15,7 @@ fn publish(status: &Mutex<Snapshot>, value: Snapshot) {
 pub(super) fn run<D: Device>(
     load: Ticket, mut decoder: DecodeWorker,
     open: impl FnOnce(Format, Ticket) -> Result<D, DeviceFault>,
-    receive: Receiver<Command>, stop: Arc<AtomicBool>, status: Arc<Mutex<Snapshot>>,
+    mut replace: Option<SeekFactory>, receive: Receiver<Command>, stop: Arc<AtomicBool>, status: Arc<Mutex<Snapshot>>,
 ) {
     let mut snapshot = Snapshot::loading(load);
     let initial = loop {
@@ -31,48 +31,31 @@ pub(super) fn run<D: Device>(
             Err(e) => break Err(e.into()),
         }
     };
+    let mut decoder = Some(decoder);
     let terminal = match initial {
         Ok(Some(mut session)) => {
             publish(&status, session.snapshot);
-            let mut phase = loop {
-                if stop.load(Ordering::Acquire) { break OutputPhase::Stopped; }
-                match receive.try_recv() {
-                    Ok(command) => {
-                        if let Err(e) = session.command(&mut decoder, command) {
-                            break OutputPhase::Failed(e);
-                        }
-                    }
-                    Err(TryRecvError::Disconnected) => break OutputPhase::Stopped,
-                    Err(TryRecvError::Empty) => {}
-                }
-                if stop.load(Ordering::Acquire) { break OutputPhase::Stopped; }
-                match session.step(&mut decoder) {
-                    Ok(true) => break OutputPhase::Ended,
-                    Ok(false) => {}
-                    Err(e) => break OutputPhase::Failed(e),
-                }
-                publish(&status, session.snapshot);
-                thread::park_timeout(if session.active() { ACTIVE } else { IDLE });
-            };
-            decoder.cancel();
+            let mut phase = active::play(&mut session, &mut decoder, &mut replace, &receive, &stop, &status);
+            if let Some(worker) = &decoder { worker.cancel(); }
             if let Err(e) = session.finish() {
                 if !matches!(phase, OutputPhase::Failed(_)) {
                     phase = OutputPhase::Failed(e);
                 }
             }
             snapshot = session.snapshot;
-            drop(session); // Release device before waiting for a blocked decoder.
+            drop(session);
             phase
         }
         Ok(None) => OutputPhase::Stopped,
         Err(e) => OutputPhase::Failed(e),
     };
     stop.store(true, Ordering::Release);
-    decoder.cancel();
+    if let Some(worker) = &decoder { worker.cancel(); }
     snapshot.phase = terminal;
     publish(&status, snapshot);
     loop {
-        match decoder.join_finished() {
+        let joined = decoder.as_mut().map_or(Ok(true), DecodeWorker::join_finished);
+        match joined {
             Ok(true) => { snapshot.cleaned = true; break; }
             Ok(false) => thread::park_timeout(IDLE),
             Err(e) => { snapshot.phase = OutputPhase::Failed(e.into()); break; }
