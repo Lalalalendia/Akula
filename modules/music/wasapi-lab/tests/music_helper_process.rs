@@ -65,3 +65,35 @@ fn real_helper_rejects_argv_and_exits_cleanly_on_empty_pipe() {
     let output = run(&["--stdio-v1"], &[]);
     assert!(output.status.success()); assert!(output.stdout.is_empty());
 }
+
+
+#[test]
+fn portable_host_client_handshake_with_actual_helper_and_clean_eof() {
+    use akula_music_wasapi_lab::external::ipc::client::Client;
+    use std::sync::mpsc;
+    let mut child = Process::new(env!("CARGO_BIN_EXE_akula-music"))
+        .arg("--stdio-v1").stdin(Stdio::piped()).stdout(Stdio::piped())
+        .stderr(Stdio::null()).spawn().unwrap();
+    let input = child.stdin.take().unwrap();
+    let output = child.stdout.take().unwrap();
+    let (tx, rx) = mpsc::sync_channel(1);
+    let worker = thread::spawn(move || {
+        let ok = match Client::connect(output, input) {
+            Ok(client) => { let open = !client.is_closed(); drop(client); open }
+            Err(_) => false,
+        };
+        let _ = tx.send(ok);
+    });
+    let handshake = rx.recv_timeout(Duration::from_secs(8));
+    let until = Instant::now() + Duration::from_secs(8);
+    let exit = loop {
+        if let Some(status) = child.try_wait().unwrap() { break Some(status); }
+        if handshake.is_err() || Instant::now() >= until {
+            let _ = child.kill(); let _ = child.wait(); break None;
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    worker.join().unwrap();
+    assert_eq!(handshake.unwrap(), true);
+    assert!(exit.is_some_and(|status| status.success()));
+}
