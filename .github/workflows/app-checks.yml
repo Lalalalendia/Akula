@@ -91,6 +91,7 @@ jobs:
           set -euo pipefail
           cargo audit --no-yanked --file aquilum-app/Cargo.lock
           cargo audit --no-yanked --no-fetch --file aquilum-app/host-broker-lab/Cargo.lock
+          cargo audit --no-yanked --no-fetch --file modules/music/storage-lab/Cargo.lock
 
       # Precisely once: when installing this workflow into a base WITHOUT
       # the security watchdog. Existing findings remain visible and unwaived;
@@ -262,6 +263,16 @@ jobs:
           cargo test --manifest-path modules/music/Cargo.toml --offline -- --nocapture
           grep -Fx '[workspace]' modules/music/Cargo.toml
           ! grep -q 'aquilum-core' modules/music/Cargo.toml
+          cargo test --locked --manifest-path modules/music/wasapi-lab/Cargo.toml
+          # Fail closed on a seed-lock mismatch; expose Cargo's proposed diff for review.
+          if ! cargo metadata --locked --format-version 1 --manifest-path modules/music/storage-lab/Cargo.toml > /dev/null; then
+            cargo metadata --format-version 1 --manifest-path modules/music/storage-lab/Cargo.toml > /dev/null
+            git diff -- modules/music/storage-lab/Cargo.lock
+            exit 1
+          fi
+          cargo test --manifest-path modules/music/storage-lab/Cargo.toml --locked -- --nocapture
+          rustup target add x86_64-pc-windows-msvc
+          cargo check --locked --manifest-path modules/music/wasapi-lab/Cargo.toml --target x86_64-pc-windows-msvc --all-targets
 
       # Text Delta is outside the Cargo workspace. Tests execute in the existing
       # mandatory runner and therefore block Main PR gate without another workflow.

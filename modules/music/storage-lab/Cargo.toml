@@ -1,0 +1,13 @@
+[package]
+name = "akula-music-storage"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+description = "Non-shipping account-scoped SQLite listening history"
+
+[workspace]
+
+[dependencies]
+akula-music = { path = ".." }
+rusqlite = { version = "=0.41.1", features = ["bundled"] }
