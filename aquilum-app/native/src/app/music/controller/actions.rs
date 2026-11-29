@@ -2,7 +2,7 @@ use super::{Controller,Intent,Operation};
 use std::time::Instant;
 
 impl Controller {
-    pub(in super::super) fn action(&mut self,intent:Intent,now:Instant)->bool {
+    pub(super) fn action_player(&mut self,intent:Intent,now:Instant)->bool {
         if let Intent::Report(request)=intent {
             let changed=self.reports.action(request,now);
             self.model.report=self.reports.view();return changed;

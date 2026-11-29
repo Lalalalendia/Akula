@@ -170,3 +170,7 @@ fn ranking_switches_use_one_cached_snapshot_and_refresh_only_on_request() {
     assert_eq!(w.controls.load(Ordering::Acquire),0);
     drop(c);release_reader(dir.path());
 }
+
+#[path="reports/maintenance.rs"] mod maintenance;
+
+#[path="reports/browse.rs"] mod browse;
