@@ -30,8 +30,9 @@ for advertised supported commands. After each command a single status
 readback runs; an accepted command is not evidence that audio played.
 Refresh manually when the external player changes. Browser app IDs do
 not identify the website. Do not select ambiguous/unrelated sessions.
-Close the modal to stop the controller; it does not stop or log out the
-external player. A timed-out native call can still hold the admission.
+Ordinary dialog close stops the controller; it does not stop or log out the
+external player. An explicit Continue recording in background action is available
+only for an approved selected session with an active persistent recorder. A timed-out native call can still hold the admission.
 
 ## Architecture and verification
 
@@ -43,18 +44,26 @@ UI thread. Poll only while opening or handling a request (100 ms);
 15 s host timeout abandons the request and stops the worker without
 forcing cancellation of a native call. No idle host polling by default. After explicit selection/confirmation,
 Start estimated statistics requests one status immediately and then one
-status every five seconds after each reply, only while the dialog is open.
-Stop, re-list, session loss, timeout or closing the window stops sampling.
+status every five seconds after each reply. Stop, re-list, session loss,
+timeout or ordinary dialog close stops sampling. Explicit background transfer
+keeps the same controller, selection, history writer, deadlines and one pending
+request in the app rather than the modal. The rail button highlights active
+recording and names recording/draining/stopped state. Reopening Music returns
+the same controller; ordinary close or Stop ends it. No selection, collection
+or auto-resume at application startup. Browser sessions can change media;
+consent is for the selected session, not a verified Yandex account.
 Controls discard the preceding baseline, with no automatic command retry.
 The external player owns playback and can change session contents.
 
-Eighteen native feature tests use a threaded fake backend and real UI card
+Twenty-one native feature tests use a threaded fake backend and real UI card
 construction: explicit confirmation, stale/foreign tokens, single
 readback after rejection, source-change/session-loss fence, timeout,
 seek/display/locales, opt-in/out, stale selections, bounded polling, persistence consent,
 confirmed SQLite commits, failure recovery, asynchronous drain, local
 calendar boundaries, read-only report refresh, cached period and category
-selection, consistent totals/rankings until explicit refresh.
+selection, consistent totals/rankings until explicit refresh, explicit
+background admission, committed observations across dialog ownership transfer,
+and source-loss stop with no replacement or retries.
 The separate portable observation reducer credits only plausible forward
 position changes between timely Playing reports with identical source,
 title, artist and album; slow reads, pauses, jumps and long gaps break
@@ -70,8 +79,10 @@ its UTC report timestamp and metadata are committed by a dedicated
 SQLite thread. No exact audio, account linkage or inferred listening
 interval. Sampling waits for durable acknowledgment. The dialog shows
 committed/admitted receipt counts, and stop drains the current receipt.
-First close stops observation and drains asynchronously; closing again
-or terminating the process can leave writes unconfirmed. Errors stop
+Ordinary first close stops observation and drains asynchronously; closing again
+or terminating the process can leave writes unconfirmed. Shutdown stops the
+controller and attempts one nonblocking drain step; no guarantee of flushing
+an unacknowledged receipt on process exit. Errors stop
 persistence and remain visible; voluntary in-memory observation is still
 available. The saved statistics section explicitly refreshes a read-only
 committed snapshot for today, the Monday–Sunday week, calendar month and
@@ -84,7 +95,8 @@ album labels are excluded from their own rankings. Period/category
 selection uses cached results without another query. The read
 worker has process-wide admission retained through detached completion;
 no player selection, history creation or collection is required to read.
-History deletion UI and closed-window tracking remain follow-ups. The tests do not prove live Yandex/physical audio or
+History deletion UI, restart consent policy and real GUI background witness
+remain follow-ups. The tests do not prove live Yandex/physical audio or
 a rendered GUI interaction. The required Windows music lane compiles
 the actual installed-feature app, executes these tests, builds a separate
 x64 dev EXE with debug symbols disabled, checks its PE architecture and

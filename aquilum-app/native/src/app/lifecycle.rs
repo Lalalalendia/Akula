@@ -23,7 +23,7 @@ impl App {
     }
 
     pub fn shutdown(&mut self) {
-        self.flush_canvas_on_shutdown(); self.flush_view();
+        #[cfg(all(windows, feature = "music-control-preview"))] self.shutdown_music(); self.flush_canvas_on_shutdown(); self.flush_view();
         match &mut self.note {
             Some(note) => note.flush(&self.workspace.core, &self.text),
             None => crate::disk::wait(),

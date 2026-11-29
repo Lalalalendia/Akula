@@ -12,7 +12,7 @@ try {
     $log = Join-Path $env:RUNNER_TEMP 'akula-music-ui-tests.log'
     cargo test --locked --manifest-path aquilum-app/Cargo.toml -p aquilum-native --target x86_64-pc-windows-msvc --target-dir $target --features installed,music-control-preview app::music::tests:: -- --nocapture 2>&1 | Tee-Object -FilePath $log
     if ($LASTEXITCODE -ne 0) { throw "Preview tests failed: $LASTEXITCODE" }
-    if ((Get-Content -Raw $log) -notmatch 'test result: ok\. 18 passed; 0 failed;') { throw 'Expected eighteen native preview tests' }
+    if ((Get-Content -Raw $log) -notmatch 'test result: ok\. 21 passed; 0 failed;') { throw 'Expected twenty-one native preview tests' }
     cargo build --locked --manifest-path aquilum-app/Cargo.toml -p aquilum-native --target x86_64-pc-windows-msvc --target-dir $target --features installed,music-control-preview
     if ($LASTEXITCODE -ne 0) { throw "Preview build failed: $LASTEXITCODE" }
     $exe = Join-Path $target 'x86_64-pc-windows-msvc/debug/aquilum-native.exe'
@@ -26,7 +26,7 @@ try {
     Copy-Item -LiteralPath 'modules/music/wasapi-lab/NATIVE-PREVIEW.md' -Destination (Join-Path $out 'README.md')
     $hash = (Get-FileHash -LiteralPath (Join-Path $out 'aquilum-native.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  aquilum-native.exe" | Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')
-    @("source_commit=$source","pr_head=$env:PR_HEAD","target=x86_64-pc-windows-msvc","feature=installed,music-control-preview","installed_feature=true","installed=false","profile=dev_debug0","preview_tests=18_passed","live_yandex=not_tested","sha256=$hash") | Set-Content -Encoding ascii (Join-Path $out 'BUILD.txt')
+    @("source_commit=$source","pr_head=$env:PR_HEAD","target=x86_64-pc-windows-msvc","feature=installed,music-control-preview","installed_feature=true","installed=false","profile=dev_debug0","preview_tests=21_passed","live_yandex=not_tested","sha256=$hash") | Set-Content -Encoding ascii (Join-Path $out 'BUILD.txt')
     Write-Host "AKULA_MUSIC_NATIVE_PREVIEW_PASS source=$source sha256=$hash bytes=$($bytes.Length)"
 } finally {
     Pop-Location

@@ -1,5 +1,5 @@
 use super::{button,label,Action,Ids,Intent,Model,Selected};
-use super::super::super::history::Phase;
+use super::super::super::{history::Phase,background::can_park};
 use crate::i18n::t;
 use masonry::widgets::Flex;
 
@@ -22,5 +22,5 @@ pub(super) fn offer(mut body:Flex,model:&Model,selected:&Selected,ids:&mut Ids)-
         body=body.with_fixed(label(&t("musicPreview.historyConsent")))
             .with_fixed(button(&t("musicPreview.startHistory"),Action::Worker(Intent::Persist(selected.token)),ids));
     }
-    body
+    if can_park(model) {body=body.with_fixed(label(&t("musicPreview.backgroundHint"))).with_fixed(button(&t("musicPreview.continueBackground"),Action::Background,ids));} body
 }

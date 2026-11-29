@@ -104,7 +104,7 @@ pub struct App {
     #[cfg(feature = "dicom-preview")] dicom_external_sources: HashSet<PathBuf>,
     chrome: Option<Chrome>,
     interface: Interface,
-    popup: Option<Popup>,
+    popup: Option<Popup>, #[cfg(all(windows, feature = "music-control-preview"))] music_background: music::Background,
     typing: Option<(crate::ui::settings::schema::Setter, String, usize)>,
     server_probe: settings::server_state::ServerProbeState,
     graph: graph_page::GraphState, canvas: canvas::CanvasState,

@@ -24,7 +24,7 @@ impl App {
             #[cfg(feature = "dicom-preview")] dicom_external_sources: HashSet::new(),
             chrome: None,
             interface,
-            popup: None,
+            popup: None, #[cfg(all(windows, feature = "music-control-preview"))] music_background: music::Background::default(),
             typing: None,
             server_probe: settings::server_state::ServerProbeState::default(),
             graph: graph_page::GraphState::default(), canvas: canvas::CanvasState::default(),
