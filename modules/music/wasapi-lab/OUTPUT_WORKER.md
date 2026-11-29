@@ -31,4 +31,12 @@ writes, network or installed activation in this slice.
 
 Six portable fake-device/real-thread tests for short/empty EOF, prefill,
 pause fencing, retry, fatal submit and blocked-source stop. Existing CI
-checks Linux and cross-compiles Windows; no real hardware claim.
+checks Linux and type-checks Windows; no real hardware claim. An additional
+ignored native WAV-to-WASAPI end-to-end witness is available:
+
+```powershell
+cargo test --locked --manifest-path modules/music/wasapi-lab/Cargo.toml --test local_decode local_wav_through_both_native_owners_has_exact_confirmed_frames -- --ignored --nocapture
+```
+
+This deliberately silent 100 ms fixture must confirm exactly 4800 frames
+at 48 kHz and clean up both owners. Requires a usable Windows audio endpoint.

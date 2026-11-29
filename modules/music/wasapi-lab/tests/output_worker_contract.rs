@@ -1,7 +1,7 @@
 use akula_music::{TrackKey, playback::{Event, Player, Ticket, Track, pcm::Format}};
 use akula_music_wasapi_lab::{
     decode_worker::{DecodeWorker, Source, SourceError, SourceRead},
-    output_worker::{Device, DeviceFault, OutputPhase, OutputWorker, PlaybackError},
+    output_worker::{Device, DeviceFault, OutputPhase, OutputWorker, PlaybackError, Snapshot},
 };
 use std::{num::NonZeroU64, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}, mpsc}, thread, time::{Duration, Instant}};
 
@@ -18,6 +18,12 @@ fn wait(mut predicate: impl FnMut() -> bool) {
         assert!(Instant::now() < deadline, "output did not make progress");
         thread::sleep(Duration::from_millis(2));
     }
+}
+
+fn snapshot(w: &OutputWorker) -> Snapshot {
+    let mut value = None;
+    wait(|| { value = w.snapshot(); value.is_some() });
+    value.unwrap()
 }
 
 fn format() -> Format { Format::new(8_000, 1).unwrap() }
@@ -122,12 +128,12 @@ fn short_track_prefills_and_waits_for_real_device_drain() {
     run(&mut p,t,&w);
     wait(|| w.snapshot().is_some_and(|s| s.phase == OutputPhase::Playing));
     assert_eq!(probe.started_at.load(Ordering::Acquire), 123);
-    assert_eq!(w.snapshot().unwrap().confirmed_frames, 0);
+    assert_eq!(snapshot(&w).confirmed_frames, 0);
     thread::sleep(Duration::from_millis(40));
-    assert_eq!(w.snapshot().unwrap().phase, OutputPhase::Playing);
+    assert_eq!(snapshot(&w).phase, OutputPhase::Playing);
     probe.drain.store(true, Ordering::Release);
     wait(|| w.snapshot().is_some_and(|s| s.phase == OutputPhase::Ended && s.cleaned));
-    let s = w.snapshot().unwrap();
+    let s = snapshot(&w);
     assert_eq!(s.confirmed_frames,123);
     assert_eq!(s.listened_ms,15);
     assert!(probe.finished.load(Ordering::Acquire));
@@ -148,15 +154,15 @@ fn pause_retags_and_stale_resume_does_not_restart() {
     w.set_paused(active,false).unwrap();
     probe.drain.store(true, Ordering::Release);
     thread::sleep(Duration::from_millis(40));
-    assert_eq!(w.snapshot().unwrap().phase, OutputPhase::Paused);
+    assert_eq!(snapshot(&w).phase, OutputPhase::Paused);
     assert_eq!(probe.submitted.load(Ordering::Acquire),frames);
-    assert_eq!(w.snapshot().unwrap().confirmed_frames,0);
+    assert_eq!(snapshot(&w).confirmed_frames,0);
     let resume = p.set_paused(false).unwrap().unwrap().ticket();
     w.set_paused(resume,false).unwrap();
     wait(|| w.snapshot().is_some_and(|s| s.ticket == resume && s.confirmed_frames > 0));
     w.stop();
     wait(|| w.join_finished().unwrap());
-    assert_eq!(w.snapshot().unwrap().phase, OutputPhase::Stopped);
+    assert_eq!(snapshot(&w).phase, OutputPhase::Stopped);
 }
 
 #[test]
@@ -169,7 +175,7 @@ fn backpressure_retries_without_double_submission() {
     run(&mut p,t,&w);
     wait(|| w.snapshot().is_some_and(|s| s.phase == OutputPhase::Ended && s.cleaned));
     assert_eq!(probe.submitted.load(Ordering::Acquire),1_003);
-    assert_eq!(w.snapshot().unwrap().confirmed_frames,1_003);
+    assert_eq!(snapshot(&w).confirmed_frames,1_003);
     wait(|| w.join_finished().unwrap());
 }
 
@@ -181,7 +187,7 @@ fn fatal_submit_is_failure_not_eof_or_credit() {
     let mut w = worker(t, 1_000, probe.clone());
     run(&mut p,t,&w);
     wait(|| w.join_finished().unwrap());
-    let s = w.snapshot().unwrap();
+    let s = snapshot(&w);
     assert_eq!(s.phase,OutputPhase::Failed(PlaybackError::Device(DeviceFault::Native)));
     assert_eq!(s.confirmed_frames,0);
     assert!(s.cleaned);
@@ -211,11 +217,11 @@ fn stop_releases_device_before_waiting_for_blocked_decoder() {
     w.stop();
     wait(|| w.snapshot().is_some_and(|s| s.phase == OutputPhase::Stopped));
     assert!(probe.finished.load(Ordering::Acquire));
-    assert!(!w.snapshot().unwrap().cleaned);
+    assert!(!snapshot(&w).cleaned);
     assert!(!w.join_finished().unwrap());
     release.send(()).unwrap();
     wait(|| w.join_finished().unwrap());
-    assert!(w.snapshot().unwrap().cleaned);
+    assert!(snapshot(&w).cleaned);
 }
 
 #[test]
@@ -225,7 +231,7 @@ fn empty_source_never_starts_device() {
     let mut w = worker(t,0,probe.clone());
     run(&mut p,t,&w);
     wait(|| w.join_finished().unwrap());
-    assert_eq!(w.snapshot().unwrap().phase,OutputPhase::Ended);
+    assert_eq!(snapshot(&w).phase,OutputPhase::Ended);
     assert_eq!(probe.started_at.load(Ordering::Acquire),0);
-    assert_eq!(w.snapshot().unwrap().confirmed_frames,0);
+    assert_eq!(snapshot(&w).confirmed_frames,0);
 }
