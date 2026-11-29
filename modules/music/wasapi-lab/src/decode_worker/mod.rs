@@ -1,12 +1,13 @@
 //! Bounded decoder owner; no native objects or blocking reads on the consumer.
 mod producer;
 mod consumer;
-#[cfg(windows)] mod local;
+mod spawn;
+#[cfg(windows)] pub(crate) mod local;
 
 use akula_music::playback::{Ticket, pcm::Format};
-use crate::pump::{MAX_PACKET_BYTES, PumpError};
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, SyncSender}};
-use std::thread::{self, JoinHandle};
+use crate::{output_worker::admission::Lease, pump::{MAX_PACKET_BYTES, PumpError}};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{Receiver, SyncSender}};
+use std::thread::JoinHandle;
 
 pub const PACKET_SLOTS: usize = 4;
 pub const MAX_QUEUE_PCM_BYTES: usize = PACKET_SLOTS * MAX_PACKET_BYTES;
@@ -87,36 +88,11 @@ pub struct DecodeWorker {
     terminal: Option<Result<(), WorkerError>>,
     control: Arc<Control>,
     handle: Option<JoinHandle<()>>,
+    // Last field: keep admission through disposal of consumer-owned PCM.
+    _lease: Option<Lease>,
 }
 
 impl DecodeWorker {
-    pub fn spawn<S: Source + 'static>(
-        ticket: Ticket, factory: impl FnOnce() -> Result<S, SourceError> + Send + 'static,
-    ) -> Result<Self, WorkerError> {
-        if ticket.session() == 0 {
-            return Err(WorkerError::InvalidTicket);
-        }
-        let (recycle, free) = mpsc::sync_channel(PACKET_SLOTS);
-        let (outgoing, incoming) = mpsc::sync_channel(PACKET_SLOTS + 2);
-        // Preallocate only once; ownership moves, never duplicates.
-        for _ in 0..PACKET_SLOTS {
-            let count = MAX_PACKET_BYTES / 2;
-            let mut samples = Vec::new();
-            samples.try_reserve_exact(count).map_err(|_| WorkerError::Allocation)?;
-            samples.resize(count, 0);
-            recycle.try_send(samples).map_err(|_| WorkerError::Protocol)?;
-        }
-        let control = Arc::new(Control::default());
-        let owned_control = Arc::clone(&control);
-        let handle = thread::Builder::new().name("akula-music-decode".into())
-            .spawn(move || producer::run(factory, owned_control, free, outgoing))
-            .map_err(|_| WorkerError::Spawn)?;
-        Ok(Self {
-            ticket, format: None, incoming, recycle, pending: None,
-            terminal: None, control, handle: Some(handle),
-        })
-    }
-
     /// Retag only continuous same-session audio, e.g. Ready, pause/resume.
     /// Source generation stays fixed: queued data remains valid. A seek MUST
     /// cancel this worker and create a fresh positioned source/channel.

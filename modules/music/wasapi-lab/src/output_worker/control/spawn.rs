@@ -1,5 +1,5 @@
 use super::super::{DecodeWorker, Device, DeviceFault, Format, OutputWorker,
-    PlaybackError, SeekFactory, Snapshot, Ticket, WorkerError, COMMAND_SLOTS, run, endpoint::Reopen};
+    PlaybackError, SeekFactory, Snapshot, Ticket, WorkerError, COMMAND_SLOTS, run, endpoint::Reopen, admission::Lease};
 use std::sync::{Arc, Mutex, atomic::AtomicBool, mpsc};
 use std::thread;
 
@@ -9,7 +9,7 @@ impl OutputWorker {
         load: Ticket, decoder: DecodeWorker,
         open: impl FnOnce(Format, Ticket) -> Result<D, DeviceFault> + Send + 'static,
     ) -> Result<Self, PlaybackError> {
-        Self::spawn_inner(load, decoder, open, None, None)
+        Self::spawn_inner(load, decoder, open, None, None, None)
     }
 
     /// The replacement factory may only spawn a new decoder owner, not perform
@@ -19,7 +19,7 @@ impl OutputWorker {
         open: impl FnOnce(Format, Ticket) -> Result<D, DeviceFault> + Send + 'static,
         replace: impl FnMut(Ticket, u64) -> Result<DecodeWorker, WorkerError> + Send + 'static,
     ) -> Result<Self, PlaybackError> {
-        Self::spawn_inner(load, decoder, open, Some(Box::new(replace)), None)
+        Self::spawn_inner(load, decoder, open, Some(Box::new(replace)), None, None)
     }
 
     /// Recovery is explicit: the host sends a fresh Seek after DeviceLost.
@@ -30,13 +30,13 @@ impl OutputWorker {
         reopen: impl FnMut(Format, Ticket) -> Result<D, DeviceFault> + Send + 'static,
         replace: impl FnMut(Ticket, u64) -> Result<DecodeWorker, WorkerError> + Send + 'static,
     ) -> Result<Self, PlaybackError> {
-        Self::spawn_inner(load, decoder, open, Some(Box::new(replace)), Some(Box::new(reopen)))
+        Self::spawn_inner(load, decoder, open, Some(Box::new(replace)), Some(Box::new(reopen)), None)
     }
 
-    fn spawn_inner<D: Device + 'static>(
+    pub(in crate::output_worker) fn spawn_inner<D: Device + 'static>(
         load: Ticket, decoder: DecodeWorker,
         open: impl FnOnce(Format, Ticket) -> Result<D, DeviceFault> + Send + 'static,
-        replace: Option<SeekFactory>, reopen: Option<Reopen<D>>,
+        replace: Option<SeekFactory>, reopen: Option<Reopen<D>>, lease: Option<Lease>,
     ) -> Result<Self, PlaybackError> {
         if load.session() == 0 || load.session() != load.revision() {
             return Err(PlaybackError::InvalidTicket);
@@ -47,7 +47,7 @@ impl OutputWorker {
         let status = Arc::new(Mutex::new(Snapshot::loading(load)));
         let (stop, published) = (stopped.clone(), status.clone());
         let handle = thread::Builder::new().name("akula-music-output".into())
-            .spawn(move || run::run(load, decoder, open, replace, reopen, receive, stop, published))
+            .spawn(move || { let _lease = lease; run::run(load, decoder, open, replace, reopen, receive, stop, published); })
             .map_err(|_| PlaybackError::Spawn)?;
         Ok(Self { load, seekable, commands, stopped, status, handle: Some(handle) })
     }

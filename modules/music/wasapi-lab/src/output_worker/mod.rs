@@ -1,9 +1,10 @@
-//! A single-session playback owner. The controller supplies SetPaused tickets;
-//! native output and the PCM consumer are never owned by the UI.
+//! Single-session playback owner; no native output on the UI.
 mod run;
 mod control;
 mod session;
 mod endpoint;
+pub(crate) mod admission;
+pub use admission::SessionAdmission;
 pub use endpoint::{Device, DeviceFault};
 #[cfg(windows)] mod local;
 
@@ -18,6 +19,7 @@ pub const COMMAND_SLOTS: usize = 8;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlaybackError {
     InvalidTicket,
+    Busy,
     UnsupportedSeek,
     Spawn,
     Full,
@@ -89,7 +91,6 @@ enum Action { Pause(bool), Seek(u64) }
 
 type SeekFactory = Box<dyn FnMut(Ticket, u64) -> Result<DecodeWorker, WorkerError> + Send>;
 
-
 pub struct OutputWorker {
     load: Ticket,
     seekable: bool,
@@ -111,8 +112,7 @@ impl OutputWorker {
         self.wake();
     }
 
-    /// A replacement session must wait until cleanup succeeds. Never join a
-    /// thread still inside a synchronous native call from the UI.
+    /// Nonblocking completion probe; a managed admission remains held until cleanup.
     pub fn join_finished(&mut self) -> Result<bool, PlaybackError> {
         if self.handle.as_ref().is_some_and(|h| !h.is_finished()) {
             return Ok(false);

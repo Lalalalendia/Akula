@@ -58,7 +58,7 @@ pub(super) fn run<D: Device>(
     loop {
         let joined = decoder.as_mut().map_or(Ok(true), DecodeWorker::join_finished);
         match joined {
-            Ok(true) => { snapshot.cleaned = true; break; }
+            Ok(true) => { drop(decoder.take()); snapshot.cleaned = true; break; }
             Ok(false) => thread::park_timeout(IDLE),
             Err(e) => { snapshot.phase = OutputPhase::Failed(e.into()); break; }
         }
