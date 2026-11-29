@@ -1,7 +1,7 @@
 //! Durable, approximate external-player history in a separate SQLite file.
 //! No playback, network, automatic observation or actual-audio claims.
 mod append;
-mod query; pub mod writer;
+mod query; pub mod writer; pub mod report;
 
 use crate::{StoreError,valid_text};
 use rusqlite::{Connection,TransactionBehavior,params};
