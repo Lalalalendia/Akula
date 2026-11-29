@@ -6,17 +6,17 @@ use std::{sync::mpsc::{Receiver,SyncSender,TryRecvError,TrySendError},thread::Jo
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum ReaderError { InvalidScope,Spawn,Busy,Closed,Panicked }
 
-pub struct ReportReader<T=Report> {
-    send:Option<SyncSender<Bounds>>,
+pub struct ReportReader<T=Report,Q=Bounds> {
+    send:Option<SyncSender<Q>>,
     receive:Receiver<Result<T,ReportError>>,
     pending:bool,
     handle:Option<JoinHandle<()>>,
 }
-impl<T> ReportReader<T> {
-    pub fn request(&mut self,bounds:Bounds)->Result<(),ReaderError> {
+impl<T,Q> ReportReader<T,Q> {
+    pub fn request(&mut self,query:Q)->Result<(),ReaderError> {
         let send=self.send.as_ref().ok_or(ReaderError::Closed)?;
         if self.pending{return Err(ReaderError::Busy);}
-        send.try_send(bounds).map_err(|e|match e{
+        send.try_send(query).map_err(|e|match e{
             TrySendError::Full(_)=>ReaderError::Busy,TrySendError::Disconnected(_)=>ReaderError::Closed,
         })?;
         self.pending=true;
@@ -39,6 +39,6 @@ impl<T> ReportReader<T> {
         Ok(true)
     }
 }
-impl<T> Drop for ReportReader<T> {
+impl<T,Q> Drop for ReportReader<T,Q> {
     fn drop(&mut self){self.close();}
 }
