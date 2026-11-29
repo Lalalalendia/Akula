@@ -1,5 +1,5 @@
 //! Separate, explicitly opened history mode. Never starts observation.
-mod navigation; mod poll; mod view; mod export;
+mod navigation; mod poll; mod view; pub(super) mod export;
 pub(super) use view::{ExportState,Phase,Request,View,can_open};
 use akula_music_storage::external::report::{dashboard::Dashboard,history::PageRequest,worker::{HistoryReply,HistoryTask,ReportReader}};
 use std::{collections::VecDeque,path::PathBuf,time::Instant};
