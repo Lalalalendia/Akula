@@ -153,7 +153,7 @@ jobs:
             aquilum-app/native/src/ui/rail.rs aquilum-app/native/src/ui/rail/ \
             aquilum-app/native/src/ui/shell.rs aquilum-app/native/src/ui/shell/ \
             aquilum-app/native/assets/locales/en.json aquilum-app/native/assets/locales/ru.json \
-            modules/music/wasapi-lab/src/external/ modules/music/wasapi-lab/Cargo.toml modules/music/wasapi-lab/Cargo.lock \
+            modules/music/src/external/ modules/music/wasapi-lab/src/external/ modules/music/wasapi-lab/Cargo.toml modules/music/wasapi-lab/Cargo.lock \
             modules/music/wasapi-lab/scripts/package-windows-preview.ps1 .github/workflows/app-checks.yml .github/scripts/ci-rust-scope.test.cjs; then
             music_preview_required=false
           else

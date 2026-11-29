@@ -10,6 +10,8 @@ struct Witness {
     rejected:AtomicBool,
     gone:AtomicBool,
     changed_source:AtomicBool,
+    playing:AtomicBool,
+    position:std::sync::atomic::AtomicI64,
 }
 struct Fake {
     witness:Arc<Witness>,
@@ -29,7 +31,12 @@ impl Backend for Fake {
         self.witness.statuses.fetch_add(1,Ordering::AcqRel);
         if self.witness.gone.load(Ordering::Acquire){return Err(ProbeError::SessionGone.into());}
         let source=if self.witness.changed_source.load(Ordering::Acquire) {"changed".into()}else{format!("app-{i}")};
-        Ok(status(source))
+        let mut s=status(source);
+        if self.witness.playing.load(Ordering::Acquire) {
+            s.playback="playing";
+            s.position_ticks=self.witness.position.load(Ordering::Acquire);
+        }
+        Ok(s)
     }
     fn control(&mut self,_:Control)->Result<bool,Fault> {
         if self.selected.is_none(){return Err(ProbeError::NoSelection.into());}
@@ -175,6 +182,100 @@ fn display_bounds_seek_and_locales_are_explicit() {
     let ru:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap();
     let a=en["musicPreview"].as_object().unwrap();let b=ru["musicPreview"].as_object().unwrap();
     assert_eq!(a.keys().collect::<Vec<_>>(),b.keys().collect::<Vec<_>>());
-    assert_eq!(a.len(),31);
+    assert_eq!(a.len(),36);
     assert!(a.values().chain(b.values()).all(|v|v.as_str().is_some_and(|s|!s.is_empty())));
+}
+
+fn drain_request(c:&mut Controller) {
+    let end=Instant::now()+Duration::from_secs(8);
+    while c.model.pending.is_some() {
+        let now=Instant::now();
+        assert!(now<end,"pending observation timeout");
+        c.poll(now);
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn observation_requires_explicit_selection_and_opt_in_and_stops_cleanly() {
+    let w=Arc::new(Witness::default());
+    let mut c=start(w.clone(),None);
+    let s=select(&mut c,0);
+    assert!(!c.action(Intent::Observe(s,true),Instant::now()));
+    assert!(c.action(Intent::Confirm(s),Instant::now()));
+    assert!(c.deadline().is_none());
+    w.playing.store(true,Ordering::Release);
+    assert!(c.action(Intent::Observe(s,true),Instant::now()));
+    drain_request(&mut c);
+    assert!(c.model.observing);
+    assert_eq!(c.model.observation.summary().progress_ms,0);
+    assert!(c.deadline().is_some());
+    let reads=w.statuses.load(Ordering::Acquire);
+    assert!(c.action(Intent::Observe(s,false),Instant::now()));
+    assert!(!c.model.observing);
+    assert!(c.deadline().is_none());
+    assert!(!c.poll(Instant::now()+Duration::from_secs(30)));
+    assert_eq!(w.statuses.load(Ordering::Acquire),reads);
+    assert_eq!(w.controls.load(Ordering::Acquire),0);
+    assert!(c.model.observation_used);
+}
+
+#[test]
+fn observation_discards_in_flight_reply_after_opt_out_and_fences_reselection() {
+    let w=Arc::new(Witness::default());
+    let mut c=start(w.clone(),None);
+    let s=approve(&mut c,0);
+    w.playing.store(true,Ordering::Release);
+    assert!(c.action(Intent::Observe(s,true),Instant::now()));
+    assert!(c.action(Intent::Observe(s,false),Instant::now()));
+    drain_request(&mut c);
+    assert_eq!(c.model.observation.summary().progress_ms,0);
+    assert!(c.deadline().is_none());
+    assert!(c.action(Intent::Observe(s,true),Instant::now()));
+    drain_request(&mut c);
+    assert!(c.action(Intent::List,Instant::now()));
+    wait(&mut c);
+    assert!(!c.model.observing);
+    let current=approve(&mut c,1);
+    assert_ne!(s,current);
+    assert!(!c.action(Intent::Observe(s,true),Instant::now()));
+    assert!(c.deadline().is_none());
+}
+
+#[test]
+fn observation_auto_status_is_bounded_and_failure_stops_sampling() {
+    let w=Arc::new(Witness::default());
+    let mut c=start(w.clone(),None);
+    let s=approve(&mut c,0);
+    assert!(c.action(Intent::Observe(s,true),Instant::now()));
+    drain_request(&mut c);
+    let due=c.deadline().unwrap();
+    let reads=w.statuses.load(Ordering::Acquire);
+    assert!(!c.poll(due-Duration::from_millis(1)));
+    assert!(c.poll(due));
+    assert!(c.model.pending.is_some());
+    assert!(!c.poll(due));
+    // Drive the synthetic scheduler forward while allowing the real worker
+    // to deliver. Delayed/overlapping timing is never credited as listening.
+    let end=Instant::now()+Duration::from_secs(8);
+    while c.model.pending.is_some() {
+        assert!(Instant::now()<end);
+        let at=c.deadline().unwrap();
+        c.poll(at);
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(w.statuses.load(Ordering::Acquire),reads+1);
+    assert_eq!(w.controls.load(Ordering::Acquire),0);
+    let due=c.deadline().unwrap();
+    w.gone.store(true,Ordering::Release);
+    assert!(c.poll(due));
+    let end=Instant::now()+Duration::from_secs(8);
+    while c.model.pending.is_some() {
+        assert!(Instant::now()<end);
+        c.poll(c.deadline().unwrap());
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(!c.model.observing);
+    assert!(c.model.selected.is_none());
+    assert!(c.deadline().is_none());
 }

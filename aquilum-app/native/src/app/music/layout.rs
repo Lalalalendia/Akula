@@ -1,4 +1,5 @@
 use super::model::{Intent,Model};
+mod observation;
 use akula_music_wasapi_lab::external::{Control,MediaStatus,seek_ticks};
 use masonry::{accesskit::Role,core::{NewWidget,PropertySet,WidgetId},kurbo::Size,layout::Length,
     properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
@@ -29,6 +30,7 @@ pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
         .with_fixed(label(&t("musicPreview.description")))
         .with_fixed(button(&t("musicPreview.openOfficial"),Action::OpenOfficial,&mut ids))
         .with_fixed(label(&t(model.notice.key())));
+    body=observation::summary(body,model);
     if model.pending.is_some() {
         body=body.with_fixed(label(&t("musicPreview.waiting")));
     }
@@ -40,7 +42,8 @@ pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
         for (key,value) in [("musicPreview.track",&s.title),("musicPreview.artist",&s.artist),("musicPreview.album",&s.album),("musicPreview.source",&s.source)] {
             body=body.with_fixed(label(&format!("{}: {}",t(key),safe(value))));
         }
-        body=body.with_fixed(label(&format!("{} · {}",t(playback_key(s.playback)),position(s.position_ticks))));
+        body=body.with_fixed(label(&format!("{} · {}",t(playback_key(s.playback)),observation::position(s.position_ticks))));
+        body=observation::toggle(body,model,selected,&mut ids);
         if model.idle() {
             body=body.with_fixed(button(&t("musicPreview.refresh"),Action::Worker(Intent::Status(selected.token)),&mut ids));
             if !selected.approved {
@@ -82,11 +85,6 @@ fn playback_key(status:&str)->&'static str {
     match status {"playing"=>"musicPreview.playing","paused"=>"musicPreview.paused",
         "stopped"=>"musicPreview.stopped",_=>"musicPreview.unknown"}
 }
-fn position(ticks:i64)->String {
-    let seconds=ticks.max(0)/10_000_000;
-    format!("{:02}:{:02}",seconds/60,seconds%60)
-}
-
 pub(super) fn controls(s:&MediaStatus)->Vec<(&'static str,Control)> {
     let mut items=Vec::new();
     for (key,cmd) in [("musicPreview.play",Control::Play),("musicPreview.pause",Control::Pause),
