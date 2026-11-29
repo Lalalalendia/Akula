@@ -1,6 +1,6 @@
 //! Standalone music domain. No network, UI, account credentials or disk writes.
 #![forbid(unsafe_code)]
-mod listening;
+mod listening; pub mod external;
 pub mod playback;
 mod summary;
 
