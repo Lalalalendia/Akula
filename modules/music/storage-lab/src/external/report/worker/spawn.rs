@@ -1,0 +1,45 @@
+use super::{ReportReader,ReaderError};
+use super::super::read_report;
+use crate::valid_text;
+use std::{path::PathBuf,sync::{atomic::{AtomicBool,Ordering},mpsc},thread};
+
+static EXCLUSIVE:AtomicBool=AtomicBool::new(false);
+struct Lease;
+impl Lease {
+    fn acquire()->Result<Self,ReaderError> {
+        EXCLUSIVE.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire)
+            .map(|_|Self).map_err(|_|ReaderError::Busy)
+    }
+}
+impl Drop for Lease {
+    fn drop(&mut self){EXCLUSIVE.store(false,Ordering::Release);}
+}
+
+impl ReportReader {
+    /// Opening a reader does not access the filesystem or create history.
+    /// Intended for isolated storage clients; no process-wide admission.
+    pub fn spawn(directory:PathBuf,scope:String)->Result<Self,ReaderError> {
+        Self::spawn_inner(directory,scope,None)
+    }
+
+    /// The UI uses one process-wide report reader. Closing a dialog does
+    /// not release this lease until any detached in-flight query ends.
+    pub fn spawn_exclusive(directory:PathBuf,scope:String)->Result<Self,ReaderError> {
+        valid_text(&scope,128).map_err(|_|ReaderError::InvalidScope)?;
+        Self::spawn_inner(directory,scope,Some(Lease::acquire()?))
+    }
+
+    fn spawn_inner(directory:PathBuf,scope:String,lease:Option<Lease>)->Result<Self,ReaderError> {
+        valid_text(&scope,128).map_err(|_|ReaderError::InvalidScope)?;
+        let (send,requests)=mpsc::sync_channel(1);
+        let (reply,receive)=mpsc::sync_channel(1);
+        let handle=thread::Builder::new().name("akula-external-report".into())
+            .spawn(move|| {
+                let _lease=lease;
+                for bounds in requests {
+                    if reply.send(read_report(&directory,&scope,bounds)).is_err(){break;}
+                }
+            }).map_err(|_|ReaderError::Spawn)?;
+        Ok(Self{send:Some(send),receive,pending:false,handle:Some(handle)})
+    }
+}

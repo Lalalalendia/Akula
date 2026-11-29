@@ -1,5 +1,5 @@
 use super::model::{Intent,Model};
-mod observation;
+mod observation; mod reports;
 use akula_music_wasapi_lab::external::{Control,MediaStatus,seek_ticks};
 use masonry::{accesskit::Role,core::{NewWidget,PropertySet,WidgetId},kurbo::Size,layout::Length,
     properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
@@ -30,7 +30,7 @@ pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
         .with_fixed(label(&t("musicPreview.description")))
         .with_fixed(button(&t("musicPreview.openOfficial"),Action::OpenOfficial,&mut ids))
         .with_fixed(label(&t(model.notice.key())));
-    body=observation::summary(body,model);
+    body=reports::section(observation::summary(body,model),model,&mut ids);
     if model.pending.is_some() {
         body=body.with_fixed(label(&t("musicPreview.waiting")));
     }

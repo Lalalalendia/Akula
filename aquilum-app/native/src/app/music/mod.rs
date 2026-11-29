@@ -2,7 +2,7 @@
 #![deny(warnings)]
 mod controller;
 mod layout;
-mod model; mod history; mod popup;
+mod model; mod history; mod popup; mod reports;
 #[cfg(test)] mod tests;
 
 use crate::ui::dialog::Modal;
