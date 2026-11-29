@@ -35,7 +35,7 @@ pub(super) fn run<D: Device>(
     let terminal = match initial {
         Ok(Some(mut session)) => {
             publish(&status, session.snapshot);
-            let mut phase = active::play(&mut session, &mut decoder, &mut replace, &receive, &stop, &status);
+            let (mut phase, failed_ticket) = active::play(&mut session, &mut decoder, &mut replace, &receive, &stop, &status);
             if let Some(worker) = &decoder { worker.cancel(); }
             if let Err(e) = session.finish() {
                 if !matches!(phase, OutputPhase::Failed(_)) {
@@ -43,6 +43,8 @@ pub(super) fn run<D: Device>(
                 }
             }
             snapshot = session.snapshot;
+            // Publish the failed command revision only after old-ticket settlement.
+            if let Some(ticket) = failed_ticket { snapshot.ticket = ticket; }
             drop(session);
             phase
         }
