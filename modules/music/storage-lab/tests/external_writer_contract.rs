@@ -147,3 +147,5 @@ fn bad_directory_and_invalid_receipt_are_refused() {
     assert!(OwnedObservation::new(Observation{estimated_ms:1,title:&huge,..invalid}).is_err());
     assert!(!f.path().exists());
 }
+
+#[path="external_writer/maintenance.rs"] mod maintenance;
