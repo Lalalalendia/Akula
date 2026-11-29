@@ -92,7 +92,7 @@ impl TextEditor {
             }
             PointerEvent::Down(PointerButtonEvent { button: Some(PointerButton::Secondary), state, .. }) => {
                 let point = ctx.local_position(state.position);
-                if !self.table_context(ctx, point) {
+                if !self.media_context(ctx, point) && !self.table_context(ctx, point) {
                     if let Some(resolver) = &self.doc.resolver {
                         let at = ctx.window_transform() * point;
                         resolver.request(crate::ui::editor::resolve::Request::ContextMenu {

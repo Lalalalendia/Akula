@@ -1,3 +1,4 @@
+mod labels;
 use masonry::app::RenderRoot;
 use masonry::core::{ErasedAction, WidgetId};
 use masonry::kurbo::Point;
@@ -9,10 +10,11 @@ use crate::ui::editor::{TableCommand, TextEditor};
 use crate::ui::icons;
 use crate::ui::menu::{Entry, Menu, MenuChoice};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum EditorCommand {
     Copy, Highlight, Explain, ViewExplanation, ShowAnnotations, HideAnnotations,
     CopyCode { editor: WidgetId, opener: usize },
+    VideoTranscript(std::path::PathBuf),
     Paste,
     InsertBook,
     InsertTable,
@@ -58,25 +60,12 @@ impl App {
             EditorCommand::InsertTable,
             EditorCommand::InsertFrontmatter,
         ]); if has_selection { commands.push(EditorCommand::RebindHeld); }
-        let labels: Vec<String> = commands.iter().map(|command| t(match command {
-            EditorCommand::Copy => "common.copy", EditorCommand::Highlight => "editor.annotation.highlight", EditorCommand::Explain => "editor.annotation.explain", EditorCommand::ViewExplanation => "editor.annotation.viewExplanation", EditorCommand::ShowAnnotations => "editor.annotation.show", EditorCommand::HideAnnotations => "editor.annotation.hide",
-            EditorCommand::CopyCode { .. } => "editor.copyCode",
-            EditorCommand::Paste => "common.paste",
-            EditorCommand::InsertBook => "editor.insertBook",
-            EditorCommand::InsertTable => "editor.insertTable",
-            EditorCommand::InsertFrontmatter => "editor.insertFrontmatter", EditorCommand::RebindHeld => "editor.annotation.rebindHeld",
-        })).collect();
-        let entries: Vec<Entry<'_>> = commands.iter().zip(&labels).map(|(command, label)| {
-            let (icon, disabled) = match command {
-                EditorCommand::Copy => (icons::COPY, !has_selection), EditorCommand::Highlight => (icons::TAG, false), EditorCommand::Explain => (icons::TAG, false), EditorCommand::ViewExplanation => (icons::TAG, false), EditorCommand::ShowAnnotations | EditorCommand::HideAnnotations => (icons::TAG, false),
-                EditorCommand::CopyCode { .. } => (icons::COPY, false),
-                EditorCommand::Paste => (icons::CLIPBOARD, false),
-                EditorCommand::InsertBook => (icons::BOOK_OPEN, false),
-                EditorCommand::InsertTable => (icons::TABLE, false),
-                EditorCommand::InsertFrontmatter => (icons::TAG, has_frontmatter), EditorCommand::RebindHeld => (icons::TAG, false),
-            };
-            Entry { label, icon: Some(icon), disabled }
-        }).collect();
+        self.mount_editor_menu(root, at, commands, has_selection, has_frontmatter);
+    }
+
+    pub(super) fn mount_editor_menu(&mut self, root: &mut RenderRoot, at: Point, commands: Vec<EditorCommand>, has_selection: bool, has_frontmatter: bool) {
+        let labels = labels::resolve(&commands);
+        let entries = labels::entries(&commands, &labels, has_selection, has_frontmatter);
         let menu = Menu::entries(&t("editor.actions"), &entries);
         let layer = menu.id();
         root.add_layer(menu, Menu::context_origin(at, entries.len(), self.window));
@@ -118,6 +107,7 @@ impl App {
                     let _ = cb.set_text(source);
                 }
             }
+            EditorCommand::VideoTranscript(source) => self.open_video_transcript(root, source.clone()),
             EditorCommand::Paste => {
                 if let Ok(mut cb) = arboard::Clipboard::new()
                     && let Ok(text) = cb.get_text()

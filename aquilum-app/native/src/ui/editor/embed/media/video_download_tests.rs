@@ -1,4 +1,5 @@
-use super::{MediaHit, MediaView};
+use super::MediaView;
+use crate::ui::editor::embed::MediaHit;
 use crate::ui::editor::embed::media::parse;
 use crate::ui::editor::resolve::{Fetch, Media};
 use std::path::PathBuf;
@@ -24,7 +25,8 @@ fn youtube_preview_has_explicit_download_action_but_never_autostarts() {
     let remote = preview(url, None);
     assert!(download_available(&remote));
     assert_eq!(remote.line.src, url, "markdown text stays unchanged");
-    assert!(remote.path.is_none(), "no automatic download on rendering");
+    assert!(remote.transcript_source().is_none());
+    assert!(!remote.toolbar_items().iter().any(|(item, _)| *item == Some(MediaHit::Transcript)));
 }
 
 #[test]
@@ -33,7 +35,8 @@ fn verified_local_copy_replaces_download_action_with_playback() {
     let local = PathBuf::from("device-only/dQw4w9WgXcQ.mp4");
     let installed = preview(url, Some(local.clone()));
     assert!(!download_available(&installed));
-    assert_eq!(installed.path.as_ref(), Some(&local));
+    assert_eq!(installed.transcript_source(), Some(local.as_path()));
+    assert!(installed.toolbar_items().iter().any(|(item, _)| *item == Some(MediaHit::Transcript)));
     assert_eq!(installed.line.src, url);
     let regular = preview("clip.mp4", None);
     assert!(!download_available(&regular), "only YouTube cards request yt-dlp");

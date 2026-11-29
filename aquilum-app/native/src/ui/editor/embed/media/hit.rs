@@ -7,6 +7,7 @@ pub enum MediaHit {
     Crop,
     Source,
     Download,
+    Transcript,
     Grip,
     Play,
     Image,
@@ -67,7 +68,6 @@ impl MediaView {
         }
         MediaHit::Image
     }
-
     pub fn drag_crop(&self, start: [f64; 4], handle: Option<u8>, dx: f64, dy: f64) -> [f64; 4] {
         let (px, py) = (dx / self.frame.width().max(1.0) * 100.0, dy / self.frame.height().max(1.0) * 100.0);
         let [mut l, mut t, mut r, mut b] = start;

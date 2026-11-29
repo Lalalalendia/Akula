@@ -67,7 +67,58 @@ fn fresh_windows_profile_installs_speech_and_transcribes_from_system_settings() 
         text.contains("fellow americans") && text.contains(" --> "),
         "{text}"
     );
-    assert_eq!(std::fs::read(local_source).unwrap(), original);
+    assert_eq!(std::fs::read(&local_source).unwrap(), original);
 
     assert!(profile.join("speech-tools.json").is_file());
+    eprintln!("AKULA_SPEECH_SETTINGS_WITNESS_PASS");
+    let tools = h
+        .app
+        .workspace
+        .speech()
+        .view()
+        .tools
+        .map(|tool| tool.expect("installed speech tool"));
+    let video = profile.join("spoken-fixture.mp4");
+    let output = std::process::Command::new(&tools[Tool::Ffmpeg as usize])
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x240:r=15",
+            "-i",
+        ])
+        .arg(&local_source)
+        .args([
+            "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "1", "-c:a", "aac",
+        ])
+        .arg(&video)
+        .output()
+        .expect("encode local spoken MP4");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let original_video = std::fs::read(video).unwrap();
+    eprintln!("AKULA_SPEECH_MP4_FIXTURE_READY");
+
+    // Harness holds the global theme mutex. Retain the installed toolkit's
+    // temporary profile, but shut down and release the first GUI before the next.
+    h.app.shutdown();
+    let Harness {
+        app,
+        root,
+        signals,
+        vault,
+        _data: installed_profile,
+        _theme,
+    } = h;
+    drop((app, root, signals, vault, _theme));
+    eprintln!("AKULA_SPEECH_FIRST_GUI_RELEASED");
+    video_transcript::assert_toolbar_recognition(&original_video, tools);
+    eprintln!("AKULA_SPEECH_VIDEO_TOOLBAR_WITNESS_PASS");
+    drop(installed_profile);
 }
