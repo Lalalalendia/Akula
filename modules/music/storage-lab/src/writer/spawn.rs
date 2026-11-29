@@ -1,4 +1,4 @@
-use super::{Command, FrameSession, FrameWriter, WriterError, WriterState, WRITER_SLOTS, run};
+use super::{FrameSession, FrameWriter, WriterError, WriterState, WRITER_SLOTS, run};
 use crate::managed::HistoryLease;
 use std::{path::PathBuf, sync::{Arc, Mutex, mpsc}, thread};
 
