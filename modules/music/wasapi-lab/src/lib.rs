@@ -1,6 +1,6 @@
 //! Isolated, opt-in Windows audio lab; not linked by the installed application.
 #[cfg(any(test, windows))] mod packet;
-pub mod pump; pub mod decode_buffer;
+pub mod pump; pub mod decode_buffer; pub mod external;
 pub mod decode_worker; pub mod output_worker;
 #[cfg(windows)] pub mod decoder;
 #[cfg(windows)] mod output;
