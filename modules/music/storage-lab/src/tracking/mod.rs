@@ -1,13 +1,13 @@
 //! Host-side bridge; the audio owner has no SQLite dependency.
 //! Drive tick regularly on a single host owner and retain it through cleanup.
-mod tick;
+mod tick; mod binding;
 #[cfg(windows)] mod local;
 
-use crate::{FrameProgress, FrameReceipt, StoredOutcome, valid_text};
+use crate::{FrameProgress, FrameReceipt, StoredOutcome, managed::HistoryLease};
 use crate::writer::FrameWriter;
 use akula_music::playback::{Ticket, Track};
 use akula_music_wasapi_lab::output_worker::{OutputWorker, OutputPhase, PlaybackError, Snapshot};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub struct HistorySession {
     pub account: String,
@@ -47,31 +47,10 @@ pub struct TrackedOutput {
     admitted: bool,
     completed: Option<Option<FrameProgress>>,
     failure: Option<TrackingError>,
+    lease: Option<Arc<HistoryLease>>,
 }
 
 impl TrackedOutput {
-    /// Bind before any playback command. Do not retain a raw output handle.
-    /// No DB work on the caller; first valid format creates the writer.
-    pub fn bind(output: OutputWorker, path: PathBuf, session: HistorySession) -> Result<Self,TrackingError> {
-        Self::validate(&session)?;
-        if output.load_ticket()!=session.load { return Err(TrackingError::InvalidSession); }
-        let load=session.load;
-        Ok(Self { output, path:Some(path), session:Some(session), load, writer:None,
-            last:None,finalizing:None,admitted:false,completed:None,failure:None })
-    }
-
-    fn validate(s:&HistorySession) -> Result<(),TrackingError> {
-        valid_text(&s.account,128).map_err(|_|TrackingError::InvalidSession)?;
-        valid_text(&s.id,128).map_err(|_|TrackingError::InvalidSession)?;
-        valid_text(s.track.key().provider(),64).map_err(|_|TrackingError::InvalidSession)?;
-        valid_text(s.track.key().id(),512).map_err(|_|TrackingError::InvalidSession)?;
-        if s.load.session()==0 || s.load.session()!=s.load.revision()
-            || s.load.owner().get()>i64::MAX as u64 || s.load.session()>i64::MAX as u64
-            || s.track.duration_ms()>i64::MAX as u64
-        { return Err(TrackingError::InvalidSession); }
-        Ok(())
-    }
-
     pub fn snapshot(&self) -> Option<Snapshot> { self.output.snapshot() }
     pub fn stop(&self) { self.output.stop(); }
 

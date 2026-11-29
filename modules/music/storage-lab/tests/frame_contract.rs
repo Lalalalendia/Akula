@@ -182,5 +182,5 @@ fn v1_migration_preserves_existing_intervals_and_closed_outcomes() {
     assert_eq!(db.frame_totals("owner").unwrap().listened_ms,1000);
     drop(db);
     let conn=rusqlite::Connection::open(f.path()).unwrap();
-    assert_eq!(conn.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+    assert_eq!(conn.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),3);
 }
