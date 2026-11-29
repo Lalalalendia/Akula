@@ -1,9 +1,9 @@
 use super::{ReportReader,ReaderError};
-use super::super::{Bounds,Report,ReportError,read_report,dashboard::{Dashboard,read_dashboard}};
+use super::super::{Report,ReportError,read_report,dashboard::{Dashboard,read_dashboard}};
 use crate::valid_text;
 use std::{path::{Path,PathBuf},sync::mpsc,thread};
 
-mod lease; use lease::Lease;
+mod lease; mod history; use lease::Lease;
 
 impl ReportReader<Report> {
     /// Opening a reader does not access the filesystem or create history.
@@ -26,16 +26,16 @@ impl ReportReader<Dashboard> {
         Self::spawn_inner(directory,scope,Some(Lease::acquire()?),read_dashboard)
     }
 }
-impl<T:Send+'static> ReportReader<T> {
-    fn spawn_inner(directory:PathBuf,scope:String,lease:Option<Lease>,read:fn(&Path,&str,Bounds)->Result<T,ReportError>)->Result<Self,ReaderError> {
+impl<T:Send+'static,Q:Send+'static> ReportReader<T,Q> {
+    fn spawn_inner(directory:PathBuf,scope:String,lease:Option<Lease>,read:fn(&Path,&str,Q)->Result<T,ReportError>)->Result<Self,ReaderError> {
         valid_text(&scope,128).map_err(|_|ReaderError::InvalidScope)?;
         let (send,requests)=mpsc::sync_channel(1);
         let (reply,receive)=mpsc::sync_channel(1);
         let handle=thread::Builder::new().name("akula-external-report".into())
             .spawn(move|| {
                 let _lease=lease;
-                for bounds in requests {
-                    if reply.send(read(&directory,&scope,bounds)).is_err(){break;}
+                for request in requests {
+                    if reply.send(read(&directory,&scope,request)).is_err(){break;}
                 }
             }).map_err(|_|ReaderError::Spawn)?;
         Ok(Self{send:Some(send),receive,pending:false,handle:Some(handle)})
