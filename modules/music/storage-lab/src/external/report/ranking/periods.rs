@@ -9,7 +9,7 @@ pub(super) fn rank_windows(conn:&Connection,scope:&str,lo:i64,hi:i64,limit:usize
 {
     let mut statement=conn.prepare(include_str!("rank.sql"))?;
     let rows=statement.query_map(params![scope,hi,lo,kind as i64,(limit+1) as i64,starts[0],starts[1],starts[2]],|row|Ok((
-        row.get::<_,usize>(0)?,RankedLabel{
+        row.get::<_,i64>(0)?,RankedLabel{
             source:row.get(1)?,title:row.get(2)?,artist:row.get(3)?,album:row.get(4)?,
             estimated_ms:row.get(5)?,observations:row.get(6)?,
         }
@@ -17,7 +17,7 @@ pub(super) fn rank_windows(conn:&Connection,scope:&str,lo:i64,hi:i64,limit:usize
     let mut lists:[RankedList;4]=Default::default();
     for row in rows {
         let (period,label)=row?;
-        let list=lists.get_mut(period).ok_or(rusqlite::Error::InvalidQuery)?;
+        let list=usize::try_from(period).ok().and_then(|i|lists.get_mut(i)).ok_or(rusqlite::Error::InvalidQuery)?;
         if list.entries.len()==limit {list.truncated=true;}else{list.entries.push(label);}
     }
     Ok(lists)
