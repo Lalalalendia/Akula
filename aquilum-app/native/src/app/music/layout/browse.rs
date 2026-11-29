@@ -1,6 +1,6 @@
 use super::{Action,Ids,Intent,Model,button,label,safe};
-use super::super::{browse::{Phase,Request,can_open},reports::Period};
-use akula_music_storage::external::report::history::Field;
+use super::super::{browse::{ExportState,Phase,Request,can_open},reports::Period};
+use akula_music_storage::external::report::history::{Field,export::Format};
 use crate::{i18n::t,ui::{editor::TextEditor,handle::Handle,search::{self,Placeholder}}};
 use chrono::{DateTime,Local,Utc};
 use masonry::{core::NewWidget,widgets::Flex};
@@ -30,6 +30,12 @@ pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
     let v=&model.browser;
     body=body.with_fixed(label(&t("musicPreview.historyTitle")))
         .with_fixed(label(&t("musicPreview.historyExplanation")));
+    if v.export.busy() {
+        let key=if v.export==ExportState::Canceling{"musicPreview.historyExportCanceling"}else{"musicPreview.historyExportRunning"};
+        body=body.with_fixed(label(&t(key)));
+        if v.export==ExportState::Running {body=body.with_fixed(action(&t("musicPreview.historyExportCancel"),Request::CancelExport,ids));}
+        return body;
+    }
     if !v.editable() {
         let key=if v.phase==Phase::Closing{"musicPreview.historyClosing"}else{"musicPreview.historyReading"};
         return body.with_fixed(label(&t(key)));
@@ -58,6 +64,15 @@ pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
     if v.phase==Phase::Failed {return body.with_fixed(label(&t("musicPreview.historyReadFailed")));}
     if v.dirty {return body.with_fixed(label(&t("musicPreview.historyUnapplied")));}
     let Some(page)=v.page.as_ref() else{return body;};
+    match v.export {
+        ExportState::Done(rows)=>body=body.with_fixed(label(&format!("{}: {rows}",t("musicPreview.historyExportDone")))),
+        ExportState::Failed=>body=body.with_fixed(label(&t("musicPreview.historyExportFailed"))),
+        ExportState::Canceled=>body=body.with_fixed(label(&t("musicPreview.historyExportCanceled"))),
+        _=>{},
+    }
+    body=body.with_fixed(NewWidget::new(Flex::row()
+        .with_fixed(button(&t("musicPreview.historyExportCsv"),Action::Export(Format::Csv),ids))
+        .with_fixed(button(&t("musicPreview.historyExportJson"),Action::Export(Format::Json),ids))));
     if page.entries.is_empty() {return body.with_fixed(label(&t("musicPreview.historyNoRows")));}
     body=body.with_fixed(label(&format!("{}: {}",t("musicPreview.historyPageCount"),page.entries.len())));
     let mut nav=Flex::row();

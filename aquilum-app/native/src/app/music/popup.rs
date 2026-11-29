@@ -24,7 +24,7 @@ impl App {
         if popup.edit_search(root,id,action){self.popup=Some(Popup::Music(popup));return;} let pressed=action.downcast_ref::<Pressed>().is_some();
         let close=(id==popup.layer && action.downcast_ref::<DialogAnswer>()==Some(&DialogAnswer::Cancel))
             || (id==popup.ids.close && pressed);
-        if close { if popup.controller.model.maintenance.running(){self.popup=Some(Popup::Music(popup));return;}
+        if close { if popup.controller.model.maintenance.running() || popup.controller.model.browser.export.busy(){self.popup=Some(Popup::Music(popup));return;}
             if popup.closing || !popup.controller.history_busy() {
                 dialog::close(root,popup.layer);
                 return;
@@ -39,6 +39,15 @@ impl App {
             match *command {
                 Action::Background=>{self.park_music(root,popup);return;}
                 Action::OpenOfficial=>{crate::system::open_url("https://music.yandex.ru/");}
+                Action::Export(format)=>{
+                    if popup.controller.model.browser.navigable() {
+                        use akula_music_storage::external::report::history::export::Format;
+                        let (name,extension)=match format {Format::Csv=>("CSV","csv"),Format::Json=>("JSON","json")};
+                        if let Some(path)=rfd::FileDialog::new().add_filter(name,&[extension])
+                            .set_file_name(format!("akula-music-history.{extension}")).save_file()
+                            && popup.controller.export_history(format,path,Instant::now()) {popup.refresh(root);}
+                    }
+                }
                 Action::Worker(intent)=>{
                     if popup.controller.action(intent,Instant::now()){popup.refresh(root);}
                 }

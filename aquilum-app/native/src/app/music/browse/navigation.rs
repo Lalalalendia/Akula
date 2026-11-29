@@ -11,9 +11,11 @@ impl Browser {
         let mut end=text.len().min(MAX_SEARCH_BYTES);
         while !text.is_char_boundary(end){end-=1;}
         self.view.draft=text[..end].replace('\0',"");
+        self.view.export=Default::default();
         self.view.invalid=invalid;self.view.dirty=true;true
     }
     pub(in super::super) fn action(&mut self,request:Request,now:Instant)->bool {
+        if request==Request::CancelExport {return self.cancel_export();}
         if !self.view.editable(){return false;}
         match request {
             Request::Open=>false,
@@ -55,6 +57,6 @@ impl Browser {
     fn queue(&mut self,request:PageRequest,now:Instant) {
         self.current=Some(request.clone());self.pending=Some(request);
         self.view.phase=Phase::Loading;self.view.page=None;
-        self.view.dirty=false;self.view.previous=false;self.due=Some(now);
+        self.view.export=Default::default();self.view.dirty=false;self.view.previous=false;self.due=Some(now);
     }
 }

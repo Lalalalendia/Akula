@@ -1,8 +1,14 @@
 use super::{Controller,Intent};
 use super::super::browse::{Request,can_open};
-use std::time::Instant;
+use std::{path::PathBuf,time::Instant};
+use akula_music_storage::external::report::history::export::Format;
 
 impl Controller {
+    pub(in super::super) fn export_history(&mut self,format:Format,destination:PathBuf,now:Instant)->bool {
+        if self.model.maintenance.locked(){return false;}
+        let changed=self.browser.start_export(format,destination,now);
+        self.model.browser=self.browser.view();changed
+    }
     pub(in super::super) fn edit_history_search(&mut self,text:&str)->bool {
         let changed=self.browser.edit(text);
         if changed{self.model.browser=self.browser.view();}

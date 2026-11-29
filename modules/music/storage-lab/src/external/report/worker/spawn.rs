@@ -4,6 +4,7 @@ use crate::valid_text;
 use std::{path::{Path,PathBuf},sync::mpsc,thread};
 
 mod lease; mod history; use lease::Lease;
+pub use history::{HistoryReply,HistoryTask};
 
 impl ReportReader<Report> {
     /// Opening a reader does not access the filesystem or create history.
