@@ -5,7 +5,7 @@ use chrono::Local;
 use std::{path::PathBuf,sync::Arc,time::{Duration,Instant}};
 
 const POLL:Duration=Duration::from_millis(100);
-mod view; pub(super) use view::{Category,Period,Phase,Request,View};
+mod view; mod release; pub(super) use view::{Category,Period,Phase,Request,View};
 #[derive(Default)]
 pub(super) struct Reports {
     directory:Option<PathBuf>,

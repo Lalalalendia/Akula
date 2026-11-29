@@ -2,7 +2,7 @@
 #![deny(warnings)]
 mod controller;
 mod layout;
-mod model; mod history; mod popup; mod reports; mod background; mod maintenance; pub(super) use background::Background;
+mod model; mod history; mod popup; mod reports; mod background; mod maintenance; mod browse; pub(super) use background::Background;
 #[cfg(test)] mod tests;
 
 use crate::ui::dialog::Modal;

@@ -1,14 +1,14 @@
-use super::{Action,Ids,Intent,Model,button,label,observation,reports,maintenance,safe,controls,playback_key};
+use super::{Action,Ids,Intent,Model,button,label,observation,reports,maintenance,browse,safe,controls,playback_key};
 use crate::i18n::t;
 use masonry::{properties::types::CrossAxisAlignment,widgets::Flex};
 
 pub(super) fn body(model:&Model,ids:&mut Ids)->Flex {
     let body=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch);
-    if model.maintenance.locked(){return maintenance::section(body,model,ids);}
+    if model.maintenance.locked(){return maintenance::section(body,model,ids);} if model.browser.active(){return browse::section(body,model,ids);}
     let mut body=body.with_fixed(label(&t("musicPreview.description")))
         .with_fixed(button(&t("musicPreview.openOfficial"),Action::OpenOfficial,ids))
         .with_fixed(label(&t(model.notice.key())));
-    body=maintenance::section(reports::section(observation::summary(body,model),model,ids),model,ids);
+    body=browse::offer(maintenance::section(reports::section(observation::summary(body,model),model,ids),model,ids),model,ids);
     if model.pending.is_some() {
         body=body.with_fixed(label(&t("musicPreview.waiting")));
     }

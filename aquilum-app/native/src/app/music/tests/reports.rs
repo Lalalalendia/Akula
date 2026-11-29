@@ -172,3 +172,5 @@ fn ranking_switches_use_one_cached_snapshot_and_refresh_only_on_request() {
 }
 
 #[path="reports/maintenance.rs"] mod maintenance;
+
+#[path="reports/browse.rs"] mod browse;

@@ -1,5 +1,5 @@
 use super::model::{Intent,Model};
-mod observation; mod reports; mod maintenance; mod content;
+mod observation; mod reports; mod maintenance; mod content; mod browse;
 use akula_music_wasapi_lab::external::{Control,MediaStatus,seek_ticks};
 use masonry::{accesskit::Role,core::{NewWidget,PropertySet,WidgetId},kurbo::Size,layout::Length,
     properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
@@ -12,7 +12,7 @@ pub(super) enum Action {Worker(Intent),OpenOfficial,Background}
 
 pub(super) struct Ids {
     pub(super) close:WidgetId,
-    pub(super) actions:Vec<(WidgetId,Action)>,
+    pub(super) actions:Vec<(WidgetId,Action)>, pub(super) search:Option<browse::SearchField>,
 }
 
 pub(super) fn title()->String {t("musicPreview.title")}
@@ -25,7 +25,7 @@ pub(super) fn dialog(model:&Model)->(NewWidget<Modal>,Ids) {
 
 pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
     let close=NewWidget::new(IconButton::new(icons::X,t("musicPreview.close")));
-    let mut ids=Ids{close:close.id(),actions:Vec::new()};
+    let mut ids=Ids{close:close.id(),actions:Vec::new(),search:None};
     let body=content::body(model,&mut ids);
     let body=NewWidget::new(body).with_props(PropertySet::new()
         .with(Gap::new(Length::px(size::SPACE_8)))
