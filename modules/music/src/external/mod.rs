@@ -1,5 +1,5 @@
 //! Explicit external media session selection; no claim of rendered audio.
-use std::fmt; pub mod ipc; pub mod observation; pub mod worker;
+use std::fmt; pub mod ipc; pub mod observation; pub mod worker; mod timeline; pub use timeline::{TrackTiming,seek_ticks}; mod artwork; pub use artwork::Artwork;
 pub const MAX_SESSIONS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,14 +61,6 @@ impl Capabilities {
             Control::Next=>self.next,Control::Previous=>self.previous,Control::SeekMs(_)=>self.seek}
     }
 }
-/// GSMTC timestamps are 100-ns ticks. Reject overflow and unsupported
-/// seek ranges instead of clamping to a different position.
-pub fn seek_ticks(ms:u64,min:i64,max:i64)->Result<i64,ProbeError> {
-    let ticks=ms.checked_mul(10_000).and_then(|v|i64::try_from(v).ok()).ok_or(ProbeError::InvalidSeek)?;
-    if min<0 || max<=min || ticks<min || ticks>max {return Err(ProbeError::InvalidSeek);}
-    Ok(ticks)
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MediaStatus {
     pub source:String,
@@ -80,4 +72,5 @@ pub struct MediaStatus {
     pub min_seek_ticks:i64,
     pub max_seek_ticks:i64,
     pub capabilities:Capabilities,
+    pub track_timing:Option<TrackTiming>, pub artwork:Option<Artwork>,
 }

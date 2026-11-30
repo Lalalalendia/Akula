@@ -4,7 +4,7 @@ use std::time::{Duration,Instant};
 fn report(track:&str,position_ms:i64,playback:&'static str)->MediaStatus {
     MediaStatus{source:"player".into(),title:track.into(),artist:"artist".into(),
         album:"album".into(),playback,position_ticks:position_ms*10_000,
-        min_seek_ticks:0,max_seek_ticks:2_000_000_000,capabilities:Capabilities::default()}
+        min_seek_ticks:0,max_seek_ticks:2_000_000_000, track_timing:None, artwork:None,capabilities:Capabilities::default()}
 }
 fn at(base:Instant,ms:u64)->Instant {base+Duration::from_millis(ms)}
 fn observe(o:&mut Observer,base:Instant,t:u64,track:&str,pos:i64,playing:&'static str)->bool {
