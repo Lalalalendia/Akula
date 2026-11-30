@@ -1,9 +1,11 @@
 # MUSIC-12b — direct catalog feasibility gate
 
-Status: offline witness prepared; live anonymous catalog access NOT established.
-The web reader could not retrieve the endpoint; that is not evidence that the
-provider returned an authentication error. The endpoint is community-documented
-and may change.
+Status: offline witness accepted; live anonymous catalog access NOT established.
+On 2026-11-30 the isolated GitHub Actions runner returned HTTP 451 for the
+single public request. This is a result from that runner, not proof of denial
+on every user's network or of a missing account credential. Stop the network
+experiment; do not circumvent the denial. The endpoint is community-documented
+and may change. Evidence: https://github.com/Lalalalendia/Akula/actions/runs/46518818028 .
 
 ## Evidence and route selection
 

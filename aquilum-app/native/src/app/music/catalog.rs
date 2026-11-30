@@ -1,6 +1,7 @@
 //! User-initiated browser navigation, not a provider API or account session.
 use super::{layout,model::Model};
-mod view;
+mod view; mod links; mod mode;
+pub(super) use mode::Mode;
 pub(super) use view::View;
 
 const PREFIX:&str="https://music.yandex.ru/search?text=";
@@ -37,16 +38,5 @@ pub(super) fn current_query(model:&Model)->Option<String> {
     valid(&q).map(str::to_owned)
 }
 
-#[cfg(test)] pub(super) fn contract() {
-    assert_eq!(search_url("  A B & #?%  ").unwrap(),format!("{PREFIX}A%20B%20%26%20%23%3F%25"));
-    assert_eq!(search_url("Шок").unwrap(),format!("{PREFIX}%D0%A8%D0%BE%D0%BA"));
-    assert_eq!(search_url("https://evil.example/?x=1").unwrap(),format!("{PREFIX}https%3A%2F%2Fevil.example%2F%3Fx%3D1"));
-    for q in ["","  ","a\n","a\0","a\u{202e}"] {assert!(search_url(q).is_none());}
-    assert!(search_url(&"а".repeat(128)).is_some());
-    assert!(search_url(&"а".repeat(129)).is_none());
-    assert!(current_query(&Model::default()).is_none());
-    let en:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/en.json")).unwrap();
-    let ru:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap();
-    let en=en["musicCatalog"].as_object().unwrap();let ru=ru["musicCatalog"].as_object().unwrap();
-    assert_eq!(en.len(),8);assert_eq!(en.keys().collect::<Vec<_>>(),ru.keys().collect::<Vec<_>>());
-}
+#[cfg(test)] mod tests;
+#[cfg(test)] pub(super) use tests::contract;
