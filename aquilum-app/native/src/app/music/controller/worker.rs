@@ -8,13 +8,8 @@ pub(in super::super) enum Worker {
 }
 impl From<ExternalWorker> for Worker { fn from(worker: ExternalWorker) -> Self { Self::Native(worker) } }
 impl From<HelperWorker> for Worker { fn from(worker: HelperWorker) -> Self { Self::Helper(worker) } }
+#[path = "worker_start.rs"] mod start;
 impl Worker {
-    pub(super) fn start() -> Result<Self, ()> {
-        match crate::music_helper_admission::start_candidate() {
-            Some(result) => result.map(Self::Helper),
-            None => ExternalWorker::start_native().map(Self::Native).map_err(|_| ()),
-        }
-    }
     pub(super) fn phase(&self) -> Phase {
         match self { Self::Native(w) => w.phase(), Self::Helper(w) => w.phase() }
     }

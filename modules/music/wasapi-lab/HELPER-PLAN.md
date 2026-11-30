@@ -24,3 +24,20 @@ The existing protocol is not yet a published compatibility surface. Add Hello (r
 ## MUSIC-08e1 — portable host-side client
 
 The host protocol client uses the dependency-free akula-music crate only; no WinRT or OS process APIs. It requires Hello/Ready before any request, monotonically increasing IDs, exact reply ID and response type, and one synchronous exchange on a background owner. Opaque revisions include a process-local connection owner; selecting, relisting or any stale/failed command revokes approval. The client sends Confirm only through its explicit confirmation API, and rejects unconfirmed controls locally. Changed source identity invalidates selection. Native failure, EOF, malformed or mismatched reply, and partial write/flush are terminal; never replay an uncertain command. Contract errors permit a fresh explicit List. Ten portable client tests and a real Windows helper handshake/EOF test are included. This is not a complete host integration: no launch, signed path/hash, OS guard, UI switch, hard deadline or process supervisor yet. Existing installed music preview and parallel MUSIC-09 work remain unchanged.
+
+## MUSIC-08f3b2b / modern Windows beta candidate
+
+The existing modern Windows NSIS candidate builds the helper first, embeds its
+size and SHA-256 in the host via build-time environment inputs, and packages
+one additional fixed executable. No runtime environment or sibling digest
+manifest is trusted. The candidate launches only on explicit Music opening,
+using the existing OS gate, pinned-image handoff, private pipes and job-owned
+supervisor. It fails closed if a bound helper cannot start; unbound developer
+preview builds retain their previous native adapter. A process-local admission
+lease fences overlapping launch/cleanup. Existing SQLite and controller
+behavior is reused. Installed smoke checks the bound bytes, observes the exact
+child and its exit on host close, and verifies helper removal. Provenance records
+helper and PDF hashes alongside the main binary and installer. The shared
+legacy two-EXE config and signed Win7 workflow are unchanged. This candidate
+is not signed or published; complete production inheritance/namespace custody,
+static WinRT exclusion, real OS/version and Yandex operation still need proof.
