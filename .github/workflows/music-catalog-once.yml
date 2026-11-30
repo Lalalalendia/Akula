@@ -1,0 +1,49 @@
+name: MUSIC-12b isolated anonymous catalog witness (non-release)
+on:
+  push:
+    branches:
+      - akula-music-12b-live-witness
+permissions:
+  contents: read
+jobs:
+  anonymous-read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: One fixed public query, no tokens or retries
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error, sys, time
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          url = "https://api.music.yandex.net/search?text=Queen&type=track&page=0"
+          request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "Akula catalog compatibility witness (anonymous)"})
+          opener = urllib.request.build_opener(NoRedirect())
+          try:
+              with opener.open(request, timeout=10) as response:
+                  print("HTTP_STATUS=" + str(response.status), flush=True)
+                  body = response.read(1048577)
+          except urllib.error.HTTPError as error:
+              print("HTTP_STATUS=" + str(error.code), flush=True)
+              sys.exit(1)
+          except Exception as error:
+              print("TRANSPORT_ERROR=" + type(error).__name__, flush=True)
+              sys.exit(1)
+          if len(body) > 1048576:
+              print("RESPONSE_TOO_LARGE")
+              sys.exit(1)
+          try:
+              rows = json.loads(body)["result"]["tracks"]["results"]
+              def valid(row):
+                  v = row["id"]
+                  title = row["title"]
+                  return (type(v) is int and 0 < v < 2**64 or type(v) is str and v.isascii() and v.isdigit() and len(v) <= 20 and 0 < int(v) < 2**64) and isinstance(title, str) and 0 < len(title.strip()) and len(title.encode("utf-8")) <= 4096 and not any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in title)
+              if not isinstance(rows, list) or not 1 <= len(rows) <= 100 or not all(valid(row) for row in rows):
+                  raise ValueError("unexpected rows")
+          except (ValueError, KeyError, TypeError, UnicodeError):
+              print("SCHEMA_MISMATCH_OR_EMPTY")
+              sys.exit(1)
+          print("VALID_TRACK_ROWS=" + str(len(rows)), flush=True)
+          PY
