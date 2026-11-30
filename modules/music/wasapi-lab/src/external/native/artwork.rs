@@ -23,14 +23,17 @@ pub(super) struct Cache(Option<Entry>);
 impl Cache {
     pub(super) fn clear(&mut self){self.0=None;}
     pub(super) fn get(&mut self,s:&MediaStatus,props:&Properties)->Option<Artwork> {
+        let now=Instant::now();self.get_or_load(s,now,||load(props,now+BUDGET))
+    }
+    fn get_or_load(&mut self,s:&MediaStatus,now:Instant,load:impl FnOnce()->Option<Artwork>)->Option<Artwork> {
         let labels=[s.source.clone(),s.title.clone(),s.artist.clone(),s.album.clone()];
-        if let Some(entry)=self.0.as_ref().filter(|e|e.labels==labels && e.at.elapsed()<RETRY) {
+        if let Some(entry)=self.0.as_ref().filter(|e|e.labels==labels && now.checked_duration_since(e.at).is_some_and(|d|d<RETRY)) {
             return entry.artwork.clone();
         }
         // Never show the prior track's image during a missing or failed load.
         self.clear();
-        let artwork=load(props,Instant::now()+BUDGET);
-        self.0=Some(Entry{labels,at:Instant::now(),artwork:artwork.clone()});
+        let artwork=load();
+        self.0=Some(Entry{labels,at:now,artwork:artwork.clone()});
         artwork
     }
 }
@@ -57,9 +60,11 @@ macro_rules! complete {
 fn load(props:&Properties,until:Instant)->Option<Artwork> {
     let thumbnail=props.Thumbnail().ok()?;
     let stream=complete!(thumbnail.OpenReadAsync(),until)?;
+    decode(stream.cast().ok()?,until)
+}
+fn decode(stream:IRandomAccessStream,until:Instant)->Option<Artwork> {
     let len=stream.Size().ok()?;
     if len==0 || len>MAX_ENCODED{return None;}
-    let stream:IRandomAccessStream=stream.cast().ok()?;
     let decoder=complete!(BitmapDecoder::CreateAsync(&stream),until)?;
     let (w,h)=Artwork::fit(decoder.PixelWidth().ok()?,decoder.PixelHeight().ok()?)?;
     let transform=BitmapTransform::new().ok()?;
@@ -73,3 +78,5 @@ fn load(props:&Properties,until:Instant)->Option<Artwork> {
     if pixels.len()!=Artwork::byte_len(w,h)?{return None;}
     Artwork::new(w,h,pixels.to_vec())
 }
+
+#[cfg(test)] #[path="artwork_tests.rs"] mod tests;
