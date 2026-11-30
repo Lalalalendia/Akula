@@ -1,6 +1,6 @@
 use super::model::{Intent,Model};
 mod observation; mod catalog; mod reports; mod maintenance; mod content; mod browse; pub(super) mod player;
-use akula_music::external::{Control,MediaStatus,seek_ticks};
+use akula_music::external::{Control,MediaStatus};
 use masonry::{accesskit::Role,core::{NewWidget,PropertySet,WidgetId},kurbo::Size,layout::Length,
     properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
 use crate::i18n::t;
@@ -57,12 +57,12 @@ pub(super) fn controls(s:&MediaStatus)->Vec<(&'static str,Control)> {
         ("musicPreview.previous",Control::Previous),("musicPreview.next",Control::Next)] {
         if s.capabilities.permits(cmd){items.push((key,cmd));}
     }
-    if s.capabilities.seek {
-        for (key,delta) in [("musicPreview.back15",-150_000_000i64),("musicPreview.forward15",150_000_000)] {
-            if let Some(ticks)=s.position_ticks.checked_add(delta).filter(|n|*n>=0) && let Ok(ms)=u64::try_from(ticks/10_000)
-                && seek_ticks(ms,s.min_seek_ticks,s.max_seek_ticks).is_ok()
-            {items.push((key,Control::SeekMs(ms)));}
-        }
+    if let Some((lo,hi,pos))=player::seek_window(s) {
+        // Clamp the UI target; the worker independently validates it.
+        let back=pos.saturating_sub(15_000).max(lo);
+        let forward=pos.saturating_add(15_000).min(hi);
+        if back<pos {items.push(("musicPreview.back15",Control::SeekMs(back)));}
+        if forward>pos {items.push(("musicPreview.forward15",Control::SeekMs(forward)));}
     }
     items
 }
