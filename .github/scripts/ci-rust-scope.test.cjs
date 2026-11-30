@@ -687,6 +687,8 @@ test('modern installed music preview is scoped and gated without changing Win7 p
   assert.match(script,/cargo tree --locked.*--edges normal/);
   assert.ok(script.includes('Host dependency graph contains WASAPI'));
   assert.ok(script.includes('helper_bound=true'));
+  assert.ok(script.includes('check-bound-host.ps1'));
+  assert.ok(script.includes('tampered_helper=refused'));
   const startup=fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/src/app/music/controller/worker_start.rs'),'utf8');
   assert.match(startup,/start_candidate\(\)\.map\(Self::Helper\)/);
   assert.doesNotMatch(startup,/start_native|ExternalWorker/);

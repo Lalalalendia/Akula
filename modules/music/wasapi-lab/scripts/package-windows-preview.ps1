@@ -44,10 +44,11 @@ try {
     Copy-Item -LiteralPath $exe -Destination (Join-Path $out 'akula-app.exe')
     Copy-Item -LiteralPath $helper -Destination (Join-Path $out 'akula-music.exe')
     if ((Get-FileHash -LiteralPath (Join-Path $out 'akula-music.exe') -Algorithm SHA256).Hash.ToLowerInvariant() -cne $helperHash) { throw 'Staged music helper hash mismatch' }
+    & (Join-Path $PSScriptRoot 'check-bound-host.ps1') -ArtifactDir $out -ExpectedSha256 $helperHash
     Copy-Item -LiteralPath 'modules/music/wasapi-lab/NATIVE-PREVIEW.md' -Destination (Join-Path $out 'README.md')
     $hash = (Get-FileHash -LiteralPath (Join-Path $out 'akula-app.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
     @("$hash  akula-app.exe","$helperHash  akula-music.exe") | Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')
-    @("source_commit=$source","pr_head=$env:PR_HEAD","target=x86_64-pc-windows-msvc","feature=installed,music-control-preview","installed_feature=true","installed=false","profile=dev_debug0","preview_tests=40_passed","live_yandex=not_tested","helper_bound=true","host_wasapi_dependency=false","helper_sha256=$helperHash","sha256=$hash") | Set-Content -Encoding ascii (Join-Path $out 'BUILD.txt')
+    @("source_commit=$source","pr_head=$env:PR_HEAD","target=x86_64-pc-windows-msvc","feature=installed,music-control-preview","installed_feature=true","installed=false","profile=dev_debug0","preview_tests=40_passed","live_yandex=not_tested","helper_bound=true","host_wasapi_dependency=false","helper_handshake=passed","missing_helper=refused","tampered_helper=refused","runtime_override=ignored","helper_sha256=$helperHash","sha256=$hash") | Set-Content -Encoding ascii (Join-Path $out 'BUILD.txt')
     Write-Host "AKULA_MUSIC_NATIVE_PREVIEW_PASS source=$source sha256=$hash bytes=$($bytes.Length)"
 } finally {
     Pop-Location

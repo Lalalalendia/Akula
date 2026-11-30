@@ -13,9 +13,9 @@ macro_rules! report {
 }
 
 include!("native_modules.rs");
-
 pub use args::Args;
 fn main() {
+    #[cfg(all(windows, feature = "music-control-preview", debug_assertions, not(test)))] music_helper_admission::check_debug_cli();
     args::run_w4_pilot_if_requested();
     #[cfg(target_os = "windows")]
     unsafe {

@@ -37,19 +37,25 @@ fn identity(bytes: &str, hash: &str) -> Option<ImageIdentity> {
 
 /// The host never admits in-process playback control, even without a binding.
 fn binding(bytes:Option<&str>,hash:Option<&str>)->Option<ImageIdentity> {identity(bytes?,hash?)}
-pub(crate) fn start_candidate() -> Result<HelperWorker, ()> {
-    let bound=binding(option_env!("AKULA_MUSIC_HELPER_BYTES"),option_env!("AKULA_MUSIC_HELPER_SHA256")).ok_or(())?;
-    {
-        let supervisor = Supervisor::start(move || {
-            let lease = Lease::acquire()?;
-            let mut session = Session::launch(pin_current(bound)?)?;
-            let pipes = session.take_pipes()?;
-            Ok(Transport { owner: CandidateOwner { session, _lease: lease },
-                reader: pipes.output, writer: pipes.input, diagnostics: pipes.diagnostics })
-        }, Duration::from_secs(12)).map_err(|_| ())?;
-        HelperWorker::new(supervisor).map_err(|_| ())
-    }
+fn compiled_identity() -> Option<ImageIdentity> {
+    binding(option_env!("AKULA_MUSIC_HELPER_BYTES"), option_env!("AKULA_MUSIC_HELPER_SHA256"))
 }
+fn supervisor(bound: ImageIdentity) -> io::Result<Supervisor> {
+    Supervisor::start(move || {
+        let lease = Lease::acquire()?;
+        let mut session = Session::launch(pin_current(bound)?)?;
+        let pipes = session.take_pipes()?;
+        Ok(Transport { owner: CandidateOwner { session, _lease: lease },
+            reader: pipes.output, writer: pipes.input, diagnostics: pipes.diagnostics })
+    }, Duration::from_secs(12))
+}
+pub(crate) fn start_candidate() -> Result<HelperWorker, ()> {
+    let supervisor = supervisor(compiled_identity().ok_or(())?).map_err(|_| ())?;
+    HelperWorker::new(supervisor).map_err(|_| ())
+}
+
+#[cfg(all(debug_assertions, not(test)))] #[path = "runtime_check.rs"] mod check;
+#[cfg(all(debug_assertions, not(test)))] pub(crate) use check::check_debug_cli;
 
 #[cfg(test)]
 mod tests {

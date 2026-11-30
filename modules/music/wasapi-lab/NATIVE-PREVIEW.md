@@ -130,3 +130,10 @@ Real Yandex playback and the signed Win7-compatible release remain open.
 ## Helper-only host candidate
 
 The host's normal music dependency graph contains `akula-music` and the storage-only adapter, not `akula-music-wasapi-lab`. The real UI always uses the bound helper, with no in-process fallback for unbound or rejected builds. Fake threaded adapters remain test-only. The unsigned ZIP includes the exact two EXEs and both hashes; the signed legacy publisher is unchanged. Normal Cargo graph separation does not itself prove that all host PE imports are compatible with Windows 7. Real installed UI, media session and signed release/OS acceptance remain separate gates.
+
+The bound development artifact is exercised before upload using the actual host's
+debug-only handshake check. It requires Ready and observed teardown with no
+media selection or commands, rejects a missing and a same-size modified helper,
+then restarts the restored helper despite invalid runtime identity variables.
+Only disposable staged helper bytes are changed; the original is restored and
+rehashed. The diagnostic switch is excluded from release builds.
