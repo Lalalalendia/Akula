@@ -3,7 +3,6 @@ use std::time::Instant;
 
 impl Controller {
     pub(super) fn action_player(&mut self,intent:Intent,now:Instant)->bool {
-        if intent==Intent::Reconnect {return self.reconnect_with(now,super::Worker::start);}
         if let Intent::Report(request)=intent {
             let changed=self.reports.action(request,now);
             self.model.report=self.reports.view();return changed;

@@ -1,5 +1,5 @@
 use super::{Action,Ids,Intent,Model,button,label,catalog,observation,reports,maintenance,browse,safe,player};
-use crate::i18n::t;
+use crate::i18n::t; mod discovery;
 use masonry::{properties::types::CrossAxisAlignment,widgets::Flex};
 
 pub(super) fn body(model:&Model,ids:&mut Ids)->Flex {
@@ -9,11 +9,7 @@ pub(super) fn body(model:&Model,ids:&mut Ids)->Flex {
     if model.pending.is_some() {
         body=body.with_fixed(label(&t("musicPreview.waiting")));
     }
-    if model.idle() {
-        body=body.with_fixed(button(&t("musicPreview.list"),Action::Worker(Intent::List),ids));
-    } else if model.can_reconnect() {
-        body=body.with_fixed(button(&t("musicPreview.reconnect"),Action::Worker(Intent::Reconnect),ids));
-    }
+    body=discovery::offer(body,model,ids);
     if let Some(selected)=model.selected.as_ref() {
         body=player::section(body,model,selected,ids);
     } else if model.idle() && let Some((listing,names))=&model.listing {

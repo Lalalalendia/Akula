@@ -55,11 +55,18 @@ pub(super) fn foreground_refresh() {
     assert!(!c.model.observing);
     let due=c.deadline().expect("foreground refresh resumes after opt-out");
 
-    // A stale or changed source is not auto-selected or reauthorized.
+    // A lost or changed source permits read-only rediscovery, never auto-selection.
     w.changed_source.store(true,Ordering::Release);
     assert!(c.poll(due));finish_status(&mut c);
     assert!(c.model.selected.is_none());
     assert_eq!(c.model.notice,Notice::RequestFailed);
+    let recovery=c.deadline().expect("bounded rediscovery");
+    assert!(!c.poll(recovery-Duration::from_millis(1)));
+    assert!(c.poll_with(recovery,||panic!("healthy helper must be reused")));
+    finish_status(&mut c);
+    assert!(c.model.listing.is_some());
+    assert!(c.model.selected.is_none());
+    assert!(!c.action(Intent::Control(selected,Control::Next),Instant::now()));
     assert!(c.deadline().is_none());
     assert_eq!(w.controls.load(Ordering::Acquire),0);
     assert!(!dir.path().join("external-history.sqlite3").exists());

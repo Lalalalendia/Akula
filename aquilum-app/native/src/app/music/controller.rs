@@ -2,7 +2,7 @@
 use super::model::{Intent, Model, Notice};
 use akula_music::external::worker::Operation;
 use std::time::{Duration,Instant};
-mod reconnect; mod live; mod poll; mod recording; mod actions; mod maintenance; mod browse; mod export; mod delete; mod worker; use worker::Worker;
+mod reconnect; mod live; mod drive; mod poll; mod recording; mod actions; mod maintenance; mod browse; mod export; mod delete; mod worker; use worker::Worker;
 use super::{history::History,reports::Reports,maintenance::Maintenance,browse::Browser};
 
 const POLL:Duration=Duration::from_millis(100);
@@ -13,19 +13,19 @@ pub(super) struct Controller {
     worker:Option<Worker>,
     schedule:Option<(Instant,Instant)>,
     started:Option<Instant>,
-    next_sample:Option<Instant>, live:live::Live, history:History, reports:Reports, maintenance:Maintenance, browser:Browser,
+    next_sample:Option<Instant>, live:live::Live, recovery:reconnect::Recovery, history:History, reports:Reports, maintenance:Maintenance, browser:Browser,
 }
 impl Controller {
     pub(super) fn open(now:Instant)->Self {
         match Worker::start() {
             Ok(w)=>Self::with_worker(w,now),
             Err(_)=>Self{model:Model{notice:Notice::Unavailable,..Model::default()},
-                worker:None,schedule:None,started:None,next_sample:None,live:Default::default(),history:History::default(),reports:Reports::default(),maintenance:Maintenance::default(),browser:Browser::default()},
+                worker:None,schedule:None,started:None,next_sample:None,live:Default::default(),recovery:Default::default(),history:History::default(),reports:Reports::default(),maintenance:Maintenance::default(),browser:Browser::default()},
         }
     }
     pub(super) fn with_worker(worker:impl Into<Worker>,now:Instant)->Self {
         Self{model:Model::default(),worker:Some(worker.into()),schedule:Some((now,now+TIMEOUT)),
-            started:None,next_sample:None,live:Default::default(),history:History::default(),reports:Reports::default(),maintenance:Maintenance::default(),browser:Browser::default()}
+            started:None,next_sample:None,live:Default::default(),recovery:Default::default(),history:History::default(),reports:Reports::default(),maintenance:Maintenance::default(),browser:Browser::default()}
     }
     fn fail(&mut self,notice:Notice) {
         if let Some(mut w)=self.worker.take(){w.stop();}
