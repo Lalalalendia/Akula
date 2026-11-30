@@ -1,7 +1,6 @@
 //! Bounded report reader; one outstanding request including unread reply.
 use super::{Bounds,Report,ReportError};
-mod spawn;
-pub use spawn::{HistoryReply,HistoryTask};
+mod spawn; pub use spawn::{HistoryReply,HistoryTask};
 use std::{sync::mpsc::{Receiver,SyncSender,TryRecvError,TrySendError},thread::JoinHandle};
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]

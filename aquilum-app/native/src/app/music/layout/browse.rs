@@ -1,8 +1,8 @@
-use super::{Action,Ids,Intent,Model,button,label,safe};
-use super::super::{browse::{ExportState,Phase,Request,can_open},reports::Period};
-use akula_music_storage::external::report::history::{Field,export::Format};
+use super::{Action,Ids,Intent,Model,button,label};
+use super::super::{browse::{Phase,Request,can_open},reports::Period};
+use akula_music_storage::external::report::history::Field;
 use crate::{i18n::t,ui::{editor::TextEditor,handle::Handle,search::{self,Placeholder}}};
-use chrono::{DateTime,Local,Utc};
+mod export; mod rows;
 use masonry::{core::NewWidget,widgets::Flex};
 
 pub(in super::super) type SearchField=(Handle<TextEditor>,Handle<Placeholder>);
@@ -30,12 +30,7 @@ pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
     let v=&model.browser;
     body=body.with_fixed(label(&t("musicPreview.historyTitle")))
         .with_fixed(label(&t("musicPreview.historyExplanation")));
-    if v.export.busy() {
-        let key=if v.export==ExportState::Canceling{"musicPreview.historyExportCanceling"}else{"musicPreview.historyExportRunning"};
-        body=body.with_fixed(label(&t(key)));
-        if v.export==ExportState::Running {body=body.with_fixed(action(&t("musicPreview.historyExportCancel"),Request::CancelExport,ids));}
-        return body;
-    }
+    if v.export.busy(){return export::running(body,v.export,ids);}
     if !v.editable() {
         let key=if v.phase==Phase::Closing{"musicPreview.historyClosing"}else{"musicPreview.historyReading"};
         return body.with_fixed(label(&t(key)));
@@ -64,29 +59,12 @@ pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
     if v.phase==Phase::Failed {return body.with_fixed(label(&t("musicPreview.historyReadFailed")));}
     if v.dirty {return body.with_fixed(label(&t("musicPreview.historyUnapplied")));}
     let Some(page)=v.page.as_ref() else{return body;};
-    match v.export {
-        ExportState::Done(rows)=>body=body.with_fixed(label(&format!("{}: {rows}",t("musicPreview.historyExportDone")))),
-        ExportState::Failed=>body=body.with_fixed(label(&t("musicPreview.historyExportFailed"))),
-        ExportState::Canceled=>body=body.with_fixed(label(&t("musicPreview.historyExportCanceled"))),
-        _=>{},
-    }
-    body=body.with_fixed(NewWidget::new(Flex::row()
-        .with_fixed(button(&t("musicPreview.historyExportCsv"),Action::Export(Format::Csv),ids))
-        .with_fixed(button(&t("musicPreview.historyExportJson"),Action::Export(Format::Json),ids))));
+    body=export::controls(body,v.export,ids);
     if page.entries.is_empty() {return body.with_fixed(label(&t("musicPreview.historyNoRows")));}
     body=body.with_fixed(label(&format!("{}: {}",t("musicPreview.historyPageCount"),page.entries.len())));
     let mut nav=Flex::row();
     if v.previous {nav=nav.with_fixed(action(&t("musicPreview.historyPrevious"),Request::Previous,ids));}
     if page.next_request().is_some(){nav=nav.with_fixed(action(&t("musicPreview.historyNext"),Request::Next,ids));}
     body=body.with_fixed(NewWidget::new(nav));
-    for r in &page.entries {
-        let time=DateTime::<Utc>::from_timestamp_millis(r.key.observed_at_ms)
-            .map(|at|at.with_timezone(&Local).format("%Y-%m-%d %H:%M:%S %:z").to_string())
-            .unwrap_or_else(||r.key.observed_at_ms.to_string());
-        let meta=[&r.title,&r.artist,&r.album,&r.source].into_iter()
-            .filter(|s|!s.trim().is_empty()).map(|s|safe(s)).collect::<Vec<_>>().join(" · ");
-        body=body.with_fixed(label(&format!("{time} · {}.{:03} s",r.estimated_ms/1000,r.estimated_ms%1000)))
-            .with_fixed(label(&meta));
-    }
-    body
+    rows::render(body,page)
 }
