@@ -2,7 +2,7 @@ use super::{Action,Ids,Intent,Model,button,label};
 use super::super::{browse::{Phase,Request,can_open},reports::Period};
 use akula_music_storage::external::report::history::Field;
 use crate::{i18n::t,ui::{editor::TextEditor,handle::Handle,search::{self,Placeholder}}};
-mod export; mod rows;
+mod export; mod rows; mod grouped; mod results;
 use masonry::{core::NewWidget,widgets::Flex};
 
 pub(in super::super) type SearchField=(Handle<TextEditor>,Handle<Placeholder>);
@@ -36,6 +36,7 @@ pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
         return body.with_fixed(label(&t(key)));
     }
     body=body.with_fixed(action(&t("musicPreview.historyBack"),Request::Back,ids));
+    body=grouped::mode(body,v.grouped,ids);
     let (entry,field,placeholder)=search::field(&v.draft,t("musicPreview.historySearchHint"));
     ids.search=Some((field,placeholder));
     body=body.with_fixed(entry);
@@ -58,13 +59,5 @@ pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
     if v.invalid {return body.with_fixed(label(&t("musicPreview.historyInvalid")));}
     if v.phase==Phase::Failed {return body.with_fixed(label(&t("musicPreview.historyReadFailed")));}
     if v.dirty {return body.with_fixed(label(&t("musicPreview.historyUnapplied")));}
-    let Some(page)=v.page.as_ref() else{return body;};
-    body=export::controls(body,v.export,ids);
-    if page.entries.is_empty() {return body.with_fixed(label(&t("musicPreview.historyNoRows")));}
-    body=body.with_fixed(label(&format!("{}: {}",t("musicPreview.historyPageCount"),page.entries.len())));
-    let mut nav=Flex::row();
-    if v.previous {nav=nav.with_fixed(action(&t("musicPreview.historyPrevious"),Request::Previous,ids));}
-    if page.next_request().is_some(){nav=nav.with_fixed(action(&t("musicPreview.historyNext"),Request::Next,ids));}
-    body=body.with_fixed(NewWidget::new(nav));
-    rows::render(body,page)
+    results::render(body,v,ids)
 }

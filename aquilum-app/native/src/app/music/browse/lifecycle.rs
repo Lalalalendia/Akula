@@ -3,7 +3,7 @@ use super::super::{model::{Model,Notice},reports::Phase as ReportPhase};
 
 impl Browser {
     pub(super) fn failed(&mut self)->bool {
-        self.reader=None;self.pending=None;self.view.page=None;
+        self.reader=None;self.pending=None;self.view.clear_pages();
         self.view.phase=Phase::Failed;self.due=None;true
     }
     pub(in super::super) fn close(&mut self) {

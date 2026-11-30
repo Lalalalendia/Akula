@@ -1,6 +1,6 @@
 use super::{Browser,Phase};
-use akula_music_storage::external::report::worker::{HistoryReply,HistoryTask,ReportReader};
-use std::{sync::Arc,time::{Duration,Instant}};
+use akula_music_storage::external::report::worker::ReportReader;
+use std::time::{Duration,Instant};
 const POLL:Duration=Duration::from_millis(100);
 
 impl Browser {
@@ -25,14 +25,11 @@ impl Browser {
                     Err(_)=>return self.failed(),
                 }
             }
-            if self.reader.as_mut().is_none_or(|r|r.request(HistoryTask::Page(request)).is_err()){return self.failed();}
+            if self.reader.as_mut().is_none_or(|r|r.request(request.into_task()).is_err()){return self.failed();}
         }
         match self.reader.as_mut().map(ReportReader::poll) {
             Some(Ok(None))=>self.later(now),
-            Some(Ok(Some(Ok(HistoryReply::Page(page)))))=>{
-                self.view.page=Some(Arc::new(page));self.view.phase=Phase::Ready;
-                self.view.previous=!self.previous.is_empty();self.due=None;true
-            }
+            Some(Ok(Some(Ok(reply))))=>self.accept_page(reply),
             Some(Ok(Some(Err(_))))=>{self.view.phase=Phase::Failed;self.due=None;true}
             _=>self.failed(),
         }
