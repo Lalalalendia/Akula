@@ -2,9 +2,9 @@
 //! No runtime environment lookup, path override, or fallback after admission failure.
 use super::stdio::Session;
 use super::super::{pin_current, ImageIdentity, MAX_IMAGE_BYTES};
-use akula_music_wasapi_lab::external::{
+use akula_music::external::{
     ipc::supervisor::{Owner, Supervisor, Transport},
-    worker::HelperWorker,
+    worker::helper::HelperWorker,
 };
 use std::{io, sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
@@ -35,43 +35,26 @@ fn identity(bytes: &str, hash: &str) -> Option<ImageIdentity> {
     Some(ImageIdentity { bytes, sha256 })
 }
 
-/// None is only the existing unbound developer preview. A candidate with any
-/// identity input always uses the helper, including when identity/launch fails.
-pub(crate) fn start_candidate() -> Option<Result<HelperWorker, ()>> {
-    let bound = match (option_env!("AKULA_MUSIC_HELPER_BYTES"), option_env!("AKULA_MUSIC_HELPER_SHA256")) {
-        (None, None) => return None,
-        (Some(bytes), Some(hash)) => identity(bytes, hash),
-        _ => None,
-    };
-    Some((|| {
-        let bound = bound.ok_or(())?;
-        let supervisor = Supervisor::start(move || {
-            let lease = Lease::acquire()?;
-            let mut session = Session::launch(pin_current(bound)?)?;
-            let pipes = session.take_pipes()?;
-            Ok(Transport { owner: CandidateOwner { session, _lease: lease },
-                reader: pipes.output, writer: pipes.input, diagnostics: pipes.diagnostics })
-        }, Duration::from_secs(12)).map_err(|_| ())?;
-        HelperWorker::new(supervisor).map_err(|_| ())
-    })())
+/// The host never admits in-process playback control, even without a binding.
+fn binding(bytes:Option<&str>,hash:Option<&str>)->Option<ImageIdentity> {identity(bytes?,hash?)}
+fn compiled_identity() -> Option<ImageIdentity> {
+    binding(option_env!("AKULA_MUSIC_HELPER_BYTES"), option_env!("AKULA_MUSIC_HELPER_SHA256"))
+}
+fn supervisor(bound: ImageIdentity) -> io::Result<Supervisor> {
+    Supervisor::start(move || {
+        let lease = Lease::acquire()?;
+        let mut session = Session::launch(pin_current(bound)?)?;
+        let pipes = session.take_pipes()?;
+        Ok(Transport { owner: CandidateOwner { session, _lease: lease },
+            reader: pipes.output, writer: pipes.input, diagnostics: pipes.diagnostics })
+    }, Duration::from_secs(12))
+}
+pub(crate) fn start_candidate() -> Result<HelperWorker, ()> {
+    let supervisor = supervisor(compiled_identity().ok_or(())?).map_err(|_| ())?;
+    HelperWorker::new(supervisor).map_err(|_| ())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn candidate_identity_requires_exact_bounded_hex() {
-        let h = "ab".repeat(32);
-        let id = identity("128", &h).unwrap();
-        assert_eq!(id.bytes, 128); assert_eq!(id.sha256, [0xab; 32]);
-        for bad in ["0", "63", "134217729", "-1", "x"] { assert!(identity(bad, &h).is_none()); }
-        for bad in ["", "ff", &"z".repeat(64), &"я".repeat(32)] { assert!(identity("128", bad).is_none()); }
-    }
-    #[test]
-    fn candidate_admission_releases_only_after_lease_drop() {
-        let lease = Lease::acquire().unwrap();
-        assert!(Lease::acquire().is_err());
-        drop(lease);
-        assert!(Lease::acquire().is_ok());
-    }
-}
+#[cfg(all(debug_assertions, not(test)))] #[path = "runtime_check.rs"] mod check;
+#[cfg(all(debug_assertions, not(test)))] pub(crate) use check::check_debug_cli;
+
+#[cfg(test)] #[path = "runtime_tests.rs"] mod tests;

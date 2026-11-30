@@ -1,6 +1,6 @@
 //! Bound native requests; optional observation with explicit foreground/background admission.
 use super::model::{Intent, Model, Notice};
-use akula_music_wasapi_lab::external::worker::Operation;
+use akula_music::external::worker::Operation;
 use std::time::{Duration,Instant};
 mod live; mod poll; mod recording; mod actions; mod maintenance; mod browse; mod export; mod delete; mod worker; use worker::Worker;
 use super::{history::History,reports::Reports,maintenance::Maintenance,browse::Browser};

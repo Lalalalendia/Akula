@@ -9,6 +9,8 @@ on:
       - 'aquilum-app/native/src/touchpad/compat.rs'
       - 'scripts/akula-win7-nsis-candidate.ps1'
       - 'scripts/akula-win7-signed-stage.ps1'
+      - 'scripts/check-win7-music-host.ps1'
+      - '.github/scripts/akula-win7-music-boundary*.py'
       - '.github/scripts/akula-win7-portable-package.py'
       - '.github/scripts/akula-win7-portable-package.test.py'
       - '.github/scripts/akula-win7-dumpbin-audit.py'
@@ -457,11 +459,13 @@ jobs:
 
       - name: Install and exercise Win7-target NSIS on hosted Windows Server 2022
         shell: pwsh
-        timeout-minutes: 35
+        timeout-minutes: 85
         run: |
           # A real installed NSIS+GUI+PDF test, NOT a Windows 7 OS test.
           ./scripts/test-windows-beta.ps1
           Write-Host 'AKULA_WIN7_NSIS_INSTALLED_GUI_SMOKE_PASS tested_os=windows2022 win7_runtime_tested=false'
+          # Separate non-release proof for the future three-image signed candidate.
+          ./scripts/check-win7-music-host.ps1
 
       - name: Upload actual Win7 test archive (NOT production release)
         uses: actions/upload-artifact@v4
