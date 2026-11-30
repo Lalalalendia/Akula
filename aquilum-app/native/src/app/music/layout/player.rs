@@ -1,5 +1,5 @@
 use super::{Action,Ids,Intent,Model,button,label,safe,controls,playback_key,observation};
-use super::super::model::Selected;
+use super::super::model::Selected; mod timing; pub(in super::super) use timing::time_label;
 use akula_music::external::{Control,MediaStatus,seek_ticks};
 use crate::{i18n::t,ui::{icons::{Icon,Shape},widgets::{IconButton,SeekBar}}};
 use masonry::{core::NewWidget,widgets::Flex};
@@ -47,7 +47,7 @@ pub(super) fn section(mut body:Flex,model:&Model,selected:&Selected,ids:&mut Ids
         ("musicPreview.album",&s.album),("musicPreview.source",&s.source)] {
         body=body.with_fixed(label(&format!("{}: {}",t(key),safe(value))));
     }
-    body=body.with_fixed(label(&format!("{} · {}",t(playback_key(s.playback)),observation::position(s.position_ticks))));
+    body=body.with_fixed(label(&format!("{} · {}",t(playback_key(s.playback)),time_label(s))));
     if let Some((lo,hi,pos))=seek_window(s) {
         let title=t("musicPreview.seekRange");
         let text=format!("{title}: {} – {}",observation::position((lo*10_000) as i64),observation::position((hi*10_000) as i64));

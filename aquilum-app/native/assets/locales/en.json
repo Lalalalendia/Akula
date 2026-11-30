@@ -16,6 +16,8 @@
     "historyUnapplied": "Search to apply the selected filters.",
     "historyNoRows": "No saved observations match.",
     "seekRange": "Available seek range",
+    "reportedDuration": "reported duration",
+    "durationUnknown": "duration unavailable",
     "activitySessions": "Observation sessions",
     "activitySources": "Distinct reported sources",
     "activityDays": "Active UTC dates in selected period",
