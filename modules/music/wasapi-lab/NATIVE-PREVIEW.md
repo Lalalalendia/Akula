@@ -55,7 +55,7 @@ consent is for the selected session, not a verified Yandex account.
 Controls discard the preceding baseline, with no automatic command retry.
 The external player owns playback and can change session contents.
 
-Thirty-eight native feature tests use a threaded fake backend or supervised scripted IPC and real UI card
+Forty native feature tests use a threaded fake backend or supervised scripted IPC and real UI card
 construction: explicit confirmation, stale/foreign tokens, single
 readback after rejection, source-change/session-loss fence, timeout,
 seek/display/locales, opt-in/out, stale selections, bounded polling, persistence consent,
@@ -66,7 +66,8 @@ background admission, committed observations across dialog ownership transfer,
 source-loss stop with no replacement or retries, explicit deletion confirmation,
 recording admission fence, cached report invalidation, busy-owner refusal,
 history reader handoff, bounded page navigation, draft filtering and admission,
-acknowledged IPC confirmation and failure fencing, export, grouped history and individual receipt deletion.
+acknowledged IPC confirmation and failure fencing, export, grouped history, individual receipt deletion,
+and the cached listening activity / 30-day UTC timeline.
 The separate portable observation reducer credits only plausible forward
 position changes between timely Playing reports with identical source,
 title, artist and album; slow reads, pauses, jumps and long gaps break
