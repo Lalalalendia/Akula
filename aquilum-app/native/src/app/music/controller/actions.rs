@@ -7,7 +7,6 @@ impl Controller {
             let changed=self.reports.action(request,now);
             self.model.report=self.reports.view();return changed;
         }
-        if let Intent::Confirm(token)=intent {return self.model.confirm(token);}
         if let Intent::Persist(token)=intent {
             if !self.history.view().can_start() || self.history.busy() || self.model.observing
                 || !self.model.set_observing(token,true){return false;}

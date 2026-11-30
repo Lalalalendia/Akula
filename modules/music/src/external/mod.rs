@@ -1,5 +1,5 @@
 //! Explicit external media session selection; no claim of rendered audio.
-use std::fmt; pub mod ipc; pub mod observation;
+use std::fmt; pub mod ipc; pub mod observation; pub mod worker;
 pub const MAX_SESSIONS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

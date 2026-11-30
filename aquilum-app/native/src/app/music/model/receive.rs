@@ -3,8 +3,7 @@ use akula_music_wasapi_lab::external::MAX_SESSIONS;
 use akula_music_wasapi_lab::external::worker::{Operation,Reply,Response};
 
 impl Model {
-    /// One status read after a control, never repeat the control. Missing,
-    /// mismatched or failed replies cannot authorize another target.
+    /// One status read after a control; failed or mismatched replies never authorize a target.
     pub(in super::super) fn receive(&mut self,reply:Reply)->Result<Option<Operation>,()> {
         let (expected,op)=self.pending.take().ok_or(())?;
         if expected!=reply.request {return Err(());}
@@ -19,6 +18,7 @@ impl Model {
             (Operation::Select{..},Response::Selected{selection,status}) if selection==expected=>{
                 self.selected=Some(Selected{token:selection,status,approved:false});
             }
+            (Operation::Confirm{selection},Response::Confirmed)=>self.confirmed(selection)?,
             (Operation::Status{selection},Response::Status(status))=>{
                 let s=self.selected.as_mut().filter(|s|s.token==selection).ok_or(())?;
                 if s.status.source!=status.source {
@@ -26,7 +26,7 @@ impl Model {
                 } else {s.status=status;}
             }
             (Operation::Control{selection,..},Response::Accepted(accepted))=>{
-                if self.selected.as_ref().is_none_or(|s|s.token!=selection) {return Err(());}
+                self.selected.as_ref().filter(|s|s.token==selection).ok_or(())?;
                 self.notice=if accepted {Notice::Accepted} else {Notice::Rejected};
                 return Ok(Some(Operation::Status{selection}));
             }

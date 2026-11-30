@@ -1,13 +1,12 @@
-use super::super::{Control,MediaStatus,ProbeError};
-
-/// Opaque token scoped to one worker lifetime and one request.
-#[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub struct Token { pub(super) owner:u64, pub(super) request:u64 }
+use super::{Control,MediaStatus,ProbeError};
+mod scope; pub use scope::{Scope,Token,Phase,WorkerError};
+pub mod helper;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Operation {
     List,
     Select { listing:Token, index:usize },
+    Confirm { selection:Token },
     Status { selection:Token },
     Control { selection:Token, command:Control },
     Clear { selection:Token },
@@ -17,6 +16,7 @@ pub enum Operation {
 pub enum Response {
     Listed { listing:Token, names:Vec<String> },
     Selected { selection:Token, status:MediaStatus },
+    Confirmed,
     Status(MediaStatus),
     Accepted(bool),
     Cleared,

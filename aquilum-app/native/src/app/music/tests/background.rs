@@ -37,7 +37,7 @@ fn background_requires_separate_active_persistence_and_explicit_transfer() {
     let mut bg=Background::default();let s=select(&mut c,0);
     assert!(!has_background(&c));
     c=bg.park(c).unwrap_err();
-    assert!(c.action(Intent::Confirm(s),Instant::now()));
+    assert!(c.action(Intent::Confirm(s),Instant::now()));wait(&mut c);
     assert!(!has_background(&c));
     assert!(c.action(Intent::Observe(s,true),Instant::now()));drain_request(&mut c);
     assert!(!has_background(&c));

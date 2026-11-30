@@ -9,9 +9,8 @@ pub(super) struct Actor<B> {
 impl<B:Backend> Actor<B> {
     pub(super) fn new(backend:B)->Self {Self{backend,listing:None,selection:None}}
     pub(super) fn clear(&mut self){self.selection=None;self.backend.clear();}
-    pub(super) fn require(&self,token:Token)->Result<(),Fault>{
-        if self.selection!=Some(token){return Err(Fault::Stale)}
-        Ok(())
+    fn require(&self,token:Token)->Result<(),Fault>{
+        if self.selection!=Some(token){return Err(Fault::Stale)} Ok(())
     }
     pub(super) fn execute(&mut self,request:Token,op:Operation)->Result<Response,Fault>{
         match op {
@@ -32,6 +31,7 @@ impl<B:Backend> Actor<B> {
                     Err(e)=>{self.clear();Err(e)}
                 }
             }
+            Operation::Confirm{selection}=>self.require(selection).map(|()|Response::Confirmed),
             Operation::Status{selection}=>{
                 self.require(selection)?;
                 let result=self.backend.status().map(Response::Status);

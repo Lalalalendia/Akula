@@ -68,7 +68,7 @@ fn select(c:&mut Controller,index:usize)->Token {
 }
 fn approve(c:&mut Controller,index:usize)->Token {
     let token=select(c,index);
-    assert!(c.action(Intent::Confirm(token),Instant::now()));
+    assert!(c.action(Intent::Confirm(token),Instant::now()));wait(c);
     token
 }
 fn controls_in_card(c:&Controller)->Vec<Control> {
@@ -86,7 +86,7 @@ fn explicit_review_precedes_native_control_and_ui_buttons() {
     assert!(!c.action(Intent::Control(s,Control::Play),Instant::now()));
     assert!(controls_in_card(&c).is_empty());
     assert_eq!(w.controls.load(Ordering::Acquire),0);
-    assert!(c.action(Intent::Confirm(s),Instant::now()));
+    assert!(c.action(Intent::Confirm(s),Instant::now()));wait(&mut c);
     let cmds=controls_in_card(&c);
     assert!(cmds.contains(&Control::Play));assert!(!cmds.contains(&Control::Previous));
     assert!(!c.action(Intent::Control(s,Control::Previous),Instant::now()));
@@ -202,7 +202,7 @@ fn observation_requires_explicit_selection_and_opt_in_and_stops_cleanly() {
     let mut c=start(w.clone(),None);
     let s=select(&mut c,0);
     assert!(!c.action(Intent::Observe(s,true),Instant::now()));
-    assert!(c.action(Intent::Confirm(s),Instant::now()));
+    assert!(c.action(Intent::Confirm(s),Instant::now()));wait(&mut c);
     assert!(c.deadline().is_none());
     w.playing.store(true,Ordering::Release);
     assert!(c.action(Intent::Observe(s,true),Instant::now()));
@@ -283,5 +283,6 @@ fn observation_auto_status_is_bounded_and_failure_stops_sampling() {
 #[path="tests/history.rs"] mod history;
 
 #[path="tests/reports.rs"] mod reports;
+#[path="tests/helper.rs"] mod helper;
 
 #[path="tests/background.rs"] mod background;

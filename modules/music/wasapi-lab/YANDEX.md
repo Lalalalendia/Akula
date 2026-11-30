@@ -27,7 +27,9 @@ cargo run --locked --manifest-path modules/music/wasapi-lab/Cargo.toml --example
    An unsuccessful selection clears the old target. Browser app IDs can
    represent multiple websites; they do not prove
    the source is Yandex. Do not select unrelated or ambiguous sessions.
-4. Type `status`, then test `pause`, `play`, `next`, `previous`,
+4. Type `confirm` after verifying the selected session. Only a matching
+   confirmation enables commands; re-listing, re-selection or an error
+   revokes confirmation. Type `status`, then test `pause`, `play`, `next`, `previous`,
    and `seek 15000` only if advertised capabilities allow them. Seek uses
    absolute media timeline milliseconds. Verify on the actual player.
 5. Close the chosen player. A later request must fail or be refused,
