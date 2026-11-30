@@ -40,7 +40,7 @@ fn button(text:&str,action:Action,ids:&mut Ids)->NewWidget<TextButton> {
     ids.actions.push((button.id(),action));
     button
 }
-fn label(text:&str)->NewWidget<Label> {
+pub(super) fn label(text:&str)->NewWidget<Label> {
     selectable(text,|theme|theme.text_secondary,None,Leading::Px(size::SIZE_20 as f32))
 }
 
