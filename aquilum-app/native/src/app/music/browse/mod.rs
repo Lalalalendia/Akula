@@ -1,6 +1,6 @@
 //! Separate, explicitly opened history mode. Never starts observation.
-mod navigation; mod poll; mod view; mod lifecycle; mod search; mod query; pub(super) mod export;
-pub(super) use view::{Phase,Request,View}; pub(super) use export::ExportState; pub(super) use lifecycle::can_open;
+mod navigation; mod poll; mod view; mod lifecycle; mod search; mod query; mod deletion; mod entry; pub(super) mod export;
+pub(super) use view::{Phase,Request,View}; pub(super) use export::ExportState; pub(super) use lifecycle::can_open; pub(super) use deletion::DeleteState;
 use akula_music_storage::external::report::{dashboard::Dashboard,worker::{HistoryReply,HistoryTask,ReportReader}};
 use query::Query;
 use std::{collections::VecDeque,path::PathBuf,time::Instant};
@@ -13,6 +13,7 @@ pub(super) struct Browser {
     view:View,
     reader:Option<ReportReader<HistoryReply,HistoryTask>>,
     export_cancel:Option<export::Cancel>,
+    delete_generation:u64,
     retired:Option<ReportReader<Dashboard>>,
     current:Option<Query>,
     previous:VecDeque<Query>,
@@ -25,10 +26,4 @@ impl Browser {
     }
     pub(super) fn view(&self)->View {self.view.clone()}
     pub(super) fn deadline(&self)->Option<Instant> {self.due}
-    pub(super) fn open(&mut self,retired:Option<ReportReader<Dashboard>>,now:Instant)->bool {
-        if self.view.phase!=Phase::Closed || self.directory.is_none(){return false;}
-        self.retired=retired;
-        self.view=View{phase:Phase::Ready,..View::default()};
-        self.first(now);true
-    }
 }

@@ -55,7 +55,7 @@ consent is for the selected session, not a verified Yandex account.
 Controls discard the preceding baseline, with no automatic command retry.
 The external player owns playback and can change session contents.
 
-Thirty-six native feature tests use a threaded fake backend or supervised scripted IPC and real UI card
+Thirty-eight native feature tests use a threaded fake backend or supervised scripted IPC and real UI card
 construction: explicit confirmation, stale/foreign tokens, single
 readback after rejection, source-change/session-loss fence, timeout,
 seek/display/locales, opt-in/out, stale selections, bounded polling, persistence consent,
@@ -66,7 +66,7 @@ background admission, committed observations across dialog ownership transfer,
 source-loss stop with no replacement or retries, explicit deletion confirmation,
 recording admission fence, cached report invalidation, busy-owner refusal,
 history reader handoff, bounded page navigation, draft filtering and admission,
-acknowledged IPC confirmation and failure fencing, export and grouped history.
+acknowledged IPC confirmation and failure fencing, export, grouped history and individual receipt deletion.
 The separate portable observation reducer credits only plausible forward
 position changes between timely Playing reports with identical source,
 title, artist and album; slow reads, pauses, jumps and long gaps break
@@ -112,9 +112,11 @@ ASCII-case-insensitive with a 256-byte cap; choose track, artist, album or all
 fields and a local calendar period. Newest-first pages contain 25 committed
 receipts (not track plays), with at most 32 previous-page requests retained.
 Back waits for reader teardown before enabling dashboard refresh. No
-collection, play commands or deletion in browse mode. Missing/empty history
+collection or play commands in browse mode. Explicit individual receipt deletion
+is available for raw rows with generation-bound confirmation, an exclusive writer
+lock, transactional session retirement and post-delete refresh. It is not group deletion. Missing/empty history
 and read errors are distinct. Each page is a new committed snapshot, not an
-archive-wide transaction. Restart consent policy, individual receipt deletion,
+archive-wide transaction. Restart consent policy,
 Unicode case folding and real GUI background witness remain follow-ups. The tests do not prove live Yandex/physical audio or
 a rendered GUI interaction. The required Windows music lane compiles
 the actual installed-feature app, executes these tests, builds a separate

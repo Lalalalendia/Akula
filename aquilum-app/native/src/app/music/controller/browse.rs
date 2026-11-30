@@ -15,7 +15,7 @@ impl Controller {
                 if !can_open(&self.model) || self.schedule.is_some(){return Some(false);}
                 self.browser.open(self.reports.take_reader(),now)
             }else{self.browser.action(request,now)};
-            self.model.browser=self.browser.view();return Some(changed);
+            self.model.browser=self.browser.view();if changed {self.invalidate_deleted_history();}return Some(changed);
         }
         self.model.browser.active().then_some(false)
     }

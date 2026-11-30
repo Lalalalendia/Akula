@@ -2,7 +2,7 @@
 use super::model::{Intent, Model, Notice};
 use akula_music_wasapi_lab::external::worker::{ExternalWorker, Operation};
 use std::time::{Duration,Instant};
-mod poll; mod recording; mod actions; mod maintenance; mod browse; mod export; mod worker; use worker::Worker;
+mod poll; mod recording; mod actions; mod maintenance; mod browse; mod export; mod delete; mod worker; use worker::Worker;
 use super::{history::History,reports::Reports,maintenance::Maintenance,browse::Browser};
 
 const POLL:Duration=Duration::from_millis(100);

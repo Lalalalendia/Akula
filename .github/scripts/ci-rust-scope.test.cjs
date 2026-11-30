@@ -673,9 +673,9 @@ test('modern installed music preview is scoped and gated without changing Win7 p
   assert.ok(lane.includes('akula-native-music-preview-windows-x64'));
   assert.match(script,/cargo test --locked.*--features installed,music-control-preview app::music::tests::/);
   assert.match(script,/cargo build --locked.*--features installed,music-control-preview/);
-  assert.ok(script.includes('Expected thirty-six native preview tests'));
-  assert.ok(script.includes('36 passed; 0 failed;'));
-  assert.ok(script.includes('preview_tests=36_passed'));
+  assert.ok(script.includes('Expected thirty-eight native preview tests'));
+  assert.ok(script.includes('38 passed; 0 failed;'));
+  assert.ok(script.includes('preview_tests=38_passed'));
   assert.ok(script.includes('installed_feature=true'));
   const modern=fs.readFileSync(path.join(__dirname,'../workflows/windows-beta.yml'),'utf8');
   const signed=fs.readFileSync(path.join(__dirname,'../../scripts/akula-win7-signed-stage.ps1'),'utf8');

@@ -6,7 +6,7 @@ use std::time::Instant;
 
 impl Browser {
     pub(in super::super) fn action(&mut self,request:Request,now:Instant)->bool {
-        if request==Request::CancelExport {return self.cancel_export();}
+        if let Some(changed)=self.special_action(request,now){return changed;}
         if !self.view.editable(){return false;}
         match request {
             Request::Open=>false,
