@@ -11,11 +11,10 @@ pub(in super::super) fn can_park(model:&Model)->bool {
 
 impl Background {
     pub(in super::super) fn state(&self)->Option<RailState> {
-        if self.mini{return None;}
-        self.controller.as_ref().map(|c| {
-            if c.model.observing {RailState::Recording}
-            else if c.history_busy(){RailState::Draining}
-            else {RailState::Stopped}
+        self.controller.as_ref().and_then(|c| {
+            if c.model.observing {Some(RailState::Recording)}
+            else if c.history_busy(){Some(RailState::Draining)}
+            else if self.mini {None}else{Some(RailState::Stopped)}
         })
     }
 }
