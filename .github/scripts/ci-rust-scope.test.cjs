@@ -695,7 +695,15 @@ test('modern installed music preview is scoped and gated without changing Win7 p
   const modern=fs.readFileSync(path.join(__dirname,'../workflows/windows-beta.yml'),'utf8');
   const signed=fs.readFileSync(path.join(__dirname,'../../scripts/akula-win7-signed-stage.ps1'),'utf8');
   assert.match(modern,/cargo build --release --locked -p aquilum-native --features installed,music-control-preview/);
-  assert.doesNotMatch(signed,/--features[^\n]*music-control-preview/);
+  const sharedStage=fs.readFileSync(path.join(__dirname,'../../scripts/stage-win7-music-package.ps1'),'utf8');
+  const boundHost=fs.readFileSync(path.join(__dirname,'../../scripts/check-win7-music-host.ps1'),'utf8');
+  const publisher=fs.readFileSync(path.join(__dirname,'../workflows/akula-windows-signed-candidate.yml'),'utf8');
+  assert.match(signed,/stage-win7-music-package\.ps1/);
+  assert.match(sharedStage,/check-win7-music-host\.ps1/);
+  assert.match(boundHost,/\$features = 'installed,s3-pair-beta,music-control-preview'/);
+  assert.match(boundHost,/cargo \+nightly build[^\n]*--features \$features --target \$target -Z build-std=std,panic_abort/);
+  assert.match(publisher,/run: \.\/scripts\/akula-win7-nsis-candidate\.ps1 -IncludeMusic/);
+  assert.match(publisher,/AKULA_EXPECT_MUSIC_HELPER: '1'/);
   for(const name of ["app/actions/dispatch.rs","app/file_menu/popup/dispatch.rs","app/lifecycle.rs","app/lifecycle/tick.rs","app/mod.rs","ui/rail.rs","ui/rail/tools.rs","ui/shell.rs","ui/shell/chrome.rs"]){
     const source=fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/src',name),'utf8');
     assert.match(source,/cfg\(all\(windows, feature = "music-control-preview"\)\)/,name);

@@ -17,9 +17,17 @@ $newSetup = Join-Path $dist $newName
 $newManifestPath = Join-Path $dist 'latest.json'
 $builtExe = Join-Path $env:GITHUB_WORKSPACE '.artifacts\cargo-native\release\akula-app.exe'
 $builtPdf = Join-Path $env:GITHUB_WORKSPACE '.artifacts\cargo-native\release\shiva-pdf-preview.exe'
+$builtMusic = Join-Path $env:GITHUB_WORKSPACE '.artifacts\cargo-native\release\akula-music.exe'
 foreach ($file in @($newSetup, ($newSetup + '.sig'), $newManifestPath,
-                   ($newManifestPath + '.sig'), $builtExe, $builtPdf)) {
+                   ($newManifestPath + '.sig'), $builtExe, $builtPdf, $builtMusic)) {
   if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Candidate file missing: $file" }
+}
+if ($env:AKULA_EXPECT_MUSIC_HELPER -cne '1' -or
+    $env:AKULA_MUSIC_HELPER_SHA256 -cnotmatch '^[a-f0-9]{64}$' -or
+    $env:AKULA_MUSIC_HELPER_BYTES -cnotmatch '^[0-9]{1,9}$' -or
+    (Get-FileHash -LiteralPath $builtMusic -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:AKULA_MUSIC_HELPER_SHA256 -or
+    (Get-Item -LiteralPath $builtMusic).Length -ne [long]$env:AKULA_MUSIC_HELPER_BYTES) {
+  throw 'Signed candidate music helper differs from build binding'
 }
 $newManifest = Get-Content -LiteralPath $newManifestPath -Raw | ConvertFrom-Json
 $newAsset = $newManifest.artifacts.'windows-x86_64'
@@ -81,6 +89,7 @@ if ($oldManifest.product -cne 'Akula' -or $oldManifest.version -cne $oldVersion 
 $install = Join-Path $env:LOCALAPPDATA 'Akula'
 $exe = Join-Path $install 'akula-app.exe'
 $sidecar = Join-Path $install 'shiva-pdf-preview.exe'
+$music = Join-Path $install 'akula-music.exe'
 $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Akula'
 $state = Join-Path $env:APPDATA 'io.github.lalalendia.akula'
 $oldReg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Aquilum'
@@ -90,7 +99,7 @@ $legacyData = Join-Path $env:APPDATA 'com.dmitriy.aquilum-app\user-data-do-not-t
 # The preceding installed Windows smoke must have uninstalled Akula, but kept
 # its 0.3.19 test profile and independent Aquilum do-not-touch sentinels.
 # The published 0.3.18 baseline must never open the newer test profile.
-if ((Test-Path $exe) -or (Test-Path $reg) -or !(Test-Path $state -PathType Container)) {
+if ((Test-Path $exe) -or (Test-Path $music) -or (Test-Path $reg) -or !(Test-Path $state -PathType Container)) {
   throw 'Earlier Windows installed smoke did not preserve required clean state'
 }
 foreach ($path in @($legacyInstall, $legacyData)) {
@@ -192,21 +201,29 @@ Assert-Installed $requested
 if ((Get-FileHash $exe -Algorithm SHA256).Hash -eq $oldExeDigest -or
     (Get-FileHash $exe -Algorithm SHA256).Hash -ne (Get-FileHash $builtExe -Algorithm SHA256).Hash -or
     !(Test-Path $sidecar -PathType Leaf) -or
-    (Get-FileHash $sidecar -Algorithm SHA256).Hash -ne (Get-FileHash $builtPdf -Algorithm SHA256).Hash) {
-  throw 'Signed upgrade did not install the exact new Akula and Shiva binaries'
+    (Get-FileHash $sidecar -Algorithm SHA256).Hash -ne (Get-FileHash $builtPdf -Algorithm SHA256).Hash -or
+    !(Test-Path -LiteralPath $music -PathType Leaf) -or
+    (Get-Item -LiteralPath $music).Length -ne [long]$env:AKULA_MUSIC_HELPER_BYTES -or
+    (Get-FileHash -LiteralPath $music -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:AKULA_MUSIC_HELPER_SHA256) {
+  throw 'Signed upgrade did not install the exact new Akula, Shiva and music binaries'
 }
 $newGui = Wait-Gui
+if (@(Get-CimInstance Win32_Process -Filter "Name = 'akula-music.exe' AND ParentProcessId = $($newGui.Id)").Count -ne 0) {
+  throw 'Music helper started without an explicit Music request on upgrade'
+}
 Assert-Preserved
 Write-Host "AKULA_SIGNED_NEXT_UPGRADE_PASS previous=$oldVersion candidate=$requested gui=1 hashes=1 state=1 aquilum=1"
 if (!$newGui.CloseMainWindow() -or !$newGui.WaitForExit(25000)) {
   throw 'Signed candidate GUI did not close'
 }
 Invoke-NSIS (Join-Path $install 'uninstall.exe') @('/S')
-for ($i=0; $i -lt 40 -and ((Test-Path $exe) -or (Test-Path $reg)); $i++) {
+for ($i=0; $i -lt 40 -and ((Test-Path $exe) -or (Test-Path $music) -or (Test-Path $reg)); $i++) {
   Start-Sleep -Seconds 1
 }
-if ((Test-Path $exe) -or (Test-Path $reg) -or !(Test-Path $state)) {
+if ((Test-Path $exe) -or (Test-Path $music) -or (Test-Path $reg) -or !(Test-Path $state)) {
   throw 'Candidate uninstall lost Akula AppData or left installed Akula'
 }
 Assert-Preserved
 Write-Host "AKULA_SIGNED_NEXT_CLEANUP_PASS previous=$oldVersion candidate=$requested appdata=1 legacy=1"
+
+Write-Host "AKULA_SIGNED_MUSIC_UPGRADE_PASS images=3 music_hash=1 no_auto_launch=1 helper_removed=1"
