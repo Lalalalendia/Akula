@@ -9,6 +9,7 @@ pub(in super::super) fn contract() {
     assert!(search_url(&"а".repeat(129)).is_none());
     assert!(current_query(&Model::default()).is_none());
     links::contract();
+    super::collection::contract();
     assert_eq!(Mode::Link.target("https://music.yandex.ru/track/1?utm_source=web").as_deref(),Some("https://music.yandex.ru/track/1"));
     assert!(Mode::Link.target("Queen").is_none());
     assert_eq!(Mode::Search.target("Queen"),search_url("Queen"));

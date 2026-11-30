@@ -47,3 +47,15 @@ fn seek_ticks_checks_units_and_bounds(){
     assert_eq!(seek_ticks(0,0,0),Err(ProbeError::InvalidSeek));
     assert_eq!(seek_ticks(0,-1,100),Err(ProbeError::InvalidSeek));
 }
+
+#[cfg(windows)]
+#[test]
+fn yandex_uia_script_refuses_stale_and_ambiguous_control_offline() {
+    use std::{path::Path,process::Command};
+    let script=Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join("yandex-ui-controls.ps1");
+    let output=Command::new("powershell.exe")
+        .args(["-NoProfile","-NonInteractive","-STA","-File"])
+        .arg(&script).arg("-SelfTest").output().expect("Windows PowerShell");
+    assert!(output.status.success(),"UIA contract failed: {}",String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("AKULA_YANDEX_UI_CONTRACT_PASS"));
+}
