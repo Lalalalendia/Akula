@@ -5,7 +5,8 @@
 param(
     [int]$WindowProcessId = 0,
     [switch]$EnableActions,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [string]$BridgeJson = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -37,7 +38,7 @@ function Find-Exact($Rows, $Expected) {
 }
 
 if ($SelfTest) {
-    if ($WindowProcessId -ne 0 -or $EnableActions) { throw 'SelfTest cannot control a player' }
+    if ($WindowProcessId -ne 0 -or $EnableActions -or $BridgeJson) { throw 'SelfTest cannot control a player' }
     if (!(Test-PlayerName 'YandexMusic') -or (Test-PlayerName 'YandexMusicFake') -or
         (Test-PlayerName 'chrome')) { throw 'Process name contract' }
     if (!(Test-Label 'Like track') -or (Test-Label '') -or (Test-Label ('x' * 241)) -or
@@ -73,7 +74,7 @@ function Read-Window([int]$Id) {
 function Assert-Window($Expected) {
     $live = Read-Window $Expected.Id
     if ($live.Hwnd -ne $Expected.Hwnd -or $live.Start -ne $Expected.Start -or
-        $live.Path -cne $Expected.Path) { throw 'Selected player window changed; restart this tool' }
+        $live.Path -cne $Expected.Path -or ($BridgeJson -and $live.Title -cne $Expected.Title)) { throw 'Selected player window changed; restart this tool' }
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($Expected.Hwnd)
     if ($null -eq $root -or $root.Current.ProcessId -ne $Expected.Id -or $root.Current.IsOffscreen) {
         throw 'Selected window has no visible matching automation root'
@@ -165,7 +166,58 @@ function Invoke-Selected($Window, $Expected) {
         }
         default { throw 'Unsupported control pattern' }
     }
-    Write-Host 'One UIA action sent. Verify the effect in the actual player; no success assumed.'
+    if (!$BridgeJson) { Write-Host 'One UIA action sent. Verify the effect in the actual player; no success assumed.' }
+}
+
+# Fixed JSON bridge for the native page. No stdout except one bounded JSON reply.
+function Get-VerifiedSigner($Window) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $Window.Path
+    if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate -or
+        $signature.SignerCertificate.Subject -notmatch '(?i)(^|[ ,="])yandex([ ,="]|$)') { return }
+    $subject = [string]$signature.SignerCertificate.Subject
+    if (Test-Label $subject) { return $subject }
+}
+function Send-BridgeReply($Reply) {
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    [Console]::Out.WriteLine(($Reply | ConvertTo-Json -Depth 7 -Compress))
+}
+if ($BridgeJson) {
+    try {
+        $request = ConvertFrom-Json -InputObject $BridgeJson
+        if ($request.kind -eq 'scan') {
+            $windows = @(Get-Process | Where-Object {
+                (Test-PlayerName $_.ProcessName) -and $_.MainWindowHandle -ne [IntPtr]::Zero
+            })
+            if ($windows.Count -ne 1) { Send-BridgeReply @{kind='error';code='window'}; return }
+            $window = Read-Window $windows[0].Id
+            $signer = Get-VerifiedSigner $window
+            if (!$signer) { Send-BridgeReply @{kind='error';code='signature'}; return }
+            if (!(Test-Label $window.Title) -or $window.Path.Length -gt 2048) {
+                Send-BridgeReply @{kind='error';code='window'}; return
+            }
+            $rows = @(Scan-Window $window)
+            if ($rows.Count -gt 200) { Send-BridgeReply @{kind='error';code='too_many'}; return }
+            $controls = @($rows | Select-Object Runtime,Name,AutomationId,Role,Pattern,State)
+            $identity = @{ Id=$window.Id; Hwnd=$window.Hwnd.ToInt64().ToString();
+                Start=$window.Start.ToString(); Path=$window.Path; Title=$window.Title; Signer=$signer }
+            Send-BridgeReply @{kind='scan';window=$identity;controls=$controls}
+        } elseif ($request.kind -eq 'act') {
+            $expected = $request.window
+            $window = Read-Window ([int]$expected.Id)
+            if ($window.Hwnd.ToInt64().ToString() -cne $expected.Hwnd -or
+                $window.Start.ToString() -cne $expected.Start -or $window.Path -cne $expected.Path -or
+                $window.Title -cne $expected.Title) { Send-BridgeReply @{kind='error';code='stale'}; return }
+            $signer = Get-VerifiedSigner $window
+            if (!$signer -or $signer -cne $expected.Signer) { Send-BridgeReply @{kind='error';code='signature'}; return }
+            Invoke-Selected $window $request.control
+            Send-BridgeReply @{kind='sent'}
+        } else { Send-BridgeReply @{kind='error';code='protocol'} }
+    } catch {
+        # The provider action may have taken effect before an exception.
+        # Never retry and never leak a path, account name or exception message.
+        Send-BridgeReply @{kind='error';code='failed'}
+    }
+    return
 }
 
 if ($WindowProcessId -eq 0) {
