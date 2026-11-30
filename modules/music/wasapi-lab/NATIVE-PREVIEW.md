@@ -3,7 +3,7 @@
 The normal modern Windows NSIS beta candidate is built with
 `installed,music-control-preview` and includes the Music rail button.
 The separate unsigned Windows x64 development artifact tests the same
-feature combination but is not an installer. Both are non-release CI
+feature combination but is not an installer. Both candidate paths stage the bound akula-music.exe alongside akula-app.exe. Both are non-release CI
 artifacts. The base `installed` feature and signed Win7/10/11 publisher
 are unchanged: WinRT media APIs require Windows 10 1809+ and new static
 imports must not break the audited Win7 executable. No guest loader.
@@ -21,7 +21,7 @@ directory:
 $vault = Join-Path $PWD 'music-test-vault'
 $data = Join-Path $PWD 'music-test-data'
 New-Item -ItemType Directory -Force $vault,$data | Out-Null
-.\aquilum-native.exe --vault "$vault" --data-dir "$data"
+.\akula-app.exe --vault "$vault" --data-dir "$data"
 ```
 
 Click the music-note icon on the left rail. Select the intended session,
@@ -32,17 +32,16 @@ Refresh manually when the external player changes. Browser app IDs do
 not identify the website. Do not select ambiguous/unrelated sessions.
 Ordinary dialog close stops the controller; it does not stop or log out the
 external player. An explicit Continue recording in background action is available
-only for an approved selected session with an active persistent recorder. A timed-out native call can still hold the admission.
+only for an approved selected session with an active persistent recorder. A closing helper retains its admission lease until teardown.
 
 ## Architecture and verification
 
-Uses existing ExternalWorker with process-wide native admission,
+Uses the portable HelperWorker with supervised private IPC and process-wide helper admission,
 revision-scoped list and selected tokens, one pending operation, no
 automatic retry/fallback. User approval is additional UI state, not an
 OS/session-identity guarantee. No credentials, provider account state or exact-frame credit, no SQLite call or synchronous WinRT call on the
 UI thread. Poll only while opening or handling a request (100 ms);
-15 s host timeout abandons the request and stops the worker without
-forcing cancellation of a native call. No idle host polling by default. After explicit selection/confirmation,
+15 s host timeout abandons the request; the supervisor owns child cancellation and reaping. No idle host polling by default. After explicit selection/confirmation,
 Start estimated statistics requests one status immediately and then one
 status every five seconds after each reply. Stop, re-list, session loss,
 timeout or ordinary dialog close stops sampling. Explicit background transfer
@@ -127,3 +126,7 @@ also builds and installs the candidate and checks the music button and
 dialog through OS UIA without selecting or commanding a real session.
 No signed publication, new registry package version or new workflow.
 Real Yandex playback and the signed Win7-compatible release remain open.
+
+## Helper-only host candidate
+
+The host's normal music dependency graph contains `akula-music` and the storage-only adapter, not `akula-music-wasapi-lab`. The real UI always uses the bound helper, with no in-process fallback for unbound or rejected builds. Fake threaded adapters remain test-only. The unsigned ZIP includes the exact two EXEs and both hashes; the signed legacy publisher is unchanged. Normal Cargo graph separation does not itself prove that all host PE imports are compatible with Windows 7. Real installed UI, media session and signed release/OS acceptance remain separate gates.
