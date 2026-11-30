@@ -46,7 +46,7 @@ impl Backend for Fake {
         if self.probe.gone.load(Ordering::Acquire){return Err(ProbeError::SessionGone.into())}
         Ok(MediaStatus{source:format!("app-{i}"),title:"track".into(),artist:"artist".into(),
             album:String::new(),playback:"paused",position_ticks:0,min_seek_ticks:0,
-            max_seek_ticks:10_000_000, track_timing:None,capabilities:Capabilities{play:true,next:true,..Capabilities::default()}})
+            max_seek_ticks:10_000_000, track_timing:None, artwork:None,capabilities:Capabilities{play:true,next:true,..Capabilities::default()}})
     }
     fn control(&mut self,_:Control)->Result<bool,Fault> {
         let i=self.selected.ok_or(Fault::Contract(ProbeError::NoSelection))?;

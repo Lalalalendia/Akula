@@ -4,7 +4,7 @@ use std::io::{self, Cursor, Read};
 fn status() -> MediaStatus {
     MediaStatus {
         source: "player".into(), title: "Трек 🎵".into(), artist: "artist".into(), album: "".into(),
-        playback: "playing", position_ticks: 12, min_seek_ticks: 0, max_seek_ticks: 100, track_timing:akula_music::external::TrackTiming::new(1,120),
+        playback: "playing", position_ticks: 12, min_seek_ticks: 0, max_seek_ticks: 100, track_timing:akula_music::external::TrackTiming::new(1,120), artwork:None,
         capabilities: Capabilities { play: true, pause: true, next: false, previous: true, seek: true },
     }
 }
@@ -127,16 +127,43 @@ fn media_item_timing_is_distinct_from_seek_bounds_and_old_frames_fail_closed() {
     let mut missing=s.clone();missing.track_timing=None;
     assert_eq!(read_reply(&mut reply_bytes(Response::Status(missing.clone())).as_slice()).unwrap().unwrap().response,Response::Status(missing));
     let bytes=reply_bytes(Response::Status(s));
-    assert_eq!(&bytes[..4],b"AKM2");
-    let mut old=bytes.clone();old[3]=b'1';assert!(read_reply(&mut old.as_slice()).is_err());
-    let mut old_request=request_bytes(Command::Hello);old_request[3]=b'1';assert!(read_request(&mut old_request.as_slice()).is_err());
+    assert_eq!(&bytes[..4],b"AKM3");
+    let mut old=bytes.clone();old[3]=b'2';assert!(read_reply(&mut old.as_slice()).is_err());
+    let mut old_request=request_bytes(Command::Hello);old_request[3]=b'2';assert!(read_request(&mut old_request.as_slice()).is_err());
     let n=bytes.len();
-    let mut reversed=bytes.clone();reversed[n-17..n-9].copy_from_slice(&121_i64.to_le_bytes());
+    let mut reversed=bytes.clone();reversed[n-21..n-13].copy_from_slice(&121_i64.to_le_bytes());
     assert!(read_reply(&mut reversed.as_slice()).is_err());
-    let mut negative=bytes.clone();negative[n-17..n-9].copy_from_slice(&(-1_i64).to_le_bytes());
+    let mut negative=bytes.clone();negative[n-21..n-13].copy_from_slice(&(-1_i64).to_le_bytes());
     assert!(read_reply(&mut negative.as_slice()).is_err());
     let t=TrackTiming::new(10,30).unwrap();
     assert_eq!(t.progress(10),Some((0,20)));assert_eq!(t.progress(30),Some((20,20)));
     assert!(t.progress(9).is_none());assert!(t.progress(31).is_none());
     for (a,b) in [(-1,5),(0,0),(2,1),(0,i64::MAX)]{assert!(TrackTiming::new(a,b).is_none());}
+}
+
+#[test]
+fn artwork_is_bounded_and_roundtrips_without_encoded_images() {
+    use akula_music::external::Artwork;
+    assert_eq!(Artwork::fit(512,256),Some((128,64)));
+    assert_eq!(Artwork::fit(1,2048),Some((1,128)));
+    assert_eq!(Artwork::fit(8,16),Some((8,16)));
+    assert!(Artwork::fit(2049,10).is_none());
+    assert!(Artwork::fit(0,128).is_none());
+    assert!(Artwork::new(0,1,vec![]).is_none());
+    assert!(Artwork::new(129,1,vec![0;516]).is_none());
+    assert!(Artwork::new(1,1,vec![0;3]).is_none());
+    let mut s=status();
+    let empty=reply_bytes(Response::Status(s.clone()));
+    let n=empty.len();
+    let mut bad=empty.clone();bad[n-5..n-3].copy_from_slice(&129_u16.to_le_bytes());
+    assert!(read_reply(&mut bad.as_slice()).is_err());
+    let mut bad=empty.clone();bad[n-5..n-3].copy_from_slice(&1_u16.to_le_bytes());
+    assert!(read_reply(&mut bad.as_slice()).is_err());
+    s.artwork=Artwork::new(128,128,vec![203;65536]);
+    let bytes=reply_bytes(Response::Status(s.clone()));
+    assert!(bytes.len()<MAX_PAYLOAD);
+    assert_eq!(read_reply(&mut bytes.as_slice()).unwrap().unwrap().response,Response::Status(s));
+    for n in [bytes.len()-1,bytes.len()-100,bytes.len()-65536] {
+        assert!(read_reply(&mut &bytes[..n]).is_err());
+    }
 }

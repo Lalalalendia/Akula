@@ -4,8 +4,8 @@ use std::process::ExitCode;
 #[cfg(windows)]
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() != Some(std::ffi::OsStr::new("--stdio-v2")) || args.next().is_some() {
-        eprintln!("Akula music helper: private stdio v2 only");
+    if args.next().as_deref() != Some(std::ffi::OsStr::new("--stdio-v3")) || args.next().is_some() {
+        eprintln!("Akula music helper: private stdio v3 only");
         return ExitCode::FAILURE;
     }
     let (stdin, stdout) = (std::io::stdin(), std::io::stdout());

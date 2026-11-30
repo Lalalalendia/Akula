@@ -1,12 +1,11 @@
 //! Synchronous diagnostic only. Run in a separate console process, not UI.
-use super::{Capabilities,Control,MAX_SESSIONS,ProbeError,Selection,TrackTiming,seek_ticks};
+use super::{Capabilities,Control,MAX_SESSIONS,ProbeError,Selection,seek_ticks}; mod artwork; mod status;
 pub use super::MediaStatus;
-use std::{marker::PhantomData,rc::Rc};
+use std::{cell::RefCell,marker::PhantomData,rc::Rc};
 use windows::{
     Media::Control::{
         GlobalSystemMediaTransportControlsSession as Session,
         GlobalSystemMediaTransportControlsSessionManager as Manager,
-        GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     },
     Win32::System::WinRT::{RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED},
 };
@@ -25,14 +24,14 @@ impl Drop for Apartment {fn drop(&mut self){unsafe{RoUninitialize()}}}
 
 pub struct Probe {
     selected:Selection<Session>,
-    manager:Manager,
+    manager:Manager, artwork:RefCell<artwork::Cache>,
     _apartment:Apartment,
 }
 impl Probe {
     pub fn open()->Result<Self> {
         let apartment=Apartment::enter()?;
         let manager=Manager::RequestAsync()?.join()?;
-        Ok(Self{selected:Selection::new(),manager,_apartment:apartment})
+        Ok(Self{selected:Selection::new(),manager,artwork:Default::default(),_apartment:apartment})
     }
     fn enumerate(&self)->Result<Vec<Session>> {
         let view=self.manager.GetSessions()?;
@@ -43,16 +42,16 @@ impl Probe {
         Ok(rows)
     }
     pub fn list(&mut self)->Result<Vec<String>> {
-        self.selected.clear();
+        self.selected.clear();self.artwork.get_mut().clear();
         let rows=self.enumerate()?;
         let mut names=Vec::with_capacity(rows.len());
         for s in &rows {names.push(text(&s.SourceAppUserModelId()?.to_string()));}
         self.selected.replace(rows)?;
         Ok(names)
     }
-    pub fn unselect(&mut self) {self.selected.unselect();}
+    pub fn unselect(&mut self) {self.selected.unselect();self.artwork.get_mut().clear();}
     pub fn select(&mut self,index:usize)->Result<MediaStatus> {
-        self.selected.choose(index)?;
+        self.artwork.get_mut().clear();self.selected.choose(index)?;
         let status=self.status();
         if status.is_err() {self.selected.unselect();}
         status
@@ -60,21 +59,6 @@ impl Probe {
     fn current(&self)->Result<&Session> {
         let live=self.enumerate()?;
         Ok(self.selected.live(&live)?)
-    }
-    pub fn status(&self)->Result<MediaStatus> {
-        let s=self.current()?;
-        let info=s.GetPlaybackInfo()?;let timeline=s.GetTimelineProperties()?;
-        let props=s.TryGetMediaPropertiesAsync()?.join()?;
-        let playback=match info.PlaybackStatus()? {
-            Status::Playing=>"playing",Status::Paused=>"paused",Status::Stopped=>"stopped",
-            Status::Opened=>"opened",Status::Changing=>"changing",Status::Closed=>"closed",_=>"unknown",
-        };
-        Ok(MediaStatus{source:text(&s.SourceAppUserModelId()?.to_string()),
-            title:text(&props.Title()?.to_string()),artist:text(&props.Artist()?.to_string()),
-            album:text(&props.AlbumTitle()?.to_string()),playback,
-            position_ticks:timeline.Position()?.Duration,min_seek_ticks:timeline.MinSeekTime()?.Duration,
-            max_seek_ticks:timeline.MaxSeekTime()?.Duration,capabilities:capabilities(s)?,
-            track_timing:timeline.StartTime().ok().zip(timeline.EndTime().ok()).and_then(|(a,b)|TrackTiming::new(a.Duration,b.Duration))})
     }
     /// True means accepted by the external session, not that playback or a
     /// particular track was observed. Never retry a rejected command blindly.
