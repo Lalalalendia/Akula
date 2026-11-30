@@ -110,4 +110,3 @@ pub fn serve<B: Backend>(
     }
     Ok(())
 }
-
