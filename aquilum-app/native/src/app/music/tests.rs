@@ -167,6 +167,7 @@ fn hung_native_request_times_out_without_waiting_or_retrying() {
 
 #[test]
 fn display_bounds_seek_and_locales_are_explicit() {
+    super::catalog::contract();
     let mut s=status("app".into());
     player_seek_window(&s);
     let commands=layout::controls(&s).into_iter().map(|(_,c)|c).collect::<Vec<_>>();

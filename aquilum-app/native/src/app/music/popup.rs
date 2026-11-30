@@ -3,13 +3,13 @@ use super::super::{App,Popup};
 use crate::ui::{dialog::{self,DialogAnswer},widgets::Pressed};
 use masonry::{app::RenderRoot,core::{ErasedAction,WidgetId}};
 use std::time::Instant;
-mod tick; mod parking; mod mini; mod rail; mod search; mod export; mod opening; mod seek;
+mod tick; mod parking; mod mini; mod rail; mod search; mod export; mod opening; mod seek; mod catalog; mod refresh;
 
 impl App {
     pub(in super::super) fn on_music_action(&mut self,root:&mut RenderRoot,id:WidgetId,action:&ErasedAction,
         mut popup:Box<MusicPopup>)
     {
-        if popup.seek(root,id,action) || popup.edit_search(root,id,action){self.popup=Some(Popup::Music(popup));return;} let pressed=action.downcast_ref::<Pressed>().is_some();
+        if popup.catalog_action(root,id,action) || popup.seek(root,id,action) || popup.edit_search(root,id,action){self.popup=Some(Popup::Music(popup));return;} let pressed=action.downcast_ref::<Pressed>().is_some();
         let close=(id==popup.layer && action.downcast_ref::<DialogAnswer>()==Some(&DialogAnswer::Cancel))
             || (id==popup.ids.close && pressed);
         if close { if popup.controller.model.maintenance.running() || popup.controller.model.browser.close_blocked(){self.popup=Some(Popup::Music(popup));return;}
@@ -26,7 +26,7 @@ impl App {
         {
             match *command {
                 Action::Background|Action::Mini=>{let mini=matches!(*command,Action::Mini);self.park_music(root,popup,mini);return;}
-                Action::OpenOfficial=>{crate::system::open_url("https://music.yandex.ru/");}
+                Action::OpenOfficial|Action::Catalog(_)=>popup.open_navigation(root,*command),
                 Action::Export(format)=>popup.export_history(root,format),
                 Action::Worker(intent)=>{
                     if popup.controller.action(intent,Instant::now()){popup.refresh(root);}

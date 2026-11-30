@@ -11,7 +11,7 @@ impl App {
         controller.set_foreground_live(true,Instant::now());let (layer,ids)=layout::dialog(&controller.model);
         let id=layer.id();
         crate::app::ui_actions::mount_modal(root,layer,id);
-        self.popup=Some(Popup::Music(Box::new(MusicPopup{layer:id,ids,controller,closing:false})));
+        self.popup=Some(Popup::Music(Box::new(MusicPopup{layer:id,ids,controller,closing:false,catalog:None})));
     }
 
 }

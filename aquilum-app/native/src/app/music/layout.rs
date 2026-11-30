@@ -1,5 +1,5 @@
 use super::model::{Intent,Model};
-mod observation; mod reports; mod maintenance; mod content; mod browse; pub(super) mod player;
+mod observation; mod catalog; mod reports; mod maintenance; mod content; mod browse; pub(super) mod player;
 use akula_music::external::{Control,MediaStatus,seek_ticks};
 use masonry::{accesskit::Role,core::{NewWidget,PropertySet,WidgetId},kurbo::Size,layout::Length,
     properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
@@ -8,7 +8,7 @@ use crate::ui::{dialog::{CardSize,Modal,header},icons,scroll::ScrollArea,text::s
     tokens::size,widgets::{IconButton,Label,Leading,TextButton,Variant}};
 
 #[derive(Clone,Copy)]
-pub(super) enum Action {Worker(Intent),OpenOfficial,Background,Mini,Export(akula_music_storage::external::report::history::export::Format)}
+pub(super) enum Action {Worker(Intent),OpenOfficial,Catalog(bool),Background,Mini,Export(akula_music_storage::external::report::history::export::Format)}
 
 pub(super) struct Ids {
     pub(super) close:WidgetId,
