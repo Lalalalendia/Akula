@@ -1,5 +1,11 @@
 {
   "musicCatalog": {
+    "link": "Open Yandex Music link",
+    "linkHint": "Paste a track, album, artist or playlist link",
+    "linkSubmit": "Open link in browser",
+    "linkExplanation": "Open a shared Yandex Music link, including your saved playlists. Your account stays in the official browser player.",
+    "linkRule": "Use an HTTPS music.yandex.ru link. Query parameters and fragments are removed.",
+    "linkInvalid": "Unsupported link. Copy a track, artist, album or playlist link from Yandex Music.",
     "open": "Search Yandex Music in browser",
     "current": "Find current track in Yandex Music",
     "hint": "Track, artist or album",
