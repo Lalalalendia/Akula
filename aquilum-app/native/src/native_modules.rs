@@ -1,7 +1,7 @@
 mod a11y;
 mod args; #[path="music_helper/early_actions.rs"] mod early_actions;
 mod autostart;
-mod app; include!("music_helper/candidate_modules.rs");
+mod app; include!("music_candidate_modules.rs");
 mod cover;
 mod poster;
 mod graph; mod reader;

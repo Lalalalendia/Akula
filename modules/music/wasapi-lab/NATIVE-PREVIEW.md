@@ -3,7 +3,7 @@
 The normal modern Windows NSIS beta candidate is built with
 `installed,music-control-preview` and includes the Music rail button.
 The separate unsigned Windows x64 development artifact tests the same
-feature combination but is not an installer. Both are non-release CI
+feature combination but is not an installer. It now includes an exact host/helper pair. Both are non-release CI
 artifacts. The base `installed` feature and signed Win7/10/11 publisher
 are unchanged: WinRT media APIs require Windows 10 1809+ and new static
 imports must not break the audited Win7 executable. No guest loader.
@@ -21,7 +21,7 @@ directory:
 $vault = Join-Path $PWD 'music-test-vault'
 $data = Join-Path $PWD 'music-test-data'
 New-Item -ItemType Directory -Force $vault,$data | Out-Null
-.\aquilum-native.exe --vault "$vault" --data-dir "$data"
+.\akula-app.exe --vault "$vault" --data-dir "$data"
 ```
 
 Click the music-note icon on the left rail. Select the intended session,
@@ -126,3 +126,7 @@ also builds and installs the candidate and checks the music button and
 dialog through OS UIA without selecting or commanding a real session.
 No signed publication, new registry package version or new workflow.
 Real Yandex playback and the signed Win7-compatible release remain open.
+
+## MUSIC-08f3b2b — bound helper development candidate
+
+The unsigned debug ZIP contains `akula-app.exe` and `akula-music.exe` together. The host embeds the exact helper length and SHA-256 at compile time. Opening Music uses the real supervised private stdio helper, not the in-process backend; an absent or tampered helper fails closed. The build checks the real host's handshake, job teardown, missing/same-length modified helper refusal and restart. The runtime environment cannot change the embedded identity. This is a controlled development candidate, not the signed installer or proof of a real Yandex session. The normal unbound preview retains its existing backend; production-wide inherited-handle coordination, removal of host WinRT linkage, signed release integration and Win7/10/11 acceptance are still required.

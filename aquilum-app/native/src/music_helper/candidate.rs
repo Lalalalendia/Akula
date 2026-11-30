@@ -5,7 +5,7 @@ use akula_music_wasapi_lab::external::{
 };
 use std::{io,sync::atomic::{AtomicBool,Ordering},time::Duration};
 
-mod identity;
+#[path="candidate/identity.rs"] mod identity;
 static ACTIVE:AtomicBool=AtomicBool::new(false);
 struct Lease;
 impl Lease {
