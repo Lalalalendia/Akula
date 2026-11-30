@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import runpy
 from pathlib import Path
 import struct
 import zipfile
@@ -199,6 +200,8 @@ def main() -> None:
     p.add_argument("--audit", type=Path, required=True)
     p.add_argument("--sidecar", type=Path, required=True)
     p.add_argument("--sidecar-audit", type=Path, required=True)
+    p.add_argument("--music", type=Path)
+    p.add_argument("--music-audit", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--revision", required=True)
     args = p.parse_args()
@@ -207,6 +210,23 @@ def main() -> None:
         fail("known Windows 8+ static imports remain")
     if report.get("imported_function_count", 0) < 1:
         fail("empty Akula PE import report")
+    if (args.music is None) != (args.music_audit is None):
+        fail("music image and audit must be supplied together")
+    music = None
+    music_digest = None
+    if args.music is not None:
+        validate = runpy.run_path(str(Path(__file__).with_name("akula-win7-music-boundary.py")))["validate"]
+        music_report = json.loads(args.music_audit.read_text(encoding="utf-8-sig"))
+        validate(report, music_report, args.exe, args.music)
+        music = args.music.read_bytes()
+        if not 256 <= len(music) <= 128 * 1024 * 1024 or music[:2] != b"MZ":
+            fail("music helper PE size or header invalid")
+        pe = u32(music, 0x3c)
+        if not 64 <= pe <= len(music) - 26 or music[pe:pe+4] != b"PE\x00\x00" or u16(music, pe+4) != 0x8664 or u16(music, pe+24) != 0x20b:
+            fail("music helper must be a modern x64 PE32+ image")
+        music_digest = hashlib.sha256(music).hexdigest()
+        if music_digest != music_report["binary_sha256"].lower() or len(music) != music_report["binary_bytes"]:
+            fail("music helper changed after import audit")
 
     sidecar_report = json.loads(args.sidecar_audit.read_text(encoding="utf-8"))
     sidecar = args.sidecar.read_bytes()
@@ -247,7 +267,16 @@ def main() -> None:
     exe.write_bytes(data)
     (args.out / "shiva-pdf-preview.exe").write_bytes(sidecar)
     digest = hashlib.sha256(data).hexdigest()
-    (args.out / "README-WIN7-LAB.txt").write_text(README, encoding="utf-8")
+    readme = README
+    if music is not None:
+        (args.out / "akula-music.exe").write_bytes(music)
+        readme = readme.replace("Both EXEs are unsigned and untested on real Win7.",
+            "Unsigned host and PDF EXEs are untested on real Win7; music helper is modern-only.")
+        readme = readme.replace("The two experimental EXEs", "The host and PDF EXEs")
+        readme += "\nThe fixed akula-music.exe is built for Windows 10 1809+ / 11 only.\nDo not launch it on Windows 7; Akula must not start it on unsupported OS.\nKeep all three images together; never replace the bound helper independently.\n"
+    elif (args.out / "akula-music.exe").exists():
+        fail("unexpected stale music image in legacy pair output")
+    (args.out / "README-WIN7-LAB.txt").write_text(readme, encoding="utf-8")
     (args.out / "START-WIN7-LAB.cmd").write_text(LAUNCHER, encoding="ascii")
     (args.out / "SMOKE-PDF-WIN7.cmd").write_text(PDF_SMOKE, encoding="ascii")
     (args.out / "PREPARE-SHIVA-FONTS.cmd").write_text(FONT_PREP, encoding="ascii")
@@ -266,17 +295,25 @@ def main() -> None:
         "runtime_win7_verified=false\n"
         "production_release=false\n"
     )
+    if music is not None:
+        provenance += ("music_helper_sha256=" + music_digest + "\n"
+                       "music_helper_bytes=" + str(len(music)) + "\n"
+                       "music_helper_scope=windows10_1809_plus\n")
     (args.out / "PROVENANCE.txt").write_text(provenance, encoding="ascii")
     archive = args.out / "Akula-Win7-LAB-portable.zip"
+    names = ["akula-app.exe", "shiva-pdf-preview.exe", "START-WIN7-LAB.cmd",
+             "SMOKE-PDF-WIN7.cmd", "PREPARE-SHIVA-FONTS.cmd", "pdf-smoke-input.txt",
+             "README-WIN7-LAB.txt", "PROVENANCE.txt"]
+    if music is not None:
+        names.append("akula-music.exe")
     with zipfile.ZipFile(archive, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for name in ("akula-app.exe", "shiva-pdf-preview.exe", "START-WIN7-LAB.cmd",
-                     "SMOKE-PDF-WIN7.cmd", "PREPARE-SHIVA-FONTS.cmd",
-                     "pdf-smoke-input.txt",
-                     "README-WIN7-LAB.txt", "PROVENANCE.txt"):
+        for name in names:
             zf.write(args.out / name, arcname=name)
     with zipfile.ZipFile(archive) as zf:
-        if zf.testzip() is not None or len(zf.namelist()) != 8:
+        if zf.testzip() is not None or zf.namelist() != names:
             fail("portable archive integrity check failed")
+        if music is not None and hashlib.sha256(zf.read("akula-music.exe")).hexdigest() != music_digest:
+            fail("music helper changed in portable archive")
         if hashlib.sha256(zf.read("shiva-pdf-preview.exe")).hexdigest() != sidecar_digest:
             fail("PDF sidecar changed in portable archive")
         if hashlib.sha256(zf.read("akula-app.exe")).hexdigest() != digest:

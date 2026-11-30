@@ -10,6 +10,8 @@ on:
       - 'scripts/akula-win7-nsis-candidate.ps1'
       - 'scripts/akula-win7-signed-stage.ps1'
       - 'scripts/check-win7-music-host.ps1'
+      - 'scripts/stage-win7-music-package.ps1'
+      - 'scripts/verify-win7-music-package.ps1'
       - '.github/scripts/akula-win7-music-boundary*.py'
       - '.github/scripts/akula-win7-portable-package.py'
       - '.github/scripts/akula-win7-portable-package.test.py'
@@ -453,19 +455,22 @@ jobs:
           cargo install cargo-packager --version 0.11.8 --locked
           if ($LASTEXITCODE -ne 0) { throw 'Pinned cargo-packager installation failed' }
 
-      - name: Stage PE-audited Win7 binaries in one ordinary Akula NSIS (not published)
+      - name: Stage bound music-enabled Win7 host and modern helper
         shell: pwsh
-        run: ./scripts/akula-win7-nsis-candidate.ps1
+        timeout-minutes: 60
+        run: ./scripts/stage-win7-music-package.ps1
+
+      - name: Package exact audited three-image NSIS (not published)
+        shell: pwsh
+        run: ./scripts/akula-win7-nsis-candidate.ps1 -IncludeMusic
 
       - name: Install and exercise Win7-target NSIS on hosted Windows Server 2022
         shell: pwsh
-        timeout-minutes: 85
+        timeout-minutes: 35
         run: |
-          # A real installed NSIS+GUI+PDF test, NOT a Windows 7 OS test.
+          # Exact three-image installed NSIS+GUI+PDF+music smoke, NOT a Windows 7 OS test.
           ./scripts/test-windows-beta.ps1
           Write-Host 'AKULA_WIN7_NSIS_INSTALLED_GUI_SMOKE_PASS tested_os=windows2022 win7_runtime_tested=false'
-          # Separate non-release proof for the future three-image signed candidate.
-          ./scripts/check-win7-music-host.ps1
 
       - name: Upload actual Win7 test archive (NOT production release)
         uses: actions/upload-artifact@v4
@@ -484,6 +489,9 @@ jobs:
             dist/win7-installer-pe-audit/full-audit.md
             win7-full-results/shiva-audit/full-audit.md
             win7-full-results/shiva-audit/full-audit.json
+            win7-full-results/music-host/boundary.json
+            win7-full-results/music-host/helper/full-audit.json
+            win7-lab-output/music-boundary.json
           if-no-files-found: error
           retention-days: 7
 
