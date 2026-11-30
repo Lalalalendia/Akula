@@ -657,9 +657,10 @@ test('modern installed music preview is scoped and gated without changing Win7 p
   const lane=yaml.split('  music-windows:\n')[1].split('\n  checks:\n')[0];
   const manifest=fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/Cargo.toml'),'utf8');
   const script=fs.readFileSync(path.join(__dirname,'../../modules/music/wasapi-lab/scripts/package-windows-preview.ps1'),'utf8');
-  assert.match(manifest,/music-control-preview = \["dep:akula-music", "dep:akula-music-wasapi-lab", "dep:akula-music-storage"\]/);
+  assert.match(manifest,/music-control-preview = \["dep:akula-music", "dep:akula-music-storage"\]/);
+  assert.doesNotMatch(manifest,/akula-music-wasapi-lab/);
   assert.match(manifest,/akula-music-storage = \{[^\n]*default-features = false \}/);
-  for (const name of ["model.rs","model/receive.rs","layout.rs","history.rs","controller/poll.rs"]) {
+  for (const name of ["model.rs","model/receive.rs","layout.rs","history.rs","controller.rs","controller/poll.rs","controller/worker.rs"]) {
     const source=fs.readFileSync(path.join(__dirname,"../../aquilum-app/native/src/app/music",name),"utf8");
     assert.match(source,/akula_music::external/,name);
     assert.doesNotMatch(source,/akula_music_wasapi_lab/,name);
@@ -683,6 +684,14 @@ test('modern installed music preview is scoped and gated without changing Win7 p
   assert.ok(script.includes('40 passed; 0 failed;'));
   assert.ok(script.includes('preview_tests=40_passed'));
   assert.ok(script.includes('installed_feature=true'));
+  assert.match(script,/cargo tree --locked.*--edges normal/);
+  assert.ok(script.includes('Host dependency graph contains WASAPI'));
+  assert.ok(script.includes('helper_bound=true'));
+  assert.ok(script.includes('check-bound-host.ps1'));
+  assert.ok(script.includes('tampered_helper=refused'));
+  const startup=fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/src/app/music/controller/worker_start.rs'),'utf8');
+  assert.match(startup,/start_candidate\(\)\.map\(Self::Helper\)/);
+  assert.doesNotMatch(startup,/start_native|ExternalWorker/);
   const modern=fs.readFileSync(path.join(__dirname,'../workflows/windows-beta.yml'),'utf8');
   const signed=fs.readFileSync(path.join(__dirname,'../../scripts/akula-win7-signed-stage.ps1'),'utf8');
   assert.match(modern,/cargo build --release --locked -p aquilum-native --features installed,music-control-preview/);

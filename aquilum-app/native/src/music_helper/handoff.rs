@@ -7,7 +7,7 @@ use super::{PinnedImage, checked_open, check_ancestors, denied};
 use super::identity::same_file;
 #[cfg(test)] use process::Suspended;
 use std::{io, path::Path}; #[cfg(feature = "music-control-preview")] pub(crate) use runtime::start_candidate;
-
+#[cfg(all(feature = "music-control-preview", debug_assertions, not(test)))] pub(crate) use runtime::check_debug_cli;
 fn revalidate(pins: &PinnedImage) -> io::Result<()> {
     let root = pins.path.parent().ok_or_else(|| denied("missing pinned root"))?;
     pins.ancestors.revalidate()?; check_ancestors(root)?;
