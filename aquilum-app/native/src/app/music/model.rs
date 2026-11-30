@@ -6,6 +6,7 @@ mod receive;
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) enum Intent {
     List,
+    Reconnect,
     Select(Token,usize),
     Confirm(Token),
     Observe(Token,bool), Persist(Token), Report(Request), Maintenance(ClearRequest), Browse(BrowseRequest),
@@ -54,6 +55,11 @@ pub(super) struct Model {
 
 impl Model {
     pub(super) fn idle(&self)->bool { self.ready && self.pending.is_none() }
+    pub(super) fn can_reconnect(&self)->bool {
+        !self.ready && self.pending.is_none() && !self.observing && !self.history.busy()
+            && !self.maintenance.locked() && !self.browser.active()
+            && matches!(self.notice,Notice::Unavailable|Notice::TimedOut)
+    }
 
     pub(super) fn operation(&self, intent:Intent)->Option<Operation> {
         if !self.idle() {return None;}
@@ -64,7 +70,7 @@ impl Model {
                 (*token==listing && index<names.len()).then_some(Operation::Select{listing,index})
             }
             Intent::Confirm(selection)=>self.selected.as_ref().filter(|s|s.token==selection && !s.approved).map(|_|Operation::Confirm{selection}),
-            Intent::Observe(..) | Intent::Persist(_) | Intent::Report(_) | Intent::Maintenance(_) | Intent::Browse(_)=>None,
+            Intent::Reconnect | Intent::Observe(..) | Intent::Persist(_) | Intent::Report(_) | Intent::Maintenance(_) | Intent::Browse(_)=>None,
             Intent::Status(selection)=>{
                 (self.selected.as_ref()?.token==selection).then_some(Operation::Status{selection})
             }

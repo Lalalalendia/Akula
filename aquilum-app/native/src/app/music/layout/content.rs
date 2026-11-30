@@ -11,6 +11,8 @@ pub(super) fn body(model:&Model,ids:&mut Ids)->Flex {
     }
     if model.idle() {
         body=body.with_fixed(button(&t("musicPreview.list"),Action::Worker(Intent::List),ids));
+    } else if model.can_reconnect() {
+        body=body.with_fixed(button(&t("musicPreview.reconnect"),Action::Worker(Intent::Reconnect),ids));
     }
     if let Some(selected)=model.selected.as_ref() {
         body=player::section(body,model,selected,ids);

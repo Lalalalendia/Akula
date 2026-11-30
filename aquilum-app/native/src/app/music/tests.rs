@@ -163,6 +163,7 @@ fn hung_native_request_times_out_without_waiting_or_retrying() {
     assert!(controls_in_card(&c).is_empty());
     release.send(()).unwrap();
     assert_eq!(w.controls.load(Ordering::Acquire),1);
+    reconnect::after_timeout(&mut c,s,&w);
 }
 
 #[test]
@@ -185,7 +186,7 @@ fn display_bounds_seek_and_locales_are_explicit() {
     let ru:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap();
     let a=en["musicPreview"].as_object().unwrap();let b=ru["musicPreview"].as_object().unwrap();
     assert_eq!(a.keys().collect::<Vec<_>>(),b.keys().collect::<Vec<_>>());
-    assert_eq!(a.len(),139);
+    assert_eq!(a.len(),140);
     assert!(a.values().chain(b.values()).all(|v|v.as_str().is_some_and(|s|!s.is_empty())));
 }
 
@@ -291,3 +292,4 @@ fn observation_auto_status_is_bounded_and_failure_stops_sampling() {
 #[path="tests/background.rs"] mod background;
 #[path="tests/seek.rs"] mod seek; use seek::player_seek_window;
 #[path="tests/live.rs"] mod live;
+#[path="tests/reconnect.rs"] mod reconnect;
