@@ -1,5 +1,5 @@
-use super::{Browser,ExportState};
-use akula_music_storage::external::report::{ReportError,history::{Filter,export::{Format,Exported,write_history}},worker::HistoryTask};
+use super::Browser;
+use akula_music_storage::external::report::{ReportError,history::{Filter,export::{Format,Exported,write_history}},worker::{HistoryReply,HistoryTask,ReportReader}};
 use std::{io::{self,BufWriter,Write},path::{Path,PathBuf},sync::{Arc,atomic::{AtomicU8,Ordering}},time::Instant};
 
 #[derive(Clone,Default)]
@@ -57,5 +57,26 @@ impl Browser {
         if self.export_cancel.as_ref().is_some_and(Cancel::cancel) {
             self.view.export=ExportState::Canceling;true
         }else{false}
+    }
+}
+
+#[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]
+pub(in super::super) enum ExportState {#[default] Idle,Running,Canceling,Done(u64),Failed,Canceled}
+impl ExportState {
+    pub(in super::super) fn busy(self)->bool {matches!(self,Self::Running|Self::Canceling)}
+}
+
+
+impl Browser {
+    pub(super) fn poll_export(&mut self,now:Instant)->bool {
+        let reply=self.reader.as_mut().map(ReportReader::poll);
+        if matches!(reply,Some(Ok(None))){return self.later(now);}
+        let canceled=self.export_cancel.take().is_some_and(|c|c.canceled());
+        self.view.export=match reply {
+            Some(Ok(Some(Ok(HistoryReply::Export(result)))))=>ExportState::Done(result.rows),
+            _ if canceled=>ExportState::Canceled,
+            _=>ExportState::Failed,
+        };
+        self.due=None;true
     }
 }

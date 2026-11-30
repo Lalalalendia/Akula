@@ -1,4 +1,4 @@
-use super::{Browser,ExportState,Phase};
+use super::{Browser,Phase};
 use akula_music_storage::external::report::worker::{HistoryReply,HistoryTask,ReportReader};
 use std::{sync::Arc,time::{Duration,Instant}};
 const POLL:Duration=Duration::from_millis(100);
@@ -38,22 +38,5 @@ impl Browser {
         }
     }
     pub(super) fn later(&mut self,now:Instant)->bool {self.due=Some(now+POLL);false}
-    fn failed(&mut self)->bool {
-        self.reader=None;self.pending=None;self.view.page=None;
-        self.view.phase=Phase::Failed;self.due=None;true
-    }
-}
 
-impl Browser {
-    fn poll_export(&mut self,now:Instant)->bool {
-        let reply=self.reader.as_mut().map(ReportReader::poll);
-        if matches!(reply,Some(Ok(None))){return self.later(now);}
-        let canceled=self.export_cancel.take().is_some_and(|c|c.canceled());
-        self.view.export=match reply {
-            Some(Ok(Some(Ok(HistoryReply::Export(result)))))=>ExportState::Done(result.rows),
-            _ if canceled=>ExportState::Canceled,
-            _=>ExportState::Failed,
-        };
-        self.due=None;true
-    }
 }

@@ -1,19 +1,10 @@
 use super::{Browser,PAGE_SIZE,PREVIOUS_LIMIT,Phase,Request};
 use super::super::reports::{Period,calendar};
-use akula_music_storage::external::report::history::{Filter,PageRequest,MAX_SEARCH_BYTES};
+use akula_music_storage::external::report::history::{Filter,PageRequest};
 use chrono::Local;
 use std::time::Instant;
 
 impl Browser {
-    pub(in super::super) fn edit(&mut self,text:&str)->bool {
-        if !self.view.editable(){return false;}
-        let invalid=text.len()>MAX_SEARCH_BYTES || text.contains('\0');
-        let mut end=text.len().min(MAX_SEARCH_BYTES);
-        while !text.is_char_boundary(end){end-=1;}
-        self.view.draft=text[..end].replace('\0',"");
-        self.view.export=Default::default();
-        self.view.invalid=invalid;self.view.dirty=true;true
-    }
     pub(in super::super) fn action(&mut self,request:Request,now:Instant)->bool {
         if request==Request::CancelExport {return self.cancel_export();}
         if !self.view.editable(){return false;}
