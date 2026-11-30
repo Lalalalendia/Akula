@@ -37,7 +37,7 @@ fn replies(output: &Output) -> Vec<wire::Reply> {
 fn real_helper_binary_handshake_and_stale_control_over_inherited_pipes() {
     let data = encode(&[(1, Command::Hello), (2, Command::Control { selection: 1, command: Control::Next }),
         (3, Command::Confirm { selection: 2 })]);
-    let output = run(&["--stdio-v1"], &data);
+    let output = run(&["--stdio-v2"], &data);
     assert!(output.status.success()); assert!(output.stderr.is_empty());
     let r = replies(&output);
     assert_eq!(r, vec![wire::Reply { id: 1, response: Response::Ready },
@@ -48,21 +48,22 @@ fn real_helper_binary_handshake_and_stale_control_over_inherited_pipes() {
 #[test]
 fn real_helper_rejects_replayed_id_and_incompatible_or_truncated_frame() {
     let replay = encode(&[(1, Command::Hello), (1, Command::Confirm { selection: 1 })]);
-    let result = run(&["--stdio-v1"], &replay);
+    let result = run(&["--stdio-v2"], &replay);
     assert!(!result.status.success()); assert_eq!(replies(&result).len(), 1);
-    let mut bad = encode(&[(1, Command::Hello)]); bad[3] = b'2';
-    let result = run(&["--stdio-v1"], &bad);
+    let mut bad = encode(&[(1, Command::Hello)]); bad[3] = b'1';
+    let result = run(&["--stdio-v2"], &bad);
     assert!(!result.status.success()); assert!(result.stdout.is_empty());
     let mut truncated = encode(&[(1, Command::Hello)]); truncated.pop();
-    let result = run(&["--stdio-v1"], &truncated);
+    let result = run(&["--stdio-v2"], &truncated);
     assert!(!result.status.success()); assert!(result.stdout.is_empty());
 }
 
 #[test]
 fn real_helper_rejects_argv_and_exits_cleanly_on_empty_pipe() {
     assert!(!run(&[], &[]).status.success());
-    assert!(!run(&["--stdio-v1", "extra"], &[]).status.success());
-    let output = run(&["--stdio-v1"], &[]);
+    assert!(!run(&["--stdio-v1"], &[]).status.success());
+    assert!(!run(&["--stdio-v2", "extra"], &[]).status.success());
+    let output = run(&["--stdio-v2"], &[]);
     assert!(output.status.success()); assert!(output.stdout.is_empty());
 }
 
@@ -72,7 +73,7 @@ fn portable_host_client_handshake_with_actual_helper_and_clean_eof() {
     use akula_music_wasapi_lab::external::ipc::client::Client;
     use std::sync::mpsc;
     let mut child = Process::new(env!("CARGO_BIN_EXE_akula-music"))
-        .arg("--stdio-v1").stdin(Stdio::piped()).stdout(Stdio::piped())
+        .arg("--stdio-v2").stdin(Stdio::piped()).stdout(Stdio::piped())
         .stderr(Stdio::null()).spawn().unwrap();
     let input = child.stdin.take().unwrap();
     let output = child.stdout.take().unwrap();

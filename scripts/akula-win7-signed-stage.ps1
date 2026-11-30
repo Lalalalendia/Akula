@@ -1,4 +1,4 @@
-# Build and audit the same native Windows 7-compatible binaries for the
+# Build and audit the Win7 host/PDF and modern bound music helper for the
 # protected Akula Windows release candidate. No publication or Win7 runtime claim.
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REF -ne 'refs/heads/main') {
@@ -22,14 +22,7 @@ $env:CARGO_INCREMENTAL = '0'
 & rustc +nightly -Vv | Set-Content -LiteralPath (Join-Path $dir 'compiler.txt')
 if ($LASTEXITCODE -ne 0) { throw 'Win7 compiler cannot be queried' }
 
-$env:CARGO_TARGET_DIR = Join-Path $root '.artifacts/cargo-native'
-& cargo +nightly build --manifest-path aquilum-app/Cargo.toml --release --locked -p aquilum-native --features installed,s3-pair-beta --target $target -Z build-std=std,panic_abort *> (Join-Path $dir 'akula-build.log')
-$buildExit = $LASTEXITCODE
-Get-Content -LiteralPath (Join-Path $dir 'akula-build.log') -Tail 25 | Write-Host
-if ($buildExit -ne 0) { throw "Full Akula Win7 build failed ($buildExit)" }
-$exe = Join-Path $env:CARGO_TARGET_DIR "$target/release/aquilum-native.exe"
-if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Win7 Akula binary missing' }
-
+# The shared music stage below builds the host exactly once, with its helper binding.
 $env:CARGO_TARGET_DIR = Join-Path $root '.artifacts/shiva-win7'
 & cargo +nightly build --manifest-path _shiva-preview/Cargo.toml --release -p cli --target $target -Z build-std=std,panic_abort *> (Join-Path $dir 'shiva-build.log')
 $buildExit = $LASTEXITCODE
@@ -64,25 +57,6 @@ function Get-VerifiedPeAudit {
     return $result
 }
 
-$baseAudit = Get-VerifiedPeAudit -Binary $exe -Output $dir
-if (@($baseAudit.external_crt_imported_dlls).Count -ne 0) {
-    throw "Signed candidate Akula has external UCRT/VC runtime dependencies: $($baseAudit.external_crt_imported_dlls -join ', ')"
-}
-if ($null -ne $baseAudit.imports.'combase.dll') {
-    $comImports = @($baseAudit.imports.'combase.dll')
-    if ($comImports.Count -ne 2 -or $comImports -notcontains 'CoTaskMemFree' -or
-        $comImports -notcontains 'CoCreateFreeThreadedMarshaler') {
-        throw 'Unrecognized COMBASE dependency; only two audited exports may be remapped'
-    }
-} else {
-    # The full installed,S3 release build already imports these functions
-    # from OLE32; no PE rewrite must be performed in that case.
-    $ole32 = @($baseAudit.imports.'ole32.dll')
-    if ($ole32 -notcontains 'CoTaskMemFree' -or
-        $ole32 -notcontains 'CoCreateFreeThreadedMarshaler') {
-        throw 'Pre-compatible Akula source lacks verified Win7 OLE32 exports'
-    }
-}
 $shivaAuditDir = Join-Path $dir 'shiva-audit'
 $shivaAudit = Get-VerifiedPeAudit -Binary $shiva -Output $shivaAuditDir
 if (@($shivaAudit.external_crt_imported_dlls).Count -ne 0) {
@@ -111,11 +85,9 @@ if ($bytes.Length -lt 64 -or [Text.Encoding]::ASCII.GetString($bytes, 0, 5) -cne
 }
 Remove-Item Env:\SHIVA_FONT_DIR -ErrorAction SilentlyContinue
 
-# Fail-closed, previously lab-audited COMBASE -> OLE32 import descriptor
-# remapping, or retain already compatible OLE32. Re-audit the exact staged
-# bytes before NSIS packaging and signing.
-& python .github/scripts/akula-win7-portable-package.py --exe $exe --audit (Join-Path $dir 'full-audit.json') --sidecar $shiva --sidecar-audit (Join-Path $shivaAuditDir 'full-audit.json') --out win7-lab-output --revision $checkout
-if ($LASTEXITCODE -ne 0) { throw 'Win7 staging rejected the audited binary pair' }
+# Use the same three-image lab path: build-time helper identity, Win7 host graph,
+# independent pre/post-remap PE reports, exact image ZIP and provenance.
+& (Join-Path $PSScriptRoot 'stage-win7-music-package.ps1')
 $patched = Join-Path $root 'win7-lab-output/akula-app.exe'
 $patchedAudit = Get-VerifiedPeAudit -Binary $patched -Output (Join-Path $root 'win7-lab-output/pe-audit')
 if (@($patchedAudit.external_crt_imported_dlls).Count -ne 0) {
@@ -128,4 +100,4 @@ $ole32 = @($patchedAudit.imports.'ole32.dll')
 if ($ole32 -notcontains 'CoTaskMemFree' -or $ole32 -notcontains 'CoCreateFreeThreadedMarshaler') {
     throw 'Win7-compatible OLE32 COM imports missing'
 }
-Write-Host "AKULA_WIN7_SIGNED_STAGE_READY source=$checkout target=$target win7_runtime_tested=false"
+Write-Host "AKULA_WIN7_SIGNED_STAGE_READY source=$checkout target=$target images=3 win7_runtime_tested=false"

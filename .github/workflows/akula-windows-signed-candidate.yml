@@ -73,18 +73,21 @@ jobs:
       - name: Install pinned NSIS packager
         run: cargo install cargo-packager --version 0.11.8 --locked
 
-      - name: Build one Win7/10/11-capable Akula and Shiva pair with strict PE audit
+      - name: Build Win7 host and PDF with bound modern music helper and strict PE audit
         shell: pwsh
         timeout-minutes: 85
         run: ./scripts/akula-win7-signed-stage.ps1
 
-      - name: Package the exact audited pair in the normal Akula NSIS installer
+      - name: Package the exact audited three images in the normal Akula NSIS installer
         shell: pwsh
-        run: ./scripts/akula-win7-nsis-candidate.ps1
+        run: ./scripts/akula-win7-nsis-candidate.ps1 -IncludeMusic
 
       - name: Execute native installed Windows editor and Aquilum coexistence smoke
         shell: pwsh
-        timeout-minutes: 18
+        timeout-minutes: 35
+        env:
+          AKULA_EXPECT_INSTALLED_MUSIC: '1'
+          AKULA_EXPECT_MUSIC_HELPER: '1'
         run: ./scripts/test-windows-beta.ps1
 
       - name: Sign tested Windows NSIS bytes and exact metadata
@@ -113,12 +116,19 @@ jobs:
           if ($package[0].Name -cne "Akula_${version}_x64-setup.exe") {
             throw 'Installer filename differs from source Cargo version'
           }
+          # Detached signatures must cover the exact independently PE-audited and installed bytes.
+          $installerAudit = Get-Content -LiteralPath (Join-Path $out 'win7-installer-pe-audit/full-audit.json') -Raw | ConvertFrom-Json
+          $testedHash = (Get-FileHash -LiteralPath $package[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($installerAudit.binary_sha256.ToLowerInvariant() -cne $testedHash -or $installerAudit.binary_bytes -ne $package[0].Length) {
+            throw 'Installer changed after PE audit and installed acceptance'
+          }
           cargo packager signer sign $package[0].FullName
           if ($LASTEXITCODE -ne 0) { throw 'Akula package signature failed' }
           $sigFile = $package[0].FullName + '.sig'
           if (!(Test-Path -LiteralPath $sigFile -PathType Leaf)) { throw 'Detached NSIS signature missing' }
           $signature = (Get-Content -LiteralPath $sigFile -Raw).Trim()
           $hash = (Get-FileHash -LiteralPath $package[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -cne $testedHash) { throw 'Detached signing modified installer bytes' }
           $lock = (Get-FileHash -LiteralPath 'aquilum-app/Cargo.lock' -Algorithm SHA256).Hash.ToLowerInvariant()
           # SignedCandidate v1 binds a product and artifact table.
           # A Windows-only candidate MUST NOT claim unbuilt Linux packages.
@@ -164,6 +174,8 @@ jobs:
             win7-lab-output/PROVENANCE.txt
             win7-lab-output/pe-audit/full-audit.json
             win7-full-results/shiva-audit/full-audit.json
+            win7-full-results/music-host/helper/full-audit.json
+            win7-lab-output/music-boundary.json
             scripts/akula-win7-sp1-acceptance.ps1
           if-no-files-found: error
           retention-days: 7

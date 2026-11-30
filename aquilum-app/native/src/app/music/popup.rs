@@ -3,13 +3,13 @@ use super::super::{App,Popup};
 use crate::ui::{dialog::{self,DialogAnswer},widgets::Pressed};
 use masonry::{app::RenderRoot,core::{ErasedAction,WidgetId}};
 use std::time::Instant;
-mod tick; mod parking; mod search; mod export; mod opening;
+mod tick; mod parking; mod search; mod export; mod opening; mod seek;
 
 impl App {
     pub(in super::super) fn on_music_action(&mut self,root:&mut RenderRoot,id:WidgetId,action:&ErasedAction,
         mut popup:Box<MusicPopup>)
     {
-        if popup.edit_search(root,id,action){self.popup=Some(Popup::Music(popup));return;} let pressed=action.downcast_ref::<Pressed>().is_some();
+        if popup.seek(root,id,action) || popup.edit_search(root,id,action){self.popup=Some(Popup::Music(popup));return;} let pressed=action.downcast_ref::<Pressed>().is_some();
         let close=(id==popup.layer && action.downcast_ref::<DialogAnswer>()==Some(&DialogAnswer::Cancel))
             || (id==popup.ids.close && pressed);
         if close { if popup.controller.model.maintenance.running() || popup.controller.model.browser.close_blocked(){self.popup=Some(Popup::Music(popup));return;}
