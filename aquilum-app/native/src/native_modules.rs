@@ -1,9 +1,5 @@
-mod a11y;
-mod args;
-mod autostart;
-mod app;
-mod cover;
-mod poster;
+mod a11y; mod args; mod autostart;
+mod app; mod cover; mod poster;
 mod graph; mod reader;
 mod video;
 mod dates; mod docx;
@@ -77,3 +73,7 @@ mod yandex_probe_session;
 #[cfg(all(target_os = "windows", feature = "yandex-s3-connection-preview"))]
 mod yandex_probe_worker;
 mod workspace;
+#[cfg(all(windows, feature = "music-control-preview"))] #[path = "music_helper/admission.rs"] mod music_helper_admission;
+#[cfg(all(windows, feature = "music-control-preview"))] #[path = "music_helper/job.rs"] mod job;
+#[cfg(all(windows, feature = "music-control-preview"))] #[path = "music_helper/process_api.rs"] mod process_api;
+#[cfg(all(windows, feature = "music-control-preview"))] #[path = "music_helper/music_pipes.rs"] mod music_pipes;

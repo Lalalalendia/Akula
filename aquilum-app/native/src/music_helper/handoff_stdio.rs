@@ -1,6 +1,6 @@
 //! Combined pinned-image, creation-time job and private stdio handoff.
-//! Test-only until release digest, OS gate and production owner are integrated.
-#[path = "handoff_stdio_tests.rs"] mod tests;
+//! Candidate startup shares the same installed-image handoff as tests.
+#[cfg(test)] #[path = "handoff_stdio_tests.rs"] mod tests;
 use super::{PinnedImage, check_process_image, revalidate, denied};
 use crate::{job::Job, music_pipes::{ParentEnds, private_stdio}, process_api::Process};
 use std::io;
