@@ -1,8 +1,8 @@
 //! User-initiated browser navigation, not a provider API or account session.
 use super::{layout,model::Model};
-mod view; mod links; mod mode;
+mod view; mod links; mod mode; mod collection; mod navigation;
 pub(super) use mode::Mode;
-pub(super) use view::View;
+pub(super) use navigation::View;
 
 const PREFIX:&str="https://music.yandex.ru/search?text=";
 const MAX_QUERY:usize=256;

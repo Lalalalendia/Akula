@@ -52,10 +52,18 @@ are deliberately unsupported.
 
 The existing required Windows music contract runs the script's offline
 SelfTest for name/label/state and stale/ambiguous selection fences. That
-is not a live UIA or account witness. The script is not installed or called
-by the main app; no new dependencies, build workflows, IPC or EXE imports.
-After a real owner-machine witness, implement stable, limited native actions
-for the exact verified controls, with a bound helper and explicit selection.
+is not a live UIA or account witness. The native Music window now includes an experimental collection/My Wave page.
+It embeds the same fixed script and sends explicit scan/action requests to the
+system Windows PowerShell, without copying scripts to disk or requiring another
+installed EXE. The UI never waits for a provider call. One job-contained child
+and bounded JSON response at a time; close cancels, 12-second child deadline,
+no automatic scan/retry, and no credentials. It accepts one verified signed
+player window, lists unique visible action labels, and requires a separate
+confirmation showing title, signer, label and current state. After invocation,
+verify the real result and scan again. Media playback/history retain their
+existing controller. The fixed offline request is exercised in the native
+Windows contract. Real player availability and account actions remain untested.
+No additional dependency or IPC version, no new installer component.
 
 Sources:
 - https://yandex.ru/support/music/ru/collection/likes-and-dislikes

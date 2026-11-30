@@ -6,7 +6,7 @@ use masonry::widgets::Flex;
 pub(super) fn intro(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
     body=body.with_fixed(label(&t("musicPreview.description")))
         .with_fixed(button(&t("musicPreview.openOfficial"),Action::OpenOfficial,ids));
-    for mode in [Mode::Search,Mode::Link] {body=body.with_fixed(button(&t(mode.title()),Action::Catalog(mode),ids));}
+    for (key,action) in [(Mode::Search.title(),Action::Catalog(Mode::Search)),(Mode::Link.title(),Action::Catalog(Mode::Link)),("musicCollection.title",Action::Collection)] {body=body.with_fixed(button(&t(key),action,ids));}
     if current_query(model).is_some(){
         body=body.with_fixed(button(&t("musicCatalog.current"),Action::Catalog(Mode::Current),ids));
     }

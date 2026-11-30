@@ -1,4 +1,26 @@
 {
+  "musicCollection": {
+    "title": "Yandex Music: collection and My Wave (experimental)",
+    "explanation": "Open the official desktop player, sign in there, and show the desired track, playlist or My Wave screen. Akula reads visible accessible controls only. Nothing is sent to the player until you confirm an action.",
+    "ready": "Scan the player to discover available controls.",
+    "scan": "Scan player",
+    "scanning": "Reading available controls…",
+    "choose": "Select the exact action you want to perform.",
+    "empty": "No unambiguous supported controls found. Open the desired screen in the player and scan again.",
+    "window": "Open one supported Yandex Music desktop window.",
+    "signature": "Cannot verify the publisher of this player. No action was sent.",
+    "tooMany": "Too many controls. Open a smaller player view and scan again.",
+    "stale": "Player window changed. Scan again; no retry was sent.",
+    "failed": "The operation failed or timed out. The outcome of a sent action may be unknown; verify in the player before trying again.",
+    "busy": "The previous operation is still being cleaned up or the bridge is unavailable.",
+    "sending": "Sending one confirmed action. If you leave this page, verify the outcome in the player.",
+    "sent": "The UI action was sent once. Verify the result in the official player and scan again.",
+    "distinct": "Identical action labels are omitted. Open the exact track or playlist before choosing.",
+    "select": "Select",
+    "confirmHint": "Check the current track or playlist in the official player now. The action may change your account. Akula cannot verify the provider's track ID or guarantee success.",
+    "confirm": "Perform this action",
+    "cancel": "Cancel"
+  },
   "musicCatalog": {
     "link": "Open Yandex Music link",
     "linkHint": "Paste a track, album, artist or playlist link",
