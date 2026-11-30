@@ -56,6 +56,7 @@ fn background_requires_separate_active_persistence_and_explicit_transfer() {
     assert_eq!(c.model.history.phase,Phase::Saved);assert!(c.deadline().is_none());
     assert_eq!(w.controls.load(Ordering::Acquire),0);
     mini_player_contract();
+    mini_recording_contract();
 }
 
 #[test]
@@ -139,4 +140,43 @@ fn mini_player_contract() {
     assert!(bg.mini_widget().is_none() && bg.deadline().is_none());
     assert_eq!(w.controls.load(Ordering::Acquire),1);
     assert!(!dir.path().join("external-history.sqlite3").exists());
+}
+
+fn mini_recording_contract() {
+    let dir=tempfile::tempdir().unwrap();
+    let w=Arc::new(Witness::default());
+    let mut c=start(w.clone(),None).with_history_directory(dir.path().to_path_buf());
+    let s=approve(&mut c,0);w.playing.store(true,Ordering::Release);
+    ready_recording(&mut c,s,&w);
+    let initial=w.statuses.load(Ordering::Acquire);
+    assert!(layout::card(&c.model).1.actions.iter().any(|(_,a)|matches!(a,Action::Mini)));
+    let mut bg=Background::default();assert!(bg.park_mini(c,Instant::now()).is_ok());
+    assert!(bg.has_mini());assert_eq!(bg.state(),Some(RailState::Recording));
+    assert!(bg.mini_widget().is_some());
+    assert!(!bg.mini_control(Intent::Observe(s,true),Instant::now()));
+    assert!(!bg.mini_control(Intent::Persist(s),Instant::now()));
+    w.position.store(50_000_000,Ordering::Release);
+    drive_parked(&mut bg,|b|b.committed()==Some(1));
+    assert_eq!(w.statuses.load(Ordering::Acquire),initial+1);
+    assert!(bg.mini_control(Intent::Control(s,Control::Next),Instant::now()));
+    assert!(!bg.mini_control(Intent::Control(s,Control::Next),Instant::now()));
+    bg.dismiss_mini(Instant::now());
+    assert!(!bg.has_mini());assert_eq!(bg.state(),Some(RailState::Recording));
+    assert!(bg.mini_widget().is_none());
+    let mut c=bg.take().unwrap();
+    assert!(c.model.observing);assert_eq!(c.model.selected.as_ref().unwrap().token,s);
+    drain_request(&mut c);assert_eq!(w.controls.load(Ordering::Acquire),1);
+    assert!(bg.park_mini(c,Instant::now()).is_ok());
+    assert!(bg.mini_control(Intent::Observe(s,false),Instant::now()));
+    assert_eq!(bg.state(),Some(RailState::Draining));
+    bg.dismiss_mini(Instant::now());
+    assert!(!bg.has_mini());assert_eq!(bg.state(),Some(RailState::Draining));
+    drive_parked(&mut bg,|b|b.state()==Some(RailState::Stopped));
+    let c=bg.take().unwrap();assert!(!c.model.observing);
+    assert_eq!(c.model.history.phase,Phase::Saved);assert!(c.deadline().is_none());
+    assert_eq!(c.model.history.committed,1);drop(c);
+    let db=ExternalHistory::open(&dir.path().join("external-history.sqlite3")).unwrap();
+    let saved=db.totals("local",0,i64::MAX).unwrap();
+    assert_eq!(saved.observations,1);assert!((1..=5000).contains(&saved.estimated_ms));
+    assert_eq!(w.controls.load(Ordering::Acquire),1);
 }

@@ -35,7 +35,7 @@ pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
         .with(NewWidget::new(ScrollArea::new(body)),1.0);
     (NewWidget::new(card),ids)
 }
-fn button(text:&str,action:Action,ids:&mut Ids)->NewWidget<TextButton> {
+pub(super) fn button(text:&str,action:Action,ids:&mut Ids)->NewWidget<TextButton> {
     let button=NewWidget::new(TextButton::new(text,Variant::Ghost));
     ids.actions.push((button.id(),action));
     button
