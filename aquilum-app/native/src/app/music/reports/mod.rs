@@ -5,7 +5,7 @@ use chrono::Local;
 use std::{path::PathBuf,sync::Arc,time::{Duration,Instant}};
 
 const POLL:Duration=Duration::from_millis(100);
-mod view; mod release; pub(super) use view::{Category,Period,Phase,Request,View};
+mod view; mod release; mod details; mod action; pub(super) use view::{Category,Period,Phase,Request,View};
 #[derive(Default)]
 pub(super) struct Reports {
     directory:Option<PathBuf>,
@@ -19,18 +19,6 @@ impl Reports {
     }
     pub(super) fn view(&self)->View {self.view.clone()}
     pub(super) fn deadline(&self)->Option<Instant> {self.due}
-    pub(super) fn action(&mut self,request:Request,now:Instant)->bool {
-        match request {
-            Request::Select(period) if self.view.report.is_some() && self.view.period!=period=>{
-                self.view.period=period;true
-            }
-            Request::Rank(category) if self.view.report.is_some() && self.view.category!=category=>{
-                self.view.category=category;true
-            }
-            Request::Select(_)|Request::Rank(_)=>false,
-            Request::Refresh=>self.refresh(now),
-        }
-    }
     fn refresh(&mut self,now:Instant)->bool {
         let Some(dir)=self.directory.clone() else{return false;};
         if self.view.phase==Phase::Loading{return false;}

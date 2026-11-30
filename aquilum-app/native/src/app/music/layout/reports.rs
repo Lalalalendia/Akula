@@ -1,5 +1,5 @@
 use super::{button,label,Action,Ids,Intent,Model};
-use super::super::reports::{Period,Phase,Request}; mod ranking;
+use super::super::reports::{Period,Phase,Request}; mod ranking; mod activity;
 use crate::i18n::t;
 use masonry::widgets::Flex;
 
@@ -40,5 +40,5 @@ pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
             .with_fixed(label(&format!("{}: {}",t("musicPreview.reportLabels"),totals.distinct_labels)))
             .with_fixed(label(&format!("{}: {}",t("musicPreview.reportReceipts"),totals.observations)));
     }
-    ranking::section(body,v,ids)
+    ranking::section(activity::section(body,v,ids),v,ids)
 }
