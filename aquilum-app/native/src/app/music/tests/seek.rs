@@ -23,4 +23,35 @@ pub(super) fn player_seek_window(s:&MediaStatus) {
     assert!(time_label(&v).starts_with("00:20 / 01:30"));
     v.position_ticks=0;assert!(!time_label(&v).contains(" / "));
     v=s.clone();v.track_timing=None;assert!(!time_label(&v).contains(" / "));
+    relative_seek_bounds(s);
+}
+
+fn relative_seek_bounds(s:&MediaStatus) {
+    fn targets(s:&MediaStatus)->Vec<u64> {
+        layout::controls(s).into_iter().filter_map(|(_,cmd)|match cmd {
+            Control::SeekMs(ms)=>Some(ms),_=>None,
+        }).collect()
+    }
+    let mut v=s.clone();
+    for (pos,expected) in [
+        (0,vec![15_000]),(10_000_000,vec![0,16_000]),
+        (300_000_000,vec![15_000,45_000]),
+        (590_000_000,vec![44_000,60_000]),(600_000_000,vec![45_000]),
+        (610_000_000,vec![]),(-1,vec![]),
+    ] {
+        v.position_ticks=pos;
+        let actual=targets(&v);
+        assert_eq!(actual,expected);
+        assert!(actual.into_iter().all(|ms|
+            akula_music::external::seek_ticks(ms,v.min_seek_ticks,v.max_seek_ticks).is_ok()));
+    }
+    // A nonzero, fractional window is rounded inward just like the slider.
+    v.min_seek_ticks=10_001;v.max_seek_ticks=300_019_999;
+    v.position_ticks=v.min_seek_ticks;assert_eq!(targets(&v),vec![15_002]);
+    v.position_ticks=v.max_seek_ticks;assert_eq!(targets(&v),vec![15_001]);
+    v.position_ticks=20_000_000;assert_eq!(targets(&v),vec![2,17_000]);
+    v.capabilities.seek=false;assert!(targets(&v).is_empty());
+    v.capabilities.seek=true;v.min_seek_ticks=-1;assert!(targets(&v).is_empty());
+    v.min_seek_ticks=0;v.max_seek_ticks=i64::MAX;v.position_ticks=i64::MAX;
+    let (_,hi,_)=seek_window(&v).unwrap();assert_eq!(targets(&v),vec![hi-15_000]);
 }

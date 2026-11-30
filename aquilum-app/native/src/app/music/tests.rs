@@ -180,7 +180,7 @@ fn display_bounds_seek_and_locales_are_explicit() {
     assert!(commands.contains(&Control::SeekMs(45_000)));
     s.position_ticks=10_000_000;
     let commands=layout::controls(&s).into_iter().map(|(_,c)|c).collect::<Vec<_>>();
-    assert!(!commands.contains(&Control::SeekMs(0)));
+    assert!(commands.contains(&Control::SeekMs(0)));
     assert!(commands.contains(&Control::SeekMs(16_000)));
     s.position_ticks=i64::MAX;
     assert!(!layout::controls(&s).iter().any(|(_,c)|matches!(c,Control::SeekMs(_))));
