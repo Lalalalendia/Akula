@@ -1,7 +1,8 @@
 //! Read-only image admission; NOT process-launch authority.
 //! The caller will supply a trusted, release-bound digest, never an adjacent manifest.
 #[path = "version.rs"] mod version;
-#[path = "paths.rs"] mod paths;
+#[path = "paths.rs"] mod paths; #[path = "handoff_identity.rs"] mod identity;
+#[path = "ancestor_pins.rs"] mod ancestor_pins; use ancestor_pins::AncestorPins;
 use paths::{local_absolute, check_path, check_ancestors, checked_open};
 use sha2::{Digest, Sha256};
 use std::{ffi::OsStr, fs::File, io::{self, Read}, path::{Path, PathBuf}};
@@ -16,7 +17,7 @@ pub(crate) struct ImageIdentity { pub bytes: u64, pub sha256: [u8; 32] }
 /// Keeps the same verified file and its installation directory open. No path
 /// is exported here, and no executable is launched by this read-only stage.
 #[must_use]
-pub(crate) struct PinnedImage { root: File, image: File, path: PathBuf }
+pub(crate) struct PinnedImage { ancestors: AncestorPins, root: File, image: File, path: PathBuf }
 
 fn denied(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, reason)
@@ -50,15 +51,14 @@ fn pin_for_host(host: &Path, identity: ImageIdentity) -> io::Result<PinnedImage>
         return Err(invalid("music helper release identity size out of bounds"));
     }
     let root = host.parent().ok_or_else(|| denied("missing Akula install root"))?;
-    check_ancestors(root)?;
+    let ancestors = AncestorPins::acquire(root)?;
     check_path(host, false)?;
     let pinned_root = checked_open(root, true)?;
     let path: PathBuf = root.join(HELPER);
     let mut image = checked_open(&path, false)?;
     verify(&mut image, identity)?;
-    check_ancestors(root)?;
-    check_path(&path, false)?;
-    Ok(PinnedImage { root: pinned_root, image, path })
+    ancestors.revalidate()?; check_path(&path, false)?;
+    Ok(PinnedImage { ancestors, root: pinned_root, image, path })
 }
 
 /// This function is not yet wired to runtime. In 08g the identity must come
