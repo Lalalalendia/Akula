@@ -98,6 +98,7 @@ fn explicit_review_precedes_native_control_and_ui_buttons() {
     assert_eq!(w.statuses.load(Ordering::Acquire),2);
     assert_eq!(c.model.notice,Notice::Accepted);
     assert!(c.deadline().is_none());
+    live::foreground_refresh();
 }
 
 #[test]
@@ -288,3 +289,4 @@ fn observation_auto_status_is_bounded_and_failure_stops_sampling() {
 
 #[path="tests/background.rs"] mod background;
 #[path="tests/seek.rs"] mod seek; use seek::player_seek_window;
+#[path="tests/live.rs"] mod live;
