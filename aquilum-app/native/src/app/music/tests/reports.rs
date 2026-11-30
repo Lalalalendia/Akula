@@ -76,6 +76,10 @@ fn report_reads_only_committed_history_without_player_selection_and_switches_cac
     let mut c=start(w.clone(),None).with_history_directory(dir.path().to_path_buf());
     assert!(c.model.selected.is_none());
     assert!(has_request(&c,Request::Refresh));
+    let (_,ids)=layout::card(&c.model);
+    let list=ids.actions.iter().position(|(_,a)|matches!(a,Action::Worker(Intent::List))).unwrap();
+    let report=ids.actions.iter().position(|(_,a)|matches!(a,Action::Worker(Intent::Report(Request::Refresh)))).unwrap();
+    assert!(list<report,"player discovery must precede optional reports");
     assert!(c.action(Intent::Report(Request::Refresh),Instant::now()));
     assert!(!c.action(Intent::Report(Request::Refresh),Instant::now()));
     await_report(&mut c);
@@ -104,6 +108,15 @@ fn report_reads_only_committed_history_without_player_selection_and_switches_cac
     assert!(c.deadline().is_none());assert!(!c.model.observing);
     assert_eq!(w.statuses.load(Ordering::Acquire),0);
     assert_eq!(w.controls.load(Ordering::Acquire),0);
+    let selected=approve(&mut c,0);
+    let (_,ids)=layout::card(&c.model);
+    let report=ids.actions.iter().position(|(_,a)|matches!(a,Action::Worker(Intent::Report(Request::Refresh)))).unwrap();
+    let status=ids.actions.iter().position(|(_,a)|matches!(a,Action::Worker(Intent::Status(t)) if *t==selected)).unwrap();
+    let observation=ids.actions.iter().position(|(_,a)|matches!(a,Action::Worker(Intent::Observe(t,true)) if *t==selected)).unwrap();
+    let play=ids.actions.iter().position(|(_,a)|matches!(a,Action::Worker(Intent::Control(t,Control::Play)) if *t==selected)).unwrap();
+    assert!(play<status && status<observation && observation<report,"transport controls precede status, observation and reports");
+    assert_eq!(w.controls.load(Ordering::Acquire),0);
+    assert!(!c.model.observing);
     drop(c);release_reader(dir.path());
 }
 

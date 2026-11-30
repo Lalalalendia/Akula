@@ -15,6 +15,7 @@
     "historyReadFailed": "Could not read the history page. Press Search to retry.",
     "historyUnapplied": "Search to apply the selected filters.",
     "historyNoRows": "No saved observations match.",
+    "seekRange": "Available seek range",
     "activitySessions": "Observation sessions",
     "activitySources": "Distinct reported sources",
     "activityDays": "Active UTC dates in selected period",

@@ -84,14 +84,14 @@ fn explicit_review_precedes_native_control_and_ui_buttons() {
     let s=select(&mut c,1);
     assert_eq!(c.model.selected.as_ref().unwrap().status.source,"app-1");
     assert!(!c.action(Intent::Control(s,Control::Play),Instant::now()));
-    assert!(controls_in_card(&c).is_empty());
+    assert!(controls_in_card(&c).is_empty());assert!(layout::card(&c.model).1.seek.is_none());
     assert_eq!(w.controls.load(Ordering::Acquire),0);
     assert!(c.action(Intent::Confirm(s),Instant::now()));wait(&mut c);
-    let cmds=controls_in_card(&c);
-    assert!(cmds.contains(&Control::Play));assert!(!cmds.contains(&Control::Previous));
+    let cmds=controls_in_card(&c);assert_eq!(layout::card(&c.model).1.seek.unwrap().1,s);
+    assert!(cmds.contains(&Control::Play));assert!(!cmds.contains(&Control::Pause));assert!(!cmds.contains(&Control::Previous));
     assert!(!c.action(Intent::Control(s,Control::Previous),Instant::now()));
     assert!(c.action(Intent::Control(s,Control::Play),Instant::now()));
-    assert!(controls_in_card(&c).is_empty());
+    assert!(controls_in_card(&c).is_empty());assert!(layout::card(&c.model).1.seek.is_none());
     assert!(!c.action(Intent::Control(s,Control::Next),Instant::now()));
     wait(&mut c);
     assert_eq!(w.controls.load(Ordering::Acquire),1);
@@ -167,6 +167,7 @@ fn hung_native_request_times_out_without_waiting_or_retrying() {
 #[test]
 fn display_bounds_seek_and_locales_are_explicit() {
     let mut s=status("app".into());
+    player_seek_window(&s);
     let commands=layout::controls(&s).into_iter().map(|(_,c)|c).collect::<Vec<_>>();
     assert!(commands.contains(&Control::SeekMs(15_000)));
     assert!(commands.contains(&Control::SeekMs(45_000)));
@@ -182,7 +183,7 @@ fn display_bounds_seek_and_locales_are_explicit() {
     let ru:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap();
     let a=en["musicPreview"].as_object().unwrap();let b=ru["musicPreview"].as_object().unwrap();
     assert_eq!(a.keys().collect::<Vec<_>>(),b.keys().collect::<Vec<_>>());
-    assert_eq!(a.len(),128);
+    assert_eq!(a.len(),129);
     assert!(a.values().chain(b.values()).all(|v|v.as_str().is_some_and(|s|!s.is_empty())));
 }
 
@@ -286,3 +287,4 @@ fn observation_auto_status_is_bounded_and_failure_stops_sampling() {
 #[path="tests/helper.rs"] mod helper;
 
 #[path="tests/background.rs"] mod background;
+#[path="tests/seek.rs"] mod seek; use seek::player_seek_window;
