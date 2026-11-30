@@ -20,7 +20,7 @@ struct Fake {
 }
 fn status(source:String)->MediaStatus {
     MediaStatus{source,title:"Track".into(),artist:"Artist".into(),album:"Album".into(),
-        playback:"paused",position_ticks:300_000_000,min_seek_ticks:0,max_seek_ticks:600_000_000,track_timing:akula_music::external::TrackTiming::new(0,900_000_000),
+        playback:"paused",position_ticks:300_000_000,min_seek_ticks:0,max_seek_ticks:600_000_000,track_timing:akula_music::external::TrackTiming::new(0,900_000_000),artwork:akula_music::external::Artwork::new(2,2,vec![128;16]),
         capabilities:Capabilities{play:true,pause:true,next:true,previous:false,seek:true}}
 }
 impl Backend for Fake {
@@ -184,7 +184,7 @@ fn display_bounds_seek_and_locales_are_explicit() {
     let ru:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap();
     let a=en["musicPreview"].as_object().unwrap();let b=ru["musicPreview"].as_object().unwrap();
     assert_eq!(a.keys().collect::<Vec<_>>(),b.keys().collect::<Vec<_>>());
-    assert_eq!(a.len(),131);
+    assert_eq!(a.len(),132);
     assert!(a.values().chain(b.values()).all(|v|v.as_str().is_some_and(|s|!s.is_empty())));
 }
 
