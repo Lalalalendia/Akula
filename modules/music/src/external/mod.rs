@@ -1,5 +1,5 @@
 //! Explicit external media session selection; no claim of rendered audio.
-use std::fmt; pub mod ipc; pub mod observation; pub mod worker; mod timeline; pub use timeline::{TrackTiming,seek_ticks};
+use std::fmt; pub mod ipc; pub mod observation; pub mod worker; mod timeline; pub use timeline::{TrackTiming,seek_ticks}; mod artwork; pub use artwork::Artwork;
 pub const MAX_SESSIONS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,5 +72,5 @@ pub struct MediaStatus {
     pub min_seek_ticks:i64,
     pub max_seek_ticks:i64,
     pub capabilities:Capabilities,
-    pub track_timing:Option<TrackTiming>,
+    pub track_timing:Option<TrackTiming>, pub artwork:Option<Artwork>,
 }
