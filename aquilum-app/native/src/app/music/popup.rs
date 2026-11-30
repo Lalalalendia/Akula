@@ -3,7 +3,7 @@ use super::super::{App,Popup};
 use crate::ui::{dialog::{self,DialogAnswer},widgets::Pressed};
 use masonry::{app::RenderRoot,core::{ErasedAction,WidgetId}};
 use std::time::Instant;
-mod tick; mod parking; mod search; mod export; mod opening; mod seek;
+mod tick; mod parking; mod mini; mod rail; mod search; mod export; mod opening; mod seek;
 
 impl App {
     pub(in super::super) fn on_music_action(&mut self,root:&mut RenderRoot,id:WidgetId,action:&ErasedAction,
@@ -25,7 +25,7 @@ impl App {
             && let Some((_,command))=popup.ids.actions.iter().find(|(widget,_)|*widget==id)
         {
             match *command {
-                Action::Background=>{self.park_music(root,popup);return;}
+                Action::Background|Action::Mini=>{let mini=matches!(*command,Action::Mini);self.park_music(root,popup,mini);return;}
                 Action::OpenOfficial=>{crate::system::open_url("https://music.yandex.ru/");}
                 Action::Export(format)=>popup.export_history(root,format),
                 Action::Worker(intent)=>{

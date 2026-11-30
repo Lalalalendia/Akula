@@ -1,40 +1,36 @@
-//! Explicit transfer of the single recording controller out of the dialog.
-use super::{controller::Controller,history::Phase,model::Model};
+//! One controller is transferred out of the dialog, either for explicit
+//! recording or a visible mini-player. Neither mode creates another helper.
+use super::{controller::Controller,mini};
 use std::time::Instant;
 
-#[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub(super) enum RailState {Recording,Draining,Stopped}
-
-pub(super) fn can_park(model:&Model)->bool {
-    model.idle() && model.observing && model.history.phase==Phase::Recording
-        && model.selected.as_ref().is_some_and(|s|s.approved)
-}
+mod player;
+mod rail;
+pub(super) use player::can_mini;
+pub(super) use rail::{can_park,RailState};
 
 #[derive(Default)]
-pub(in super::super) struct Background(Option<Controller>);
+pub(in super::super) struct Background {
+    controller:Option<Controller>,
+    mini:bool,
+    ids:Option<mini::Ids>,
+}
 impl Background {
-    /// Transfer the exact selected session and history writer; never open a
-    /// second session, restart a lost one or enable persistent observation.
     pub(super) fn park(&mut self,mut controller:Controller)->Result<(),Controller> {
-        if self.0.is_some() || !can_park(&controller.model){return Err(controller);}
-        controller.set_foreground_live(false,Instant::now());self.0=Some(controller);Ok(())
+        if self.controller.is_some() || !can_park(&controller.model){return Err(controller);}
+        controller.set_foreground_live(false,Instant::now());self.controller=Some(controller);Ok(())
     }
-    pub(super) fn take(&mut self)->Option<Controller> {self.0.take()}
-    #[cfg(test)] pub(super) fn committed(&self)->Option<i64> {self.0.as_ref().map(|c|c.model.history.committed)}
-    pub(super) fn state(&self)->Option<RailState> {
-        self.0.as_ref().map(|c| {
-            if c.model.observing {RailState::Recording}
-            else if c.history_busy(){RailState::Draining}
-            else {RailState::Stopped}
-        })
+    pub(super) fn take(&mut self)->Option<Controller> {
+        self.mini=false;self.ids=None;self.controller.take()
     }
+    pub(super) fn has_mini(&self)->bool {self.mini}
+    #[cfg(test)] pub(super) fn committed(&self)->Option<i64> {self.controller.as_ref().map(|c|c.model.history.committed)}
     pub(super) fn deadline(&self)->Option<Instant> {
-        self.0.as_ref().and_then(Controller::deadline)
+        self.controller.as_ref().and_then(Controller::deadline)
     }
     pub(super) fn poll(&mut self,now:Instant)->bool {
         let before=self.state();
-        if let Some(c)=self.0.as_mut(){c.poll(now);}
-        self.state()!=before
+        let changed=self.controller.as_mut().is_some_and(|c|c.poll(now));
+        (self.mini && changed) || self.state()!=before
     }
     /// Stop collecting before app shutdown. A process exit is not a
     /// durable acknowledgment for any remaining in-flight SQLite receipt.
