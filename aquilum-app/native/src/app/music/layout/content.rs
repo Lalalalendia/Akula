@@ -8,7 +8,6 @@ pub(super) fn body(model:&Model,ids:&mut Ids)->Flex {
     let mut body=body.with_fixed(label(&t("musicPreview.description")))
         .with_fixed(button(&t("musicPreview.openOfficial"),Action::OpenOfficial,ids))
         .with_fixed(label(&t(model.notice.key())));
-    body=browse::offer(maintenance::section(reports::section(observation::summary(body,model),model,ids),model,ids),model,ids);
     if model.pending.is_some() {
         body=body.with_fixed(label(&t("musicPreview.waiting")));
     }
@@ -21,9 +20,7 @@ pub(super) fn body(model:&Model,ids:&mut Ids)->Flex {
             body=body.with_fixed(label(&format!("{}: {}",t(key),safe(value))));
         }
         body=body.with_fixed(label(&format!("{} · {}",t(playback_key(s.playback)),observation::position(s.position_ticks))));
-        body=observation::toggle(body,model,selected,ids);
         if model.idle() {
-            body=body.with_fixed(button(&t("musicPreview.refresh"),Action::Worker(Intent::Status(selected.token)),ids));
             if !selected.approved {
                 body=body.with_fixed(label(&t("musicPreview.confirmHint")))
                     .with_fixed(button(&t("musicPreview.confirm"),Action::Worker(Intent::Confirm(selected.token)),ids));
@@ -32,6 +29,7 @@ pub(super) fn body(model:&Model,ids:&mut Ids)->Flex {
                     body=body.with_fixed(button(&t(key),Action::Worker(Intent::Control(selected.token,cmd)),ids));
                 }
             }
+            body=body.with_fixed(button(&t("musicPreview.refresh"),Action::Worker(Intent::Status(selected.token)),ids));
         }
     } else if model.idle() && let Some((listing,names))=&model.listing {
         if names.is_empty(){body=body.with_fixed(label(&t("musicPreview.empty")));}
@@ -39,5 +37,6 @@ pub(super) fn body(model:&Model,ids:&mut Ids)->Flex {
             body=body.with_fixed(button(&format!("{}: {}",i+1,safe(name)),Action::Worker(Intent::Select(*listing,i)),ids));
         }
     }
-    body
+    if let Some(selected)=model.selected.as_ref(){body=observation::toggle(body,model,selected,ids);}
+    browse::offer(maintenance::section(reports::section(observation::summary(body,model),model,ids),model,ids),model,ids)
 }
