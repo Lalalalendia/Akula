@@ -16,8 +16,8 @@ pub(super) fn status(mut meta:Flex,model:&Model,ids:&mut Ids)->Flex {
     let key=match model.history.phase {
         Phase::Unavailable|Phase::Idle=>return meta,
         Phase::Opening=>"musicPreview.historyOpening",
-        Phase::Recording=>"musicPreview.historyRecording",
-        Phase::Draining=>"musicPreview.miniHideDraining",
+        Phase::Recording=>"musicPreview.miniRecording",
+        Phase::Draining=>"musicPreview.miniDraining",
         Phase::Saved=>"musicPreview.historySaved",
         Phase::Failed=>"musicPreview.historyFailed",
     };
