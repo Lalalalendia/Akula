@@ -81,6 +81,7 @@ function Find-CodeCopyButtons {
 }
 
 $proc = $null
+$musicChild = $null
 try {
     $arguments = '--vault "{0}" --data-dir "{1}" --open "{2}" --focus' -f $VaultPath, $DataDir, $note
     $proc = Start-Process -FilePath $installedExe -ArgumentList $arguments -PassThru
@@ -256,6 +257,22 @@ try {
         }
         $musicInvoke = $music[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
         ([System.Windows.Automation.InvokePattern]$musicInvoke).Invoke()
+        if ($env:AKULA_EXPECT_MUSIC_HELPER -eq '1') {
+            $expectedHelper = Join-Path (Split-Path -Parent $ExePath) 'akula-music.exe'
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            do {
+                $children = @(Get-CimInstance Win32_Process -Filter "Name = 'akula-music.exe' AND ParentProcessId = $($proc.Id)")
+                if ($children.Count -gt 1) { throw 'More than one music helper child' }
+                if ($children.Count -eq 1) {
+                    if ($children[0].ExecutablePath -ne $expectedHelper) { throw 'Unexpected music helper image path' }
+                    $musicChild = Get-Process -Id $children[0].ProcessId -ErrorAction Stop
+                    $null = $musicChild.Handle
+                    break
+                }
+                Start-Sleep -Milliseconds 100
+            } while ([DateTime]::UtcNow -lt $deadline)
+            if ($null -eq $musicChild) { throw 'Installed Music did not launch its bound helper' }
+        }
         $official = @()
         for ($poll = 0; $poll -lt 80; $poll++) {
             try { $official = @(Find-CodeCopyButtons -Root $root -LocalizedNames $officialNames) }
@@ -282,5 +299,11 @@ try {
             }
         }
         $proc.Dispose()
+    }
+    if ($null -ne $musicChild) {
+        try {
+            if (!$musicChild.WaitForExit(10000)) { throw 'Installed music helper survived host exit' }
+            Write-Host 'AKULA_INSTALLED_MUSIC_HELPER_REAP_PASS exact_child=1'
+        } finally { $musicChild.Dispose() }
     }
 }

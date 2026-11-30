@@ -31,6 +31,11 @@ if (!(Test-Path -LiteralPath $binary) -or !(Test-Path -LiteralPath $lock)) {
 $setupHash = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 $binaryHash = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
 $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash.ToLowerInvariant()
+$music = Join-Path $env:GITHUB_WORKSPACE '.artifacts/cargo-native/release/akula-music.exe'
+$pdf = Join-Path $env:GITHUB_WORKSPACE '.artifacts/cargo-native/release/shiva-pdf-preview.exe'
+$musicHash = (Get-FileHash -LiteralPath $music -Algorithm SHA256).Hash.ToLowerInvariant()
+$musicBytes = (Get-Item -LiteralPath $music).Length
+if ($musicHash -cne $env:AKULA_MUSIC_HELPER_SHA256 -or $musicBytes -ne [long]$env:AKULA_MUSIC_HELPER_BYTES) { throw 'Music helper build identity drifted' }
 $manifest = [ordered]@{
   schema = 'akula-windows-beta-candidate-v1'
   actual_checkout_sha = $source
@@ -42,6 +47,9 @@ $manifest = [ordered]@{
   installer_bytes = [long]$setup.Length
   installer_sha256 = $setupHash
   compiled_executable_sha256 = $binaryHash
+  music_helper_sha256 = $musicHash
+  music_helper_bytes = [long]$musicBytes
+  pdf_sidecar_sha256 = (Get-FileHash -LiteralPath $pdf -Algorithm SHA256).Hash.ToLowerInvariant()
   cargo_lock_sha256 = $lockHash
   gui_persistence_smoke = 'passed'
   publication = 'CI artifact only; not a GitHub release'
@@ -57,6 +65,7 @@ $roundTrip = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
 if ($roundTrip.actual_checkout_sha -ne $source -or
     $roundTrip.installer_sha256 -ne $setupHash -or
     $roundTrip.compiled_executable_sha256 -ne $binaryHash -or
+    $roundTrip.music_helper_sha256 -ne $musicHash -or $roundTrip.music_helper_bytes -ne $musicBytes -or
     $roundTrip.installer_bytes -ne $setup.Length) {
   throw 'Candidate provenance manifest did not round-trip'
 }

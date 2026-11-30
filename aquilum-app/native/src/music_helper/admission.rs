@@ -61,10 +61,7 @@ fn pin_for_host(host: &Path, identity: ImageIdentity) -> io::Result<PinnedImage>
     Ok(PinnedImage { ancestors, root: pinned_root, image, path })
 }
 
-/// This function is not yet wired to runtime. In 08g the identity must come
-/// from the approved release build (not a mutable file beside the helper).
-/// The final process supervisor must retain and revalidate custody through
-/// exact image creation; ancestor checks alone do not eliminate every race.
+/// The candidate identity comes from the host build, never a sibling manifest.
 pub(crate) fn pin_current(identity: ImageIdentity) -> io::Result<PinnedImage> {
     if !version::supports_music(version::actual()?) {
         return Err(io::Error::new(io::ErrorKind::Unsupported, "music requires Windows 10 1809 or later"));
@@ -73,4 +70,5 @@ pub(crate) fn pin_current(identity: ImageIdentity) -> io::Result<PinnedImage> {
 }
 
 #[cfg(test)] #[path = "admission_tests.rs"] mod tests;
-#[cfg(test)] #[path = "handoff.rs"] mod handoff;
+#[cfg(any(test, feature = "music-control-preview"))] #[path = "handoff.rs"] mod handoff;
+#[cfg(feature = "music-control-preview")] pub(crate) use handoff::start_candidate;

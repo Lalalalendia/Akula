@@ -1,6 +1,6 @@
 //! Bound native requests; optional observation with explicit foreground/background admission.
 use super::model::{Intent, Model, Notice};
-use akula_music_wasapi_lab::external::worker::{ExternalWorker, Operation};
+use akula_music_wasapi_lab::external::worker::Operation;
 use std::time::{Duration,Instant};
 mod poll; mod recording; mod actions; mod maintenance; mod browse; mod export; mod delete; mod worker; use worker::Worker;
 use super::{history::History,reports::Reports,maintenance::Maintenance,browse::Browser};
@@ -17,7 +17,7 @@ pub(super) struct Controller {
 }
 impl Controller {
     pub(super) fn open(now:Instant)->Self {
-        match ExternalWorker::start_native() {
+        match Worker::start() {
             Ok(w)=>Self::with_worker(w,now),
             Err(_)=>Self{model:Model{notice:Notice::Unavailable,..Model::default()},
                 worker:None,schedule:None,started:None,next_sample:None,history:History::default(),reports:Reports::default(),maintenance:Maintenance::default(),browser:Browser::default()},
