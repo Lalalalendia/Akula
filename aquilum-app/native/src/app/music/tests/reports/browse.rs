@@ -127,3 +127,70 @@ fn history_browsing_is_refused_during_observation_and_clear_confirmation() {
     assert!(!c.model.observing);assert!(!dir.path().join("external-history.sqlite3").exists());
     drop(c);release_reader(dir.path());
 }
+
+
+#[test]
+fn export_uses_applied_filter_not_current_page_and_refuses_duplicate_job() {
+    use super::super::super::browse::ExportState;
+    use akula_music_storage::external::report::history::export::Format;
+    let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+    let dir=tempfile::tempdir().unwrap();
+    let mut db=ExternalHistory::open(&dir.path().join("external-history.sqlite3")).unwrap();
+    let id=db.begin("local").unwrap();
+    for seq in 1..=53 {db.append("local",id,row(seq,seq*1000,"track")).unwrap();}
+    db.append("local",id,row(54,54000,"other")).unwrap();drop(db);
+    let mut c=start(Arc::new(Witness::default()),None).with_history_directory(dir.path().to_path_buf());
+    assert!(act(&mut c,Browse::Open));settle(&mut c);
+    assert!(c.edit_history_search("track"));
+    let destination=dir.path().join("history.json");
+    assert!(!c.export_history(Format::Json,destination.clone(),Instant::now()));
+    assert!(act(&mut c,Browse::Search));settle(&mut c);
+    assert!(act(&mut c,Browse::Next));settle(&mut c);
+    assert_eq!(page(&c).entries.len(),25);
+    assert!(c.export_history(Format::Json,destination.clone(),Instant::now()));
+    assert!(!c.export_history(Format::Json,dir.path().join("duplicate.json"),Instant::now()));
+    assert!(!act(&mut c,Browse::Back));
+    assert!(!c.edit_history_search("other"));
+    let end=Instant::now()+Duration::from_secs(8);
+    while c.model.browser.export.busy() {
+        assert!(Instant::now()<end,"history export timeout");
+        c.poll(Instant::now());thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(c.model.browser.export,ExportState::Done(53));
+    let json:serde_json::Value=serde_json::from_slice(&std::fs::read(destination).unwrap()).unwrap();
+    let rows=json["observations"].as_array().unwrap();
+    assert_eq!(rows.len(),53);assert!(rows.iter().all(|r|r["title"]=="track"));
+    assert_eq!(page(&c).entries[0].key.seq,28);
+    assert!(act(&mut c,Browse::Back));settle(&mut c);
+    drop(c);release_reader(dir.path());
+}
+
+use super::super::super::browse::export::{Cancel,save};
+use akula_music_storage::external::report::history::{Filter,export::Format};
+fn filter()->Filter {Filter{lo_ms:0,hi_ms:1000,source:None,field:Field::Any,search:String::new()}}
+#[test]
+fn pre_cancellation_and_collision_never_replace_destination() {
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("export.json");
+    std::fs::write(&path,"keep").unwrap();
+    let cancel=Cancel::default();
+    assert!(save(dir.path(),"local",filter(),Format::Json,&path,&cancel).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(),"keep");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(),1);
+    let fresh=dir.path().join("fresh.json");
+    let cancel=Cancel::default();assert!(cancel.cancel());
+    assert!(save(dir.path(),"local",filter(),Format::Json,&fresh,&cancel).is_err());
+    assert!(!fresh.exists());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(),1);
+}
+#[test]
+fn completed_publication_wins_late_cancellation() {
+    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("empty.csv");
+    let cancel=Cancel::default();
+    assert_eq!(save(dir.path(),"local",filter(),Format::Csv,&path,&cancel).unwrap().rows,0);
+    assert!(path.exists());assert!(!cancel.cancel());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(),1);
+    assert!(save(dir.path(),"local",filter(),Format::Csv,&dir.path().join("external-history.sqlite3"),&Cancel::default()).is_err());
+}
+
+#[path="browse/grouped.rs"] mod grouped;
