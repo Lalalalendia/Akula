@@ -28,8 +28,8 @@ fn fields()->[(Field,&'static str);4] {
 }
 pub(super) fn section(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
     let v=&model.browser;
-    body=body.with_fixed(label(&t("musicPreview.historyTitle")))
-        .with_fixed(label(&t("musicPreview.historyExplanation")));
+    body=body.with_fixed(label(&t("musicPreview.historyTitle")));
+    if !v.grouped {body=body.with_fixed(label(&t("musicPreview.historyExplanation")));}
     if v.export.busy(){return export::running(body,v.export,ids);}
     if !v.editable() {
         let key=if v.phase==Phase::Closing{"musicPreview.historyClosing"}else{"musicPreview.historyReading"};
