@@ -1,5 +1,5 @@
 //! Read-only pages of committed external-player observation receipts.
-mod query;
+mod query; pub mod export; pub mod groups;
 
 use super::{ReportError,snapshot};
 use crate::{StoreError,valid_text};

@@ -3,12 +3,9 @@
 mod allocate; #[cfg(test)] mod writer_lease;
 #[cfg(feature = "playback-adapter")] mod playback;
 #[cfg(all(windows, feature = "playback-adapter"))] mod local;
-
 use crate::{Store, StoreError};
-#[cfg(feature = "playback-adapter")]
-use crate::tracking::TrackingError;
-#[cfg(feature = "playback-adapter")]
-use akula_music_wasapi_lab::output_worker::PlaybackError;
+#[cfg(feature = "playback-adapter")] use crate::tracking::TrackingError;
+#[cfg(feature = "playback-adapter")] use akula_music_wasapi_lab::output_worker::PlaybackError;
 use std::{fs::{self, File, OpenOptions, TryLockError}, io, num::NonZeroU64, path::{Path, PathBuf}, sync::Arc};
 
 const DB_NAME: &str = "history.sqlite3";
@@ -20,8 +17,7 @@ pub enum HistoryError {
     Io(io::Error),
     Store(StoreError),
     Invalid,
-    #[cfg(feature = "playback-adapter")]
-    Output(PlaybackError),
+    #[cfg(feature = "playback-adapter")] Output(PlaybackError),
     #[cfg(feature = "playback-adapter")]
     Tracking(TrackingError),
 }

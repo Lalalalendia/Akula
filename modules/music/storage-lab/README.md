@@ -44,6 +44,8 @@ maintenance, raw exact history and its writer remain available without a
 normal dependency on the WASAPI crate. Only the two audio-adapter integration
 targets require the default feature; the managed writer lease unit test still
 runs in both configurations. No schema or lockfile change is intended.
+The native app keeps its existing dependency selection until the helper-host
+cutover, so this change does not require a new application lock resolution.
 The existing Linux and Windows music lanes test both configurations and reject
 a WASAPI dependency in the normal storage-only graph. This is a dependency
 boundary, not proof of Win7 installed compatibility or live Yandex access.

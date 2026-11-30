@@ -8,16 +8,12 @@ mod open;
 mod frames;
 mod outcome;
 mod ownership;
-pub mod writer;
-#[cfg(feature = "playback-adapter")]
-pub mod tracking;
-pub mod managed; pub mod external;
+pub mod writer; pub mod managed; pub mod external;
+#[cfg(feature = "playback-adapter")] pub mod tracking;
 pub use frames::{FrameProgress, FrameReceipt, FrameTotals};
 pub use progress::Progress;
 
 use rusqlite::{Connection, named_params};
-
-// Storage is separate from the dependency-free audio domain.
 
 const APPLICATION_ID: i64 = 1095454037;
 const VERSION: i64 = 3;

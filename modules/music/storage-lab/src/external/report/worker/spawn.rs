@@ -3,7 +3,7 @@ use super::super::{Report,ReportError,read_report,dashboard::{Dashboard,read_das
 use crate::valid_text;
 use std::{path::{Path,PathBuf},sync::mpsc,thread};
 
-mod lease; mod history; use lease::Lease;
+mod lease; mod history; mod browser; use lease::Lease; pub use browser::{HistoryReply,HistoryTask};
 
 impl ReportReader<Report> {
     /// Opening a reader does not access the filesystem or create history.
