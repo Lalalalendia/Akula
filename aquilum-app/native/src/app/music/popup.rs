@@ -12,7 +12,7 @@ impl App {
         if popup.edit_search(root,id,action){self.popup=Some(Popup::Music(popup));return;} let pressed=action.downcast_ref::<Pressed>().is_some();
         let close=(id==popup.layer && action.downcast_ref::<DialogAnswer>()==Some(&DialogAnswer::Cancel))
             || (id==popup.ids.close && pressed);
-        if close { if popup.controller.model.maintenance.running() || popup.controller.model.browser.export.busy(){self.popup=Some(Popup::Music(popup));return;}
+        if close { if popup.controller.model.maintenance.running() || popup.controller.model.browser.close_blocked(){self.popup=Some(Popup::Music(popup));return;}
             if popup.closing || !popup.controller.history_busy() {
                 dialog::close(root,popup.layer);
                 return;

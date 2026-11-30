@@ -16,7 +16,7 @@ impl Browser {
             }
             self.close();return true;
         }
-        if self.view.export.busy() {return self.poll_export(now);}
+        if self.view.close_blocked() {return self.poll_mutation(now);}
         if let Some(request)=self.pending.take() {
             if self.reader.is_none() {
                 let Some(dir)=self.directory.clone() else{return self.failed();};
