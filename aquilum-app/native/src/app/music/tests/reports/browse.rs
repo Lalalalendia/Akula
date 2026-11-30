@@ -194,3 +194,5 @@ fn completed_publication_wins_late_cancellation() {
 }
 
 #[path="browse/grouped.rs"] mod grouped;
+
+#[path="browse/deletion.rs"] mod deletion;

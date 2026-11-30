@@ -20,6 +20,6 @@ pub(super) fn render(mut body:Flex,v:&View,ids:&mut Ids)->Flex {
     body=body.with_fixed(NewWidget::new(nav));
     if v.grouped {
         if let Some(page)=v.groups.as_ref(){body=grouped::render(body,page);}
-    }else if let Some(page)=v.page.as_ref(){body=rows::render(body,page);}
+    }else if let Some(page)=v.page.as_ref(){body=rows::render(body,page,ids);}
     body
 }

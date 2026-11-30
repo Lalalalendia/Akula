@@ -31,7 +31,7 @@ pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
         .with(Gap::new(Length::px(size::SPACE_8)))
         .with(Padding::all(Length::px(size::DIALOG_PADDING))));
     let card=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_fixed(header(&title(),if model.maintenance.running() || model.browser.export.busy(){None}else{Some(close)}))
+        .with_fixed(header(&title(),if model.maintenance.running() || model.browser.close_blocked(){None}else{Some(close)}))
         .with(NewWidget::new(ScrollArea::new(body)),1.0);
     (NewWidget::new(card),ids)
 }

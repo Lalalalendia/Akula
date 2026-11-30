@@ -1,6 +1,6 @@
 //! Durable, approximate external-player history in a separate SQLite file.
 //! No playback, network, automatic observation or actual-audio claims.
-mod append;
+mod append; mod schema;
 mod query; pub mod writer; pub mod report;
 
 use crate::{StoreError,valid_text};
@@ -8,7 +8,7 @@ use rusqlite::{Connection,TransactionBehavior,params};
 use std::{path::Path,time::Duration};
 
 const APPLICATION_ID:i64=1095454038;
-const VERSION:i64=1;
+const VERSION:i64=2;
 pub const MAX_ESTIMATED_MS:i64=8000;
 
 pub struct ExternalHistory {
@@ -68,10 +68,10 @@ impl ExternalHistory {
                     if objects!=0 {return Err(StoreError::ForeignDatabase);}
                     tx.execute_batch(include_str!("schema.sql"))?;
                 }
-                (APPLICATION_ID,VERSION)=>{},
+                (APPLICATION_ID,1|VERSION)=>{},
                 _=>return Err(StoreError::ForeignDatabase),
             }
-            tx.commit()?;
+            schema::migrate(&tx)?;tx.commit()?;
         }
         let mode:String=conn.query_row("PRAGMA journal_mode=WAL",[],|r|r.get(0))?;
         if !mode.eq_ignore_ascii_case("wal") {return Err(StoreError::ForeignDatabase);}

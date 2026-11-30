@@ -1,5 +1,5 @@
 use super::{ReportError};
-use super::super::{APPLICATION_ID,VERSION};
+use super::super::schema;
 use crate::StoreError;
 use rusqlite::{Connection,OpenFlags};
 use std::{fs,io,path::Path,time::Duration};
@@ -23,7 +23,7 @@ pub(super) fn read<T>(directory:&Path,query:impl FnOnce(&Connection)->Result<T,R
     let tx=conn.transaction()?;
     let app:i64=tx.pragma_query_value(None,"application_id",|r|r.get(0))?;
     let version:i64=tx.pragma_query_value(None,"user_version",|r|r.get(0))?;
-    if (app,version)!=(APPLICATION_ID,VERSION){return Err(StoreError::ForeignDatabase.into());}
+    if !schema::readable(app,version){return Err(StoreError::ForeignDatabase.into());}
     let result=query(&tx)?;
     tx.commit()?;
     Ok(Some(result))
