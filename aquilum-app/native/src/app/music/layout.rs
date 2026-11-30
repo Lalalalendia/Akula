@@ -58,8 +58,7 @@ pub(super) fn controls(s:&MediaStatus)->Vec<(&'static str,Control)> {
         if s.capabilities.permits(cmd){items.push((key,cmd));}
     }
     if let Some((lo,hi,pos))=player::seek_window(s) {
-        // Relative UI controls stop at the reported legal boundary; the
-        // actual worker still strictly validates the explicit target.
+        // Clamp the UI target; the worker independently validates it.
         let back=pos.saturating_sub(15_000).max(lo);
         let forward=pos.saturating_add(15_000).min(hi);
         if back<pos {items.push(("musicPreview.back15",Control::SeekMs(back)));}
