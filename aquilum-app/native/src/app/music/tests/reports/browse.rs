@@ -193,4 +193,4 @@ fn completed_publication_wins_late_cancellation() {
     assert!(save(dir.path(),"local",filter(),Format::Csv,&dir.path().join("external-history.sqlite3"),&Cancel::default()).is_err());
 }
 
-mod grouped;
+#[path="browse/grouped.rs"] mod grouped;
