@@ -73,4 +73,4 @@ pub(crate) fn pin_current(identity: ImageIdentity) -> io::Result<PinnedImage> {
 }
 
 #[cfg(test)] #[path = "admission_tests.rs"] mod tests;
-#[cfg(test)] #[path = "handoff.rs"] mod handoff;
+#[path = "handoff.rs"] pub(crate) mod handoff;
