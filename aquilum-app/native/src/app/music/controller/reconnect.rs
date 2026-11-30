@@ -18,8 +18,11 @@ impl Controller {
             && self.schedule.is_none() && self.started.is_none() && !self.history_busy()
     }
     fn can_relist(&self)->bool {
-        self.worker.is_some() && self.model.idle() && self.model.notice==Notice::RequestFailed
-            && self.model.listing.is_none() && self.model.selected.is_none()
+        let lost=self.model.notice==Notice::RequestFailed && self.model.listing.is_none();
+        let still_empty=self.recovery.attempts>0 && self.model.listing.as_ref()
+            .is_some_and(|(_,names)|names.is_empty());
+        self.worker.is_some() && self.model.idle() && (lost || still_empty)
+            && self.model.selected.is_none()
             && !self.model.observing && !self.model.history.busy() && !self.history_busy()
             && !self.model.maintenance.locked() && !self.model.browser.active()
             && self.schedule.is_none() && self.started.is_none()
@@ -47,7 +50,9 @@ impl Controller {
         self.sync_recovery(now);changed
     }
     pub(super) fn sync_recovery(&mut self,now:Instant) {
-        if !self.live.foreground || (self.model.ready && self.model.listing.is_some()) {
+        let listed=self.model.ready && self.model.listing.as_ref()
+            .is_some_and(|(_,names)|!names.is_empty() || self.recovery.attempts==0);
+        if !self.live.foreground || listed {
             self.recovery=Recovery::default();return;
         }
         if self.can_restart() || self.can_relist() {

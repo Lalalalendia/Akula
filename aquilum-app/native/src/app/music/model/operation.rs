@@ -2,13 +2,13 @@ use super::{Model,Intent,Notice};
 use akula_music::external::{Control,seek_ticks,worker::Operation};
 
 impl Model {
-    pub(super) fn can_reconnect(&self)->bool {
+    pub(in super::super) fn can_reconnect(&self)->bool {
         !self.ready && self.pending.is_none() && !self.observing && !self.history.busy()
             && !self.maintenance.locked() && !self.browser.active()
             && matches!(self.notice,Notice::Unavailable|Notice::TimedOut)
     }
 
-    pub(super) fn operation(&self, intent:Intent)->Option<Operation> {
+    pub(in super::super) fn operation(&self, intent:Intent)->Option<Operation> {
         if !self.idle() {return None;}
         match intent {
             Intent::List=>Some(Operation::List),

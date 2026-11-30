@@ -29,7 +29,8 @@ pub(super) fn after_timeout(c:&mut Controller,old:Token,old_witness:&Witness) {
     }
     assert!(c.deadline().is_none());
     assert!(!c.poll_with(at+Duration::from_secs(60),||panic!("unbounded recovery")));
-    // Manual retry starts a new bounded cycle.
+    // Manual retry starts a new bounded cycle at the actual clock.
+    let at=Instant::now();
     assert!(c.reconnect_with(at,||Err(())));
     assert_eq!(c.deadline(),Some(at+Duration::from_secs(1)));
     let fresh=Arc::new(Witness::default());
