@@ -1,6 +1,6 @@
 //! Local opt-in persistence, one unacknowledged receipt at a time.
 use akula_music_storage::external::{Observation,writer::{ExternalWriter,OwnedObservation,State,WriterError}};
-use akula_music_wasapi_lab::external::MediaStatus;
+use akula_music::external::MediaStatus;
 use std::{path::PathBuf,time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
 
 const CHECK:Duration=Duration::from_millis(100);

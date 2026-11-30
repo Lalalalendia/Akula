@@ -1,8 +1,8 @@
 //! Exercise the real Controller/model/layout against the actual portable IPC client.
 use super::*;
-use akula_music_wasapi_lab::external::{
+use akula_music::external::{
     ipc::{self, Command, Reply, Response, supervisor::{Owner, Supervisor, Transport}},
-    worker::HelperWorker,
+    worker::helper::HelperWorker,
 };
 use std::io::{self, Cursor, Read, Write};
 use std::sync::{Mutex, Condvar};

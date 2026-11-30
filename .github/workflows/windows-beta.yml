@@ -71,10 +71,13 @@ jobs:
 
       - name: Install pinned NSIS packager
         run: cargo install cargo-packager --version 0.11.8 --locked
-      - name: Build local-only native application
+      - name: Build bound music helper and local-only native application
+        shell: pwsh
         working-directory: aquilum-app
-        # Modern Windows NSIS candidate only; the Win7 signed publisher stays on its audited features.
-        run: cargo build --release --locked -p aquilum-native --features installed,music-control-preview
+        run: |
+          ../scripts/prepare-windows-music-beta.ps1
+          cargo build --release --locked -p aquilum-native --features installed,music-control-preview
+          if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
       - name: Verify Windows Credential Manager with synthetic isolated credentials
         shell: pwsh
         working-directory: aquilum-app
@@ -106,7 +109,7 @@ jobs:
           $dist = Join-Path $env:GITHUB_WORKSPACE 'dist'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item (Join-Path $release 'aquilum-native.exe') (Join-Path $release 'akula-app.exe') -Force
-          cargo packager -p aquilum-native --release --formats nsis --config native/packaging/akula-windows.json --out-dir $dist
+          cargo packager -p aquilum-native --release --formats nsis --config native/packaging/akula-windows-music-beta.json --out-dir $dist
           if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed" }
           $setup = @(Get-ChildItem $dist -Filter '*-setup.exe')
           if ($setup.Count -ne 1) { throw "Expected one Akula NSIS package; found $($setup.Count)" }
@@ -121,6 +124,7 @@ jobs:
         shell: pwsh
         env:
           AKULA_EXPECT_INSTALLED_MUSIC: '1'
+          AKULA_EXPECT_MUSIC_HELPER: '1'
         run: ./scripts/test-windows-beta.ps1
       # Provenance is recorded only after the installed UIA/edit/reopen test.
       # The Git checkout can be a synthetic PR integration commit, not branch HEAD.

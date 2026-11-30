@@ -1,6 +1,6 @@
 use super::{Model,Notice,Selected};
-use akula_music_wasapi_lab::external::MAX_SESSIONS;
-use akula_music_wasapi_lab::external::worker::{Operation,Reply,Response};
+use akula_music::external::MAX_SESSIONS;
+use akula_music::external::worker::{Operation,Reply,Response};
 
 impl Model {
     /// One status read after a control; failed or mismatched replies never authorize a target.

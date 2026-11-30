@@ -51,6 +51,14 @@ $built = Join-Path $env:GITHUB_WORKSPACE '.artifacts\cargo-native\release\akula-
 if ((Get-FileHash $exe).Hash -ne (Get-FileHash $built).Hash) { throw 'Installed binary does not match built Akula' }
 Assert-LegacyUntouched
 
+if ($env:AKULA_EXPECT_MUSIC_HELPER -eq '1') {
+  $musicHelper = Join-Path $akulaInstall 'akula-music.exe'
+  if (!(Test-Path -LiteralPath $musicHelper -PathType Leaf) -or
+      (Get-Item -LiteralPath $musicHelper).Length -ne [long]$env:AKULA_MUSIC_HELPER_BYTES -or
+      (Get-FileHash -LiteralPath $musicHelper -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:AKULA_MUSIC_HELPER_SHA256) {
+    throw 'Installed music helper differs from the host-bound build identity'
+  }
+}
 # Verify the *installed* companion is the exact compiled pinned Shiva binary;
 # this is an integration test, not a downloadable or user-run converter script.
 $sidecar = Join-Path $akulaInstall 'shiva-pdf-preview.exe'
@@ -339,6 +347,7 @@ for ($i = 0; $i -lt 30 -and ((Test-Path $exe) -or (Test-Path $akulaRegistry)); $
   Start-Sleep -Seconds 1
 }
 if (Test-Path $exe) { throw 'Akula executable remains after uninstall' }
+if ($env:AKULA_EXPECT_MUSIC_HELPER -eq '1' -and (Test-Path -LiteralPath $musicHelper)) { throw 'Music helper remains after uninstall' }
 if (Test-Path $akulaRegistry) { throw 'Akula uninstall registry key remains' }
 if (!(Test-Path $state)) { throw 'Uninstall removed Akula user state' }
 if ((Get-FileHash -LiteralPath $note).Hash -ne $savedHash) { throw 'Uninstall changed the edited local document' }

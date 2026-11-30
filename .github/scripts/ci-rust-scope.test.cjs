@@ -657,7 +657,13 @@ test('modern installed music preview is scoped and gated without changing Win7 p
   const lane=yaml.split('  music-windows:\n')[1].split('\n  checks:\n')[0];
   const manifest=fs.readFileSync(path.join(__dirname,'../../aquilum-app/native/Cargo.toml'),'utf8');
   const script=fs.readFileSync(path.join(__dirname,'../../modules/music/wasapi-lab/scripts/package-windows-preview.ps1'),'utf8');
-  assert.match(manifest,/music-control-preview = \["dep:akula-music-wasapi-lab", "dep:akula-music-storage"\]/);
+  assert.match(manifest,/music-control-preview = \["dep:akula-music", "dep:akula-music-wasapi-lab", "dep:akula-music-storage"\]/);
+  assert.match(manifest,/akula-music-storage = \{[^\n]*default-features = false \}/);
+  for (const name of ["model.rs","model/receive.rs","layout.rs","history.rs","controller/poll.rs"]) {
+    const source=fs.readFileSync(path.join(__dirname,"../../aquilum-app/native/src/app/music",name),"utf8");
+    assert.match(source,/akula_music::external/,name);
+    assert.doesNotMatch(source,/akula_music_wasapi_lab/,name);
+  }
   assert.ok(yaml.includes("modules/music/storage-lab/src/"));
   assert.doesNotMatch(manifest.match(/^installed = .*$/m)[0],/music/);
   assert.ok(yaml.includes('music_preview_required: $'+'{{ steps.scope.outputs.music_preview_required }}'));

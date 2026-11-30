@@ -1,6 +1,6 @@
 use super::{controller::Controller,layout::{self,Action},model::{Intent,Notice}};
-use akula_music_wasapi_lab::external::{Capabilities,Control,MediaStatus,ProbeError};
-use akula_music_wasapi_lab::external::worker::{Backend,ExternalWorker,Fault,Token};
+use akula_music::external::{Capabilities,Control,MediaStatus,ProbeError};
+use akula_music::external::worker::{Backend,Fault,Token}; use akula_music_wasapi_lab::external::worker::ExternalWorker;
 use std::{sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering},mpsc},thread,time::{Duration,Instant}};
 
 #[derive(Default)]

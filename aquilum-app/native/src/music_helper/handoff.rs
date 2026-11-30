@@ -1,13 +1,12 @@
-//! Non-shipping suspended-image handoff witness. No arbitrary program or arguments.
-//! The caller retains PinnedImage across creation, verification and child exit.
-//! Production Job Object, restricted IPC handles and release identity are not here.
-#[path = "handoff_process.rs"] mod process;
-#[path = "handoff_tests.rs"] mod tests; #[path = "handoff_stdio.rs"] mod stdio;
+//! Exact suspended-image handoff; hold image and directory identities.
+#[cfg(test)] #[path = "handoff_process.rs"] mod process;
+#[cfg(test)] #[path = "handoff_tests.rs"] mod tests; #[path = "handoff_stdio.rs"] mod stdio;
+#[cfg(feature = "music-control-preview")] #[path = "runtime.rs"] mod runtime;
 
 use super::{PinnedImage, checked_open, check_ancestors, denied};
 use super::identity::same_file;
-use process::Suspended;
-use std::{io, path::Path};
+#[cfg(test)] use process::Suspended;
+use std::{io, path::Path}; #[cfg(feature = "music-control-preview")] pub(crate) use runtime::start_candidate;
 
 fn revalidate(pins: &PinnedImage) -> io::Result<()> {
     let root = pins.path.parent().ok_or_else(|| denied("missing pinned root"))?;
@@ -30,7 +29,7 @@ fn check_process_image(pins: &PinnedImage, observed: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn create(pins: &PinnedImage) -> io::Result<Suspended> {
+#[cfg(test)] fn create(pins: &PinnedImage) -> io::Result<Suspended> {
     revalidate(pins)?;
     let process = Suspended::create(&pins.path)?;
     // No application code is resumed on an unverified image.
@@ -39,9 +38,8 @@ fn create(pins: &PinnedImage) -> io::Result<Suspended> {
     Ok(process)
 }
 
-/// Deliberately use the real helper's rejected argv path: no pipes are
-/// inherited, no WinRT session is opened. This is only an image-start witness.
-fn run_rejected_argv(pins: &PinnedImage) -> io::Result<u32> {
+/// The real helper deliberately rejects this witness argument before media access.
+#[cfg(test)] fn run_rejected_argv(pins: &PinnedImage) -> io::Result<u32> {
     let process = create(pins)?;
     let code = process.resume_and_wait()?;
     revalidate(pins)?;
