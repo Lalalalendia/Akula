@@ -1,9 +1,17 @@
 use super::{App,RenderRoot,WidgetId,ErasedAction,Instant};
-use super::super::mini::Action;
+use super::super::{mini::Action,controller::Controller};
 use crate::ui::widgets::Slot;
 use masonry::{core::NewWidget,widgets::SizedBox};
 
 impl App {
+    pub(super) fn take_music_controller(&mut self,root:&mut RenderRoot)->Option<Controller> {
+        let was_mini=self.music_background.has_mini();
+        let controller=self.music_background.take()?;
+        self.sync_music_rail(root);
+        if was_mini {self.sync_music_mini(root);}
+        Some(controller)
+    }
+
     pub(in super::super) fn sync_music_mini(&mut self,root:&mut RenderRoot) {
         let Some(chrome)=&self.chrome else{return;};
         let slot=chrome.music_mini;

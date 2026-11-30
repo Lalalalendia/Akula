@@ -1,7 +1,6 @@
 use masonry::core::WidgetId;
 use super::{Handle, Collapse, IndexedStack, Slot, backlinks};
-use super::super::titlebar::TabStrip;
-use super::super::widgets::Visible;
+use super::super::{titlebar::TabStrip,widgets::Visible};
 
 pub struct Chrome {
     pub toggle_sidebar: WidgetId,

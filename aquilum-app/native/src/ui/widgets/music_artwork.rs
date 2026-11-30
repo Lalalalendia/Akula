@@ -1,30 +1,15 @@
 //! Render only already validated, bounded RGBA from the music helper.
 use super::layout::contract::leaf_widget;
-use akula_music::external::Artwork;
 use crate::ui::{icons::{Icon,Shape},theme,tokens::size};
-use masonry::{accesskit::{Node,Role},core::{AccessCtx,MeasureCtx,NewWidget,NoAction,PaintCtx,PropertiesRef,Widget},
+use masonry::{accesskit::{Node,Role},core::{AccessCtx,MeasureCtx,NoAction,PaintCtx,PropertiesRef,Widget},
     imaging::Painter,kurbo::{Affine,Axis,Point,RoundedRect},layout::{LenReq,Length},
-    peniko::{ImageAlphaType,ImageBrush}};
+    peniko::ImageBrush};
 
 const DISC:Icon=Icon::lucide(&[Shape::Circle{cx:12.0,cy:12.0,r:9.0},
     Shape::Circle{cx:12.0,cy:12.0,r:2.0},Shape::Path("M7 12a5 5 0 0 1 5-5m0 10a5 5 0 0 0 5-5")]);
 
 pub struct MusicArtwork {image:Option<ImageBrush>,label:String,edge:f64}
-impl MusicArtwork {
-    pub fn new(art:Option<&Artwork>,label:&str)->NewWidget<Self> {
-        Self::with_edge(art,label,size::SIZE_32*3.0)
-    }
-    pub fn compact(art:Option<&Artwork>,label:&str)->NewWidget<Self> {
-        Self::with_edge(art,label,size::SIZE_32*1.5)
-    }
-    fn with_edge(art:Option<&Artwork>,label:&str,edge:f64)->NewWidget<Self> {
-        let image=art.and_then(|art|{
-            let (w,h)=art.dimensions();
-            crate::render::from_rgba(art.rgba().to_vec(),u32::from(w),u32::from(h),ImageAlphaType::Alpha)
-        });
-        NewWidget::new(Self{image,label:label.into(),edge})
-    }
-}
+mod build;
 impl Widget for MusicArtwork {
     type Action=NoAction;
     fn measure(&mut self,_:&mut MeasureCtx<'_>,_:&PropertiesRef<'_>,_:Axis,_:LenReq,_:Option<Length>)->Length {

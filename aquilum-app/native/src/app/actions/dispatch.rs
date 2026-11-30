@@ -1,4 +1,5 @@
 use super::*;
+mod modal;
 impl App {
     /// Действие виджета; `window` — размер окна в логических пикселях (для меню у края).
     pub fn on_action(&mut self, root: &mut RenderRoot, id: WidgetId, action: ErasedAction, window: Size) -> Outcome {
@@ -9,23 +10,7 @@ impl App {
         if self.on_suggest_pick(root, id, &action) || self.on_find_action(root, id, &action) || self.on_sash(root, id, &action) {
             return Outcome::default();
         }
-        if matches!(self.popup, Some(Popup::Transcript(_))) { return self.on_standalone_transcript_action(root, id, &action); }
-        if matches!(self.popup, Some(Popup::Settings { .. })) { return self.on_settings_action(root, id, &action); }
-        if matches!(self.popup, Some(Popup::Reader(_))) {
-            return self.on_reader_action(root, id, &action);
-        }
-        if matches!(self.popup, Some(Popup::Search(_))) {
-            return self.on_search_action(root, id, &action);
-        }
-        if matches!(self.popup, Some(Popup::Templates(_))) {
-            return self.on_templates_action(root, id, &action);
-        }
-        if matches!(self.popup, Some(Popup::Workspaces(_))) {
-            return self.on_workspaces_action(root, id, &action);
-        }
-        if matches!(self.popup, Some(Popup::Transfers(_))) {
-            return self.on_transfer_action(root, id, &action);
-        }
+        if let Some(outcome) = self.route_special_popup(root, id, &action) { return outcome; }
         if self.popup.is_some() {
             return self.on_popup_action(root, id, &action);
         }
