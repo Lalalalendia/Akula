@@ -1,4 +1,14 @@
 {
+  "musicCatalog": {
+    "open": "Search Yandex Music in browser",
+    "current": "Find current track in Yandex Music",
+    "hint": "Track, artist or album",
+    "submit": "Open search results in browser",
+    "back": "Back to music",
+    "explanation": "Search results open on the official Yandex Music website. Only submitting sends the query to Yandex; Akula does not access your account.",
+    "rule": "Enter a query of up to 256 UTF-8 bytes.",
+    "invalid": "Enter a nonempty query of up to 256 UTF-8 bytes without control characters."
+  },
   "musicPreview": {
     "historyOpen": "Browse saved history",
     "historyStopFirst": "Stop recording before opening history.",
