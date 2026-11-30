@@ -2,7 +2,7 @@
 use std::io::{self, Read, Write};
 
 pub const MAX_PAYLOAD: usize = 132 * 1024;
-const MAGIC: [u8; 4] = *b"AKM2";
+const MAGIC: [u8; 4] = *b"AKM3";
 const HEADER: usize = 17;
 
 pub(super) fn invalid(reason: &'static str) -> io::Error {

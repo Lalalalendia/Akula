@@ -117,9 +117,32 @@ if (!$p.WaitForExit(120000) -or $p.ExitCode -ne 0) {
 for ($i = 0; $i -lt 40 -and ((Test-Path -LiteralPath $exe) -or (Test-Path $reg)); $i++) {
   Start-Sleep -Seconds 1
 }
-if ((Test-Path -LiteralPath $exe) -or (Test-Path $reg) -or
-    (Get-FileHash -LiteralPath $note -Algorithm SHA256).Hash -cne $noteHash -or
-    (Get-FileHash -LiteralPath $profileNote -Algorithm SHA256).Hash -cne $profileHash) {
-  throw 'Published 0.3.18 uninstall modified user data'
+# Report each invariant independently: a residual installation is not proof
+# of user-data loss. Do not repair/remove any residual files or registry keys.
+$exePresent = Test-Path -LiteralPath $exe
+$regPresent = Test-Path $reg
+$notePresent = Test-Path -LiteralPath $note -PathType Leaf
+$profilePresent = Test-Path -LiteralPath $profileNote -PathType Leaf
+$noteIntact = $false
+$profileIntact = $false
+if ($notePresent) {
+  $noteIntact = (Get-FileHash -LiteralPath $note -Algorithm SHA256).Hash -ceq $noteHash
+}
+if ($profilePresent) {
+  $profileIntact = (Get-FileHash -LiteralPath $profileNote -Algorithm SHA256).Hash -ceq $profileHash
+}
+$appProcesses = @(Get-Process -Name 'akula-app' -ErrorAction SilentlyContinue)
+Write-Host "AKULA_PUBLISHED_018_UNINSTALL_WITNESS exe_present=$exePresent registry_present=$regPresent note_present=$notePresent note_sha256_ok=$noteIntact profile_present=$profilePresent profile_sha256_ok=$profileIntact app_processes=$($appProcesses.Count)"
+if ($exePresent -or $regPresent -or $appProcesses.Count -ne 0) {
+  foreach ($process in $appProcesses) {
+    Write-Host "AKULA_PUBLISHED_018_RESIDUAL_APP pid=$($process.Id)"
+  }
+}
+$failures = @()
+if ($exePresent -or $regPresent) { $failures += 'installation residue' }
+if (!$noteIntact -or !$profileIntact) { $failures += 'user data missing or modified' }
+if ($appProcesses.Count -ne 0) { $failures += 'application still running' }
+if ($failures.Count -ne 0) {
+  throw ('Published 0.3.18 uninstall: ' + ($failures -join '; '))
 }
 Write-Host 'AKULA_PUBLISHED_018_COLD_UNINSTALL_PASS appdata=1 note_sha256=1'

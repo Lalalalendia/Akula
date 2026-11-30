@@ -1,6 +1,6 @@
 //! Bounded UTF-8 fields and strictly decoded scalars; never allocate using unchecked lengths.
 use super::frame::invalid;
-use super::super::{Control, MAX_SESSIONS, ProbeError}; mod status; pub(super) use status::status;
+use super::super::{Control, MAX_SESSIONS, ProbeError}; mod status; mod artwork; pub(super) use status::status;
 use std::io;
 
 const MAX_CHARS: usize = 512;

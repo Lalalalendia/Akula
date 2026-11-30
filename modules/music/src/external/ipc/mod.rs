@@ -1,4 +1,4 @@
-//! Version 2 of the private, bounded host/helper pipe protocol.
+//! Version 3 of the private, bounded host/helper pipe protocol.
 //! No OS imports, sockets, paths, credentials, or playback history.
 mod fields;
 mod frame;

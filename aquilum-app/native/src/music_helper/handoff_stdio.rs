@@ -18,7 +18,7 @@ impl Session {
         let (parent, child) = private_stdio()?;
         let process = {
             let mut attributes = job.stdio_attributes(child.handles())?;
-            Process::create(&pins.path, "--stdio-v2", Some(&mut attributes))?
+            Process::create(&pins.path, "--stdio-v3", Some(&mut attributes))?
         };
         // No child-side pipe handle remains open in the parent when resumed.
         drop(child);

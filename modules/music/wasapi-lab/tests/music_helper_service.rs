@@ -27,7 +27,7 @@ impl Backend for Fake {
         self.witness.borrow_mut().statuses += 1;
         Ok(MediaStatus { source: format!("app-{i}"), title: "track".into(), artist: "".into(),
             album: "".into(), playback: "paused", position_ticks: 0, min_seek_ticks: 0,
-            max_seek_ticks: 10_000_000, track_timing:None, capabilities: Capabilities { next: true, ..Capabilities::default() } })
+            max_seek_ticks: 10_000_000, track_timing:None, artwork:None, capabilities: Capabilities { next: true, ..Capabilities::default() } })
     }
     fn control(&mut self, command: Control) -> Result<bool, Fault> {
         let i = self.current.ok_or(ProbeError::NoSelection)?;
@@ -129,7 +129,7 @@ fn replay_or_regressing_id_terminates_without_a_second_command() {
 
 #[test]
 fn malformed_or_wrong_handshake_is_fatal_without_opening_backend() {
-    let mut wrong_version = encode(&[(1, Command::Hello)]); assert_eq!(&wrong_version[..4], b"AKM2"); wrong_version[3] = b'1';
+    let mut wrong_version = encode(&[(1, Command::Hello)]); assert_eq!(&wrong_version[..4], b"AKM3"); wrong_version[3] = b'2';
     let mut truncated = encode(&[(1, Command::Hello)]); truncated.pop();
     for data in [wrong_version, truncated, encode(&[(1, Command::List)]),
         encode(&[(1, Command::Hello), (2, Command::Hello), (3, Command::List)])] {
