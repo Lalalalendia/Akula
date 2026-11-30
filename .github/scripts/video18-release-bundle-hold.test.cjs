@@ -62,8 +62,10 @@ function canReach(graph, start, target, visited = new Set()) {
 function validatePackagerRoute(signed, packager) {
   assert.match(signed, /run: \.\/scripts\/akula-win7-signed-stage\.ps1/,
     'HOLD: publisher must build audited Windows binaries');
-  assert.match(signed, /run: \.\/scripts\/akula-win7-nsis-candidate\.ps1/,
-    'HOLD: publisher must use the reviewed NSIS packager');
+  assert.match(signed, /run: \.\/scripts\/akula-win7-nsis-candidate\.ps1 -IncludeMusic/,
+    'HOLD: publisher must use the reviewed fixed music NSIS packager');
+  assert.match(packager, /path = 'akula-music'; main = \$false/,
+    'HOLD: only the fixed approved music helper may extend the base layout');
   assert.match(signed, /run: \.\/scripts\/test-windows-beta\.ps1/,
     'HOLD: publisher must test a real installed NSIS before signing');
   assert.match(packager, /native\/packaging\/akula-windows\.json/,
@@ -146,12 +148,12 @@ function validateHoldTriggerCoverage(workflow) {
   }
 }
 
-test('VIDEO-18 public signed NSIS remains two-binary and VIDEO-17 lab is isolated', () => {
+test('VIDEO-18 public signed NSIS has fixed music extension and VIDEO-17 lab is isolated', () => {
   validatePackageSplit(config(RELEASE), config(LAB));
   const signed = file('.github/workflows/akula-windows-signed-candidate.yml');
   validateReleaseGates(file('aquilum-app/native/Cargo.toml'), signed);
   validatePackagerRoute(signed, file('scripts/akula-win7-nsis-candidate.ps1'));
-  console.log('VIDEO18_SIGNED_BUNDLE_HOLD_PASS signed_scope=two_exe lab_scope=five_exe release=0');
+  console.log('VIDEO18_SIGNED_BUNDLE_HOLD_PASS signed_scope=three_exe lab_scope=five_exe release=0');
 });
 
 test('VIDEO-18 refuses accidentally promoting a helper into release package', () => {
@@ -285,4 +287,12 @@ test('VIDEO-18b changes to Windows-version guard must rerun real native GUI/NSIS
   assert.notEqual(mut[name], workflows[name], 'negative trigger mutation must modify workflow');
   assert.throws(() => validateVersionGuardWorkflowCoverage(mut),
     /HOLD: missing Windows-version source trigger/);
+});
+
+test('VIDEO-18 refuses dropping the explicit fixed music packaging route', () => {
+  const signed = file('.github/workflows/akula-windows-signed-candidate.yml');
+  const packager = file('scripts/akula-win7-nsis-candidate.ps1');
+  const changed = signed.replace('akula-win7-nsis-candidate.ps1 -IncludeMusic', 'akula-win7-nsis-candidate.ps1');
+  assert.notEqual(changed, signed);
+  assert.throws(() => validatePackagerRoute(changed, packager), /HOLD/);
 });

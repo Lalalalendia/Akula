@@ -167,9 +167,15 @@ test('single published Akula installer includes opt-in S3 feature', () => {
   const signed = file('.github/workflows/akula-windows-signed-candidate.yml');
   const active = signed.split('\n').filter(line => !/^\s*#/.test(line)).join('\n');
   assert.match(active, /scripts\/akula-win7-signed-stage\.ps1/);
-  assert.match(file('scripts/akula-win7-signed-stage.ps1'),
-    /cargo \+nightly build[^\n]*--features installed,s3-pair-beta[^\n]*--target \$target[^\n]*-Z build-std=std,panic_abort/,
-    'the one signed EXE must include opt-in S3 and use the audited Windows 7 target');
+  const stage = file('scripts/akula-win7-signed-stage.ps1');
+  const common = file('scripts/stage-win7-music-package.ps1');
+  const host = file('scripts/check-win7-music-host.ps1');
+  assert.match(stage, /stage-win7-music-package\.ps1/);
+  assert.match(common, /check-win7-music-host\.ps1/);
+  assert.match(host, /\$target = 'x86_64-win7-windows-msvc'/);
+  assert.match(host, /\$features = 'installed,s3-pair-beta,music-control-preview'/);
+  assert.match(host, /cargo \+nightly build[^\n]*--features \$features[^\n]*--target \$target[^\n]*-Z build-std=std,panic_abort/,
+    'the signed host must include opt-in S3 and music and use the audited Windows 7 target');
   assert.match(file('scripts/akula-win7-signed-stage.ps1'),
     /\$env:RUSTFLAGS = '--cfg windows_slim_errors -C target-feature=\+crt-static'/,
     'the protected Win7 signed candidate must not require a separately installed UCRT/VC runtime');
@@ -180,4 +186,26 @@ test('single published Akula installer includes opt-in S3 feature', () => {
   assert.match(active, /scripts\/test-windows-beta\.ps1/);
   assert.match(active, /--title "Akula v\$\{version\}" --latest/);
   assert.doesNotMatch(active, /--features installed,s3-pair-beta\s+--bin\s+different-app/);
+});
+
+test('signed music candidate requires exact three-image staging, installed smoke and upgrade', () => {
+  const wf = file('.github/workflows/akula-windows-signed-candidate.yml');
+  const stage = file('scripts/stage-win7-music-package.ps1');
+  const packageScript = file('scripts/akula-win7-nsis-candidate.ps1');
+  const binding = file('scripts/verify-win7-music-package.ps1');
+  const upgrade = file('scripts/test-windows-signed-next-version-upgrade.ps1');
+  assert.match(wf, /run: \.\/scripts\/akula-win7-nsis-candidate\.ps1 -IncludeMusic/);
+  assert.match(wf, /AKULA_EXPECT_INSTALLED_MUSIC: '1'/);
+  assert.match(wf, /AKULA_EXPECT_MUSIC_HELPER: '1'/);
+  assert.ok(wf.indexOf('run: ./scripts/test-windows-beta.ps1') < wf.indexOf('cargo packager signer sign $package[0].FullName'));
+  assert.match(wf, /Installer changed after PE audit and installed acceptance/);
+  assert.match(wf, /Detached signing modified installer bytes/);
+  assert.match(stage, /--music \$helper --music-audit \$helperAudit/);
+  assert.match(stage, /Post-stage music boundary audit failed/);
+  assert.match(packageScript, /verify-win7-music-package\.ps1/);
+  assert.match(packageScript, /path = 'akula-music'; main = \$false/);
+  assert.match(binding, /Music image differs from host build binding/);
+  assert.match(upgrade, /Signed candidate music helper differs from build binding/);
+  assert.match(upgrade, /Signed upgrade did not install the exact new Akula, Shiva and music binaries/);
+  assert.match(upgrade, /AKULA_SIGNED_MUSIC_UPGRADE_PASS/);
 });
