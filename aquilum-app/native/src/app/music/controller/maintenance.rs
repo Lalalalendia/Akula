@@ -3,7 +3,7 @@ use super::super::{history::History,maintenance::{Request,View,can_arm}};
 use std::time::Instant;
 
 impl Controller {
-    pub(in super::super) fn action(&mut self,intent:Intent,now:Instant)->bool {
+    pub(super) fn action_inner(&mut self,intent:Intent,now:Instant)->bool {
         if let Some(changed)=self.browse_action(intent,now){return changed;} if let Intent::Maintenance(request)=intent {
             let allowed=match request {
                 Request::Arm=>can_arm(&self.model) && self.schedule.is_none() && !self.history_busy(),
@@ -23,7 +23,7 @@ impl Controller {
         self.action_player(intent,now)
     }
 
-    pub(in super::super) fn poll(&mut self,now:Instant)->bool {
+    pub(super) fn poll_inner(&mut self,now:Instant)->bool {
         let changed=self.maintenance.poll(now); let browse_changed=self.browser.poll(now);self.model.browser=self.browser.view();
         self.model.maintenance=self.maintenance.view();
         if changed && matches!(self.model.maintenance,View::Done(_)) {
