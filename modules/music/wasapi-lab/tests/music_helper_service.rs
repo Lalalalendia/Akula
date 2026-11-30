@@ -27,7 +27,7 @@ impl Backend for Fake {
         self.witness.borrow_mut().statuses += 1;
         Ok(MediaStatus { source: format!("app-{i}"), title: "track".into(), artist: "".into(),
             album: "".into(), playback: "paused", position_ticks: 0, min_seek_ticks: 0,
-            max_seek_ticks: 10_000_000, capabilities: Capabilities { next: true, ..Capabilities::default() } })
+            max_seek_ticks: 10_000_000, track_timing:None, capabilities: Capabilities { next: true, ..Capabilities::default() } })
     }
     fn control(&mut self, command: Control) -> Result<bool, Fault> {
         let i = self.current.ok_or(ProbeError::NoSelection)?;

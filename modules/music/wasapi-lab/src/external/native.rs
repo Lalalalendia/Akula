@@ -1,5 +1,5 @@
 //! Synchronous diagnostic only. Run in a separate console process, not UI.
-use super::{Capabilities,Control,MAX_SESSIONS,ProbeError,Selection,seek_ticks};
+use super::{Capabilities,Control,MAX_SESSIONS,ProbeError,Selection,TrackTiming,seek_ticks};
 pub use super::MediaStatus;
 use std::{marker::PhantomData,rc::Rc};
 use windows::{
@@ -63,8 +63,7 @@ impl Probe {
     }
     pub fn status(&self)->Result<MediaStatus> {
         let s=self.current()?;
-        let info=s.GetPlaybackInfo()?;
-        let timeline=s.GetTimelineProperties()?;
+        let info=s.GetPlaybackInfo()?;let timeline=s.GetTimelineProperties()?;
         let props=s.TryGetMediaPropertiesAsync()?.join()?;
         let playback=match info.PlaybackStatus()? {
             Status::Playing=>"playing",Status::Paused=>"paused",Status::Stopped=>"stopped",
@@ -74,7 +73,8 @@ impl Probe {
             title:text(&props.Title()?.to_string()),artist:text(&props.Artist()?.to_string()),
             album:text(&props.AlbumTitle()?.to_string()),playback,
             position_ticks:timeline.Position()?.Duration,min_seek_ticks:timeline.MinSeekTime()?.Duration,
-            max_seek_ticks:timeline.MaxSeekTime()?.Duration,capabilities:capabilities(s)?})
+            max_seek_ticks:timeline.MaxSeekTime()?.Duration,capabilities:capabilities(s)?,
+            track_timing:timeline.StartTime().ok().zip(timeline.EndTime().ok()).and_then(|(a,b)|TrackTiming::new(a.Duration,b.Duration))})
     }
     /// True means accepted by the external session, not that playback or a
     /// particular track was observed. Never retry a rejected command blindly.

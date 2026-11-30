@@ -4,7 +4,7 @@ use std::io::{self, Cursor, Read};
 fn status() -> MediaStatus {
     MediaStatus {
         source: "player".into(), title: "Трек 🎵".into(), artist: "artist".into(), album: "".into(),
-        playback: "playing", position_ticks: 12, min_seek_ticks: 0, max_seek_ticks: 100,
+        playback: "playing", position_ticks: 12, min_seek_ticks: 0, max_seek_ticks: 100, track_timing:akula_music::external::TrackTiming::new(1,120),
         capabilities: Capabilities { play: true, pause: true, next: false, previous: true, seek: true },
     }
 }
@@ -115,4 +115,28 @@ fn fragmented_pipe_reads_work() {
     }
     let v = reply_bytes(Response::Status(status()));
     assert_eq!(read_reply(&mut Bytewise(&v)).unwrap().unwrap().response, Response::Status(status()));
+}
+
+#[test]
+fn media_item_timing_is_distinct_from_seek_bounds_and_old_frames_fail_closed() {
+    use akula_music::external::TrackTiming;
+    let s=status();
+    assert_eq!(s.track_timing.unwrap().bounds(),(1,120));
+    assert_eq!(s.track_timing.unwrap().progress(12),Some((11,119)));
+    assert_eq!(s.max_seek_ticks,100);
+    let mut missing=s.clone();missing.track_timing=None;
+    assert_eq!(read_reply(&mut reply_bytes(Response::Status(missing.clone())).as_slice()).unwrap().unwrap().response,Response::Status(missing));
+    let bytes=reply_bytes(Response::Status(s));
+    assert_eq!(&bytes[..4],b"AKM2");
+    let mut old=bytes.clone();old[3]=b'1';assert!(read_reply(&mut old.as_slice()).is_err());
+    let mut old_request=request_bytes(Command::Hello);old_request[3]=b'1';assert!(read_request(&mut old_request.as_slice()).is_err());
+    let n=bytes.len();
+    let mut reversed=bytes.clone();reversed[n-17..n-9].copy_from_slice(&121_i64.to_le_bytes());
+    assert!(read_reply(&mut reversed.as_slice()).is_err());
+    let mut negative=bytes.clone();negative[n-17..n-9].copy_from_slice(&(-1_i64).to_le_bytes());
+    assert!(read_reply(&mut negative.as_slice()).is_err());
+    let t=TrackTiming::new(10,30).unwrap();
+    assert_eq!(t.progress(10),Some((0,20)));assert_eq!(t.progress(30),Some((20,20)));
+    assert!(t.progress(9).is_none());assert!(t.progress(31).is_none());
+    for (a,b) in [(-1,5),(0,0),(2,1),(0,i64::MAX)]{assert!(TrackTiming::new(a,b).is_none());}
 }
