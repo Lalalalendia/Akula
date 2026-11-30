@@ -15,9 +15,9 @@ pub(in super::super) struct Background(Option<Controller>);
 impl Background {
     /// Transfer the exact selected session and history writer; never open a
     /// second session, restart a lost one or enable persistent observation.
-    pub(super) fn park(&mut self,controller:Controller)->Result<(),Controller> {
+    pub(super) fn park(&mut self,mut controller:Controller)->Result<(),Controller> {
         if self.0.is_some() || !can_park(&controller.model){return Err(controller);}
-        self.0=Some(controller);Ok(())
+        controller.set_foreground_live(false,Instant::now());self.0=Some(controller);Ok(())
     }
     pub(super) fn take(&mut self)->Option<Controller> {self.0.take()}
     #[cfg(test)] pub(super) fn committed(&self)->Option<i64> {self.0.as_ref().map(|c|c.model.history.committed)}

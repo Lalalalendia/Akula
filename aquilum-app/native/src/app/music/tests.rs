@@ -98,6 +98,7 @@ fn explicit_review_precedes_native_control_and_ui_buttons() {
     assert_eq!(w.statuses.load(Ordering::Acquire),2);
     assert_eq!(c.model.notice,Notice::Accepted);
     assert!(c.deadline().is_none());
+    live::foreground_refresh();
 }
 
 #[test]
@@ -286,3 +287,4 @@ fn observation_auto_status_is_bounded_and_failure_stops_sampling() {
 #[path="tests/helper.rs"] mod helper;
 
 #[path="tests/background.rs"] mod background;
+#[path="tests/live.rs"] mod live;
