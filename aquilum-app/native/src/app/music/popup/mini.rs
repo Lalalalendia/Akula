@@ -27,7 +27,7 @@ impl App {
         match action {
             Action::Open=>self.open_music(root),
             Action::Close=>{self.music_background.dismiss_mini(now);self.sync_music_mini(root);self.sync_music_rail(root);}
-            Action::Worker(intent)=>{if self.music_background.mini_control(intent,now){self.sync_music_mini(root);}}
+            Action::Worker(intent)=>{if self.music_background.mini_control(intent,now){self.sync_music_mini(root);self.sync_music_rail(root);}}
         }
         true
     }

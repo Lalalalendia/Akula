@@ -3,7 +3,7 @@ use super::super::{App,Popup};
 use crate::ui::{dialog::{self,DialogAnswer},widgets::Pressed};
 use masonry::{app::RenderRoot,core::{ErasedAction,WidgetId}};
 use std::time::Instant;
-mod tick; mod parking; mod mini; mod rail; mod search; mod export; mod opening; mod seek;
+mod tick; mod background_tick; mod parking; mod mini; mod rail; mod search; mod export; mod opening; mod seek;
 
 impl App {
     pub(in super::super) fn on_music_action(&mut self,root:&mut RenderRoot,id:WidgetId,action:&ErasedAction,
