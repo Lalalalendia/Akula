@@ -12,7 +12,7 @@ impl ExternalHistory {
         r.validate()?;
         let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let owns:bool=tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM observation_session WHERE id=?1 AND scope=?2)",
+            "SELECT EXISTS(SELECT 1 FROM observation_session s WHERE id=?1 AND scope=?2 AND NOT EXISTS(SELECT 1 FROM observation_retired_session r WHERE r.id=s.id))",
             params![session,scope],|row|row.get(0))?;
         if !owns {return Err(StoreError::UnknownSession);}
         let same:Option<bool>=tx.query_row(

@@ -1,12 +1,12 @@
 //! Explicit logical history deletion, coordinated with the actual writer.
-mod task;
-pub use task::{ClearTask,TaskError};
+mod task; mod transaction; mod individual;
+pub use task::{ClearTask,TaskError}; pub use individual::delete_observation;
 
-use super::{Failure,owner::Owner};
-use super::super::{APPLICATION_ID,VERSION};
-use crate::{StoreError,valid_text};
-use rusqlite::{Connection,OpenFlags,TransactionBehavior,params};
-use std::{fs,io,path::Path,time::Duration};
+use super::Failure;
+use crate::StoreError;
+use rusqlite::params;
+use std::{io,path::Path};
+use transaction::with_history;
 
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]
 pub struct ClearReceipt {
@@ -40,26 +40,11 @@ impl From<io::Error> for ClearError {
 /// Deletion is logical, not secure erase. An existing reader snapshot can
 /// still contain old data; the host must invalidate its cached reports.
 pub fn clear_history(directory:&Path,scope:&str)->Result<ClearReceipt,ClearError> {
-    valid_text(scope,128)?;
-    let owner=Owner::acquire(directory).map_err(ClearError::Owner)?;
-    match fs::symlink_metadata(&owner.database) {
-        Ok(m) if m.is_file()=>{},
-        Ok(_)=>return Err(ClearError::InvalidFile),
-        Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(ClearReceipt::default()),
-        Err(e)=>return Err(e.into()),
-    }
-    let mut conn=Connection::open_with_flags(&owner.database,OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    conn.busy_timeout(Duration::from_secs(2))?;
-    conn.pragma_update(None,"foreign_keys","ON")?;
-    conn.pragma_update(None,"synchronous","FULL")?;
-    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let app:i64=tx.pragma_query_value(None,"application_id",|r|r.get(0))?;
-    let version:i64=tx.pragma_query_value(None,"user_version",|r|r.get(0))?;
-    if (app,version)!=(APPLICATION_ID,VERSION){return Err(StoreError::ForeignDatabase.into());}
-    let observations_deleted:i64=tx.query_row(
-        "SELECT COUNT(*) FROM observation o JOIN observation_session s ON s.id=o.session_id WHERE s.scope=?1",
-        params![scope],|r|r.get(0))?;
-    let sessions_deleted=tx.execute("DELETE FROM observation_session WHERE scope=?1",params![scope])?;
-    tx.commit()?;
-    Ok(ClearReceipt{existed:true,sessions_deleted,observations_deleted})
+    Ok(with_history(directory,scope,|tx| {
+        let observations_deleted:i64=tx.query_row(
+            "SELECT COUNT(*) FROM observation o JOIN observation_session s ON s.id=o.session_id WHERE s.scope=?1",
+            params![scope],|r|r.get(0))?;
+        let sessions_deleted=tx.execute("DELETE FROM observation_session WHERE scope=?1",params![scope])?;
+        Ok(ClearReceipt{existed:true,sessions_deleted,observations_deleted})
+    })?.unwrap_or_default())
 }
