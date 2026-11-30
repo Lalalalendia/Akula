@@ -5,10 +5,10 @@ use std::{fs, io::{Read, Write}, path::PathBuf, sync::mpsc, thread, time::Durati
 
 const DEADLINE: Duration = Duration::from_secs(8); #[path = "supervisor_witness.rs"] mod supervisor_witness;
 
-// Independent exact wire witness of AKM1 request Hello (6), reply Ready (9).
+// Independent exact wire witness of AKM2 request Hello (6), reply Ready (9).
 // Client correlation/state-machine coverage remains in akula-music itself.
-const HELLO: [u8; 18] = [65, 75, 77, 49, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 6];
-const READY: [u8; 18] = [65, 75, 77, 49, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 9];
+const HELLO: [u8; 18] = [65, 75, 77, 50, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 6];
+const READY: [u8; 18] = [65, 75, 77, 50, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 9];
 
 fn fixture() -> (tempfile::TempDir, Session) {
     assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));

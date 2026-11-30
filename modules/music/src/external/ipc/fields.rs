@@ -1,11 +1,10 @@
 //! Bounded UTF-8 fields and strictly decoded scalars; never allocate using unchecked lengths.
 use super::frame::invalid;
-use super::super::{Capabilities, Control, MediaStatus, MAX_SESSIONS, ProbeError};
+use super::super::{Control, MAX_SESSIONS, ProbeError}; mod status; pub(super) use status::status;
 use std::io;
 
 const MAX_CHARS: usize = 512;
 const MAX_STRING: usize = MAX_CHARS * 4;
-const PLAYBACK: [&str; 7] = ["unknown", "playing", "paused", "stopped", "opened", "changing", "closed"];
 
 pub(super) struct Decoder<'a>(pub(super) &'a [u8]);
 
@@ -47,19 +46,6 @@ impl Decoder<'_> {
             _ => return Err(invalid("unknown music control")),
         })
     }
-    pub(super) fn status(&mut self) -> io::Result<MediaStatus> {
-        let (source, title, artist, album) = (self.string()?, self.string()?, self.string()?, self.string()?);
-        let playback = *PLAYBACK.get(self.byte()? as usize).ok_or_else(|| invalid("invalid playback state"))?;
-        let (position_ticks, min_seek_ticks, max_seek_ticks) =
-            (i64::from_le_bytes(self.array()?), i64::from_le_bytes(self.array()?), i64::from_le_bytes(self.array()?));
-        let mask = self.byte()?;
-        if mask & !31 != 0 { return Err(invalid("unknown music capability")); }
-        let capabilities = Capabilities {
-            play: mask & 1 != 0, pause: mask & 2 != 0, next: mask & 4 != 0,
-            previous: mask & 8 != 0, seek: mask & 16 != 0,
-        };
-        Ok(MediaStatus { source, title, artist, album, playback, position_ticks, min_seek_ticks, max_seek_ticks, capabilities })
-    }
     pub(super) fn error(&mut self) -> io::Result<ProbeError> {
         Ok(match self.byte()? {
             0 => ProbeError::TooManySessions, 1 => ProbeError::InvalidSelection, 2 => ProbeError::NoSelection,
@@ -95,19 +81,6 @@ pub(super) fn control(out: &mut Vec<u8>, value: Control) {
         Control::Previous => 3, Control::SeekMs(_) => 4,
     });
     if let Control::SeekMs(ms) = value { out.extend(ms.to_le_bytes()); }
-}
-pub(super) fn status(out: &mut Vec<u8>, value: &MediaStatus) -> io::Result<()> {
-    for s in [&value.source, &value.title, &value.artist, &value.album] { string(out, s)?; }
-    let playback = PLAYBACK.iter().position(|&s| s == value.playback)
-        .ok_or_else(|| invalid("invalid playback state"))?;
-    out.push(playback as u8);
-    for ticks in [value.position_ticks, value.min_seek_ticks, value.max_seek_ticks] {
-        out.extend(ticks.to_le_bytes());
-    }
-    let c = value.capabilities;
-    out.push(u8::from(c.play) | u8::from(c.pause) << 1 | u8::from(c.next) << 2 |
-        u8::from(c.previous) << 3 | u8::from(c.seek) << 4);
-    Ok(())
 }
 pub(super) fn error(out: &mut Vec<u8>, value: ProbeError) {
     out.push(match value {

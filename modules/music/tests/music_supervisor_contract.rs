@@ -10,7 +10,7 @@ fn wait(mut predicate: impl FnMut() -> bool) {
 }
 fn status() -> MediaStatus {
     MediaStatus { source: "app".into(), title: "track".into(), artist: "".into(), album: "".into(),
-        playback: "paused", position_ticks: 0, min_seek_ticks: 0, max_seek_ticks: 10_000_000,
+        playback: "paused", position_ticks: 0, min_seek_ticks: 0, max_seek_ticks: 10_000_000, track_timing:None,
         capabilities: Capabilities { next: true, ..Capabilities::default() } }
 }
 fn start(rows: Vec<Response>, diagnostic: Vec<u8>, timeout: Duration) -> (Supervisor, Witness) {

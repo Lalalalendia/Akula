@@ -1,4 +1,4 @@
-# MUSIC-08c — shared host/helper contract (protocol v1)
+# MUSIC-08c — shared host/helper contract (protocol v2; v1 historical)
 
 Architecture: one signed NSIS, Win7-compatible main EXE without static WinRT imports, PDF sidecar, and a separately built modern Windows music helper. Launch the helper only after an explicit music action and a supported-OS check. No localhost listener, public named pipe, credential transfer, or automatic fallback to another session. Host/helper communication uses inherited stdin/stdout pipes, with a separate bounded diagnostic channel. The helper is an ordinary user process, not a service or elevation path.
 
@@ -13,13 +13,13 @@ Architecture: one signed NSIS, Win7-compatible main EXE without static WinRT imp
 
 ## Wire contract
 
-Header: ASCII AKM1, one byte direction (1=request, 2=reply), nonzero little-endian u64 request ID, little-endian u32 payload length (1..135168). Length checked before allocation; strict UTF-8 and 512 Unicode scalar values / 2048 bytes per string; at most 64 session names; known fixed tags/booleans/capability bits; no trailing bytes. Clean EOF only before a new frame; truncation fails. One reply matches one request; successful List and Select use the request ID as revision. Framing is not authentication or authorization: service/host enforcement belongs in 08d/08e. A malformed stream is fatal; do not resynchronize or retry. Process supervision and read/write deadlines are not provided by the codec.
+Header: ASCII AKM2, one byte direction (1=request, 2=reply), nonzero little-endian u64 request ID, little-endian u32 payload length (1..135168). Length checked before allocation; strict UTF-8 and 512 Unicode scalar values / 2048 bytes per string; at most 64 session names; known fixed tags/booleans/capability bits; no trailing bytes. Clean EOF only before a new frame; truncation fails. One reply matches one request; successful List and Select use the request ID as revision. Framing is not authentication or authorization: service/host enforcement belongs in 08d/08e. A malformed stream is fatal; do not resynchronize or retry. Process supervision and read/write deadlines are not provided by the codec.
 
 Run the existing required Application music lane and Windows music contracts. No release or native runtime change in 08c.
 
 ## MUSIC-08d — helper service contract
 
-The existing protocol is not yet a published compatibility surface. Add Hello (request tag 6), Ready (reply tag 9), Confirm (request tag 5) and Confirmed (reply tag 8). Hello must be first and unique. Ready confirms the wire version, not native playback availability. WinRT is lazily opened only by the first List, after a valid handshake. Backend opening failure is terminal. Strictly increasing IDs, one serial request/reply, explicit confirmation of the exact selected revision; clear on relist, reselection, stale/failed command or native error. A rejected command is reported once, never replayed; a broken output pipe is terminal even if the command may already have executed. Reuse the same Actor and native ownership lease as the existing thread adapter. The new Windows binary accepts only --stdio-v1; fixed stderr diagnostics, no secrets. Eight portable service tests and three real Windows subprocess tests cover the handshake, no backend access before List, approval/revision, replay, failure/EOF and malformed inputs. The subprocess tests deliberately never open a real media session. Host-side private handle inheritance, executable verification, resource/time limits, actual WinRT operation in the child, shutdown and NSIS delivery remain gated by 08e–08h.
+The existing protocol is not yet a published compatibility surface. Add Hello (request tag 6), Ready (reply tag 9), Confirm (request tag 5) and Confirmed (reply tag 8). Hello must be first and unique. Ready confirms the wire version, not native playback availability. WinRT is lazily opened only by the first List, after a valid handshake. Backend opening failure is terminal. Strictly increasing IDs, one serial request/reply, explicit confirmation of the exact selected revision; clear on relist, reselection, stale/failed command or native error. A rejected command is reported once, never replayed; a broken output pipe is terminal even if the command may already have executed. Reuse the same Actor and native ownership lease as the existing thread adapter. The new Windows binary originally accepted only --stdio-v1; now accepts only --stdio-v2; fixed stderr diagnostics, no secrets. Eight portable service tests and three real Windows subprocess tests cover the handshake, no backend access before List, approval/revision, replay, failure/EOF and malformed inputs. The subprocess tests deliberately never open a real media session. Host-side private handle inheritance, executable verification, resource/time limits, actual WinRT operation in the child, shutdown and NSIS delivery remain gated by 08e–08h.
 
 ## MUSIC-08e1 — portable host-side client
 
@@ -41,3 +41,9 @@ helper and PDF hashes alongside the main binary and installer. The shared
 legacy two-EXE config and signed Win7 workflow are unchanged. This candidate
 is not signed or published; complete production inheritance/namespace custody,
 static WinRT exclusion, real OS/version and Yandex operation still need proof.
+
+## MUSIC-11d1 — reported media-item timing
+
+Protocol v2 adds two signed little-endian 100-ns media-item timestamps immediately before the existing capability mask in Selected and Status replies. `(0,0)` means unavailable; valid intervals have `0 <= start < end < i64::MAX`. Malformed intervals and old v1 magic are rejected. The helper is launched with `--stdio-v2` and host/helper remain bound by the existing build digest. StartTime and EndTime are independently reported by GSMTC, not MinSeekTime/MaxSeekTime. The host displays elapsed/duration only if position is inside the reported interval; otherwise it explicitly shows unknown duration. Seeking still uses the separate legal seek window and current native validation. No database changes, provider API, artwork bytes or PCM measurement. Real clients may omit timing; live acceptance remains outstanding.
+
+Microsoft timeline documentation: https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessiontimelineproperties
