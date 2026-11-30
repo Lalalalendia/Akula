@@ -1,6 +1,6 @@
 use super::{Control,MediaStatus,ProbeError};
 mod scope; pub use scope::{Scope,Token,Phase,WorkerError};
-pub mod helper;
+pub mod helper; mod actor; mod run; mod threaded; pub mod service; pub use threaded::ExternalWorker;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Operation {
