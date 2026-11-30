@@ -93,3 +93,18 @@ fn run(source:String,cancel:&AtomicBool)->Result<Reply,()> {
     let bytes=reader.map_err(|_|())?.join().map_err(|_|())?.map_err(|_|())?;
     status?;wrote?;protocol::decode(&bytes)
 }
+
+#[cfg(test)]
+pub(super) fn contract() {
+    let now=Instant::now();
+    let mut job=Job::start(Request::Probe,now).expect("fixed collection bridge");
+    let end=now+Duration::from_secs(20);
+    loop {
+        assert!(Instant::now()<end,"bridge witness timeout");
+        if let Some(reply)=job.poll(Instant::now()) {
+            assert!(matches!(reply,Ok(Reply::Sent)),"fixed bridge response: {reply:?}");
+            break;
+        }
+        thread::sleep(POLL);
+    }
+}

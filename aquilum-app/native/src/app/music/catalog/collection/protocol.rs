@@ -17,7 +17,7 @@ pub(super) struct Control {
 }
 #[derive(Debug,Serialize)]
 #[serde(tag="kind",rename_all="snake_case")]
-pub(super) enum Request {Scan,Act{window:Window,control:Control}}
+pub(super) enum Request {Scan,#[cfg(test)] Probe,Act{window:Window,control:Control}}
 #[derive(Debug,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case")]
 pub(super) enum Reply {Scan{window:Window,controls:Vec<Control>},Sent,Error{code:String}}

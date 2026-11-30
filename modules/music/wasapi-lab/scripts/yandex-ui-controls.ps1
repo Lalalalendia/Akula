@@ -184,6 +184,7 @@ function Send-BridgeReply($Reply) {
 if ($BridgeJson) {
     try {
         $request = ConvertFrom-Json -InputObject $BridgeJson
+        if ($request.kind -eq 'probe') { Send-BridgeReply @{kind='sent'}; return }
         if ($request.kind -eq 'scan') {
             $windows = @(Get-Process | Where-Object {
                 (Test-PlayerName $_.ProcessName) -and $_.MainWindowHandle -ne [IntPtr]::Zero
