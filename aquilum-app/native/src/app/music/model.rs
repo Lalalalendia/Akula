@@ -1,6 +1,6 @@
 //! Host authorization is deliberately separate from Windows session identity.
-use akula_music_wasapi_lab::external::{Control, MediaStatus, seek_ticks, observation::Observer}; use super::{history::View,reports::{Request,View as ReportView},maintenance::{Request as ClearRequest,View as ClearView},browse::{Request as BrowseRequest,View as BrowseView}};
-use akula_music_wasapi_lab::external::worker::{Operation, Token};
+use akula_music::external::{Control, MediaStatus, seek_ticks, observation::Observer}; use super::{history::View,reports::{Request,View as ReportView},maintenance::{Request as ClearRequest,View as ClearView},browse::{Request as BrowseRequest,View as BrowseView}};
+use akula_music::external::worker::{Operation, Token};
 mod receive;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]

@@ -1,5 +1,5 @@
 use super::{Controller, Notice, Operation, POLL};
-use akula_music_wasapi_lab::external::worker::Phase;
+use akula_music::external::worker::Phase;
 use std::time::Instant;
 
 impl Controller {

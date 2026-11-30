@@ -1,6 +1,6 @@
 use super::model::{Intent,Model};
 mod observation; mod reports; mod maintenance; mod content; mod browse;
-use akula_music_wasapi_lab::external::{Control,MediaStatus,seek_ticks};
+use akula_music::external::{Control,MediaStatus,seek_ticks};
 use masonry::{accesskit::Role,core::{NewWidget,PropertySet,WidgetId},kurbo::Size,layout::Length,
     properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
 use crate::i18n::t;
