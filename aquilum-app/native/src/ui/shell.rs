@@ -72,6 +72,13 @@ pub fn root(tree: NewWidget<impl Widget>, parts: RootParts<'_>) -> (NewWidget<im
         .with_fixed(sidebar.widget)
         .with(NewWidget::new(main).with_class(style::CANVAS), 1.0)
         .with_fixed(panel);
+    #[cfg(all(windows, feature = "music-control-preview"))]
+    let music_mini_slot = Slot::fit(NewWidget::new(SizedBox::empty()).erased());
+    #[cfg(all(windows, feature = "music-control-preview"))]
+    let music_mini = music_mini_slot.id();
+    #[cfg(all(windows, feature = "music-control-preview"))]
+    let window = Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with(NewWidget::new(window), 1.0).with_fixed(music_mini_slot);
     let chrome = Chrome {
         toggle_sidebar: rail.toggle_sidebar,
         settings: sidebar.settings,
@@ -104,6 +111,7 @@ pub fn root(tree: NewWidget<impl Widget>, parts: RootParts<'_>) -> (NewWidget<im
         graph_page: graph_handle,
         graph_button: rail.graph_button,
         transfer_button: rail.transfer_button, #[cfg(all(windows, feature = "music-control-preview"))] music_button: rail.music_button,
+        #[cfg(all(windows, feature = "music-control-preview"))] music_mini,
         focus_hidden,
         focus_shown: titlebar.settings_shown,
     };

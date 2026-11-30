@@ -55,6 +55,7 @@ fn background_requires_separate_active_persistence_and_explicit_transfer() {
     c.request_close(Instant::now());drive(&mut c,|c|!c.history_busy());
     assert_eq!(c.model.history.phase,Phase::Saved);assert!(c.deadline().is_none());
     assert_eq!(w.controls.load(Ordering::Acquire),0);
+    mini_player_contract();
 }
 
 #[test]
@@ -105,4 +106,37 @@ fn parked_session_loss_stops_without_switching_and_clears_all_deadlines() {
     assert!(bg.park(c).is_err());
     bg.shutdown(Instant::now());
     assert_eq!(bg.state(),None);
+}
+
+fn mini_player_contract() {
+    let dir=tempfile::tempdir().unwrap();
+    let w=Arc::new(Witness::default());
+    let mut c=start(w.clone(),None).with_history_directory(dir.path().to_path_buf());
+    let s=select(&mut c,0);
+    let mut bg=Background::default();
+    let offered=|c:&Controller|layout::card(&c.model).1.actions.iter().any(|(_,a)|matches!(a,Action::Mini));
+    assert!(!offered(&c));
+    c=bg.park_mini(c,Instant::now()).unwrap_err();
+    assert!(c.action(Intent::Confirm(s),Instant::now()));wait(&mut c);
+    assert!(offered(&c));
+    assert!(bg.park_mini(c,Instant::now()).is_ok());
+    assert!(bg.mini_widget().is_some());assert_eq!(bg.state(),None);
+    assert!(bg.deadline().is_some());
+    assert!(!bg.mini_control(Intent::List,Instant::now()));
+    assert!(bg.mini_control(Intent::Control(s,Control::Next),Instant::now()));
+    assert!(!bg.mini_control(Intent::Control(s,Control::Next),Instant::now()));
+    let mut c=bg.take().unwrap();
+    assert!(bg.mini_widget().is_none());assert_eq!(c.model.selected.as_ref().unwrap().token,s);
+    c.set_foreground_live(false,Instant::now());drain_request(&mut c);
+    assert_eq!(w.controls.load(Ordering::Acquire),1);
+    assert!(!c.model.observing && !c.model.observation_used);
+    assert!(bg.park_mini(c,Instant::now()).is_ok());
+    w.gone.store(true,Ordering::Release);
+    drive_parked(&mut bg,|b|b.deadline().is_none());
+    assert!(bg.mini_widget().is_some());
+    assert!(!bg.mini_control(Intent::Control(s,Control::Next),Instant::now()));
+    bg.dismiss_mini(Instant::now());
+    assert!(bg.mini_widget().is_none() && bg.deadline().is_none());
+    assert_eq!(w.controls.load(Ordering::Acquire),1);
+    assert!(!dir.path().join("external-history.sqlite3").exists());
 }

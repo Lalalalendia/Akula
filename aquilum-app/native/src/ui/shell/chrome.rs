@@ -35,6 +35,7 @@ pub struct Chrome {
     pub graph_page: Handle<Slot>,
     pub graph_button: Option<WidgetId>,
     pub transfer_button: WidgetId, #[cfg(all(windows, feature = "music-control-preview"))] pub music_button: WidgetId,
+    #[cfg(all(windows, feature = "music-control-preview"))] pub music_mini: WidgetId,
     pub focus_hidden: Vec<Handle<Visible>>,
     pub focus_shown: Handle<Visible>,
 }

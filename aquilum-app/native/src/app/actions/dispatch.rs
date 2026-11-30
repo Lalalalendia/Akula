@@ -29,6 +29,8 @@ impl App {
         if self.popup.is_some() {
             return self.on_popup_action(root, id, &action);
         }
+        #[cfg(all(windows, feature = "music-control-preview"))]
+        if self.on_music_mini_action(root,id,&action){return Outcome::default();}
         if self.on_canvas_action(root, id, &action) { return Outcome::default(); }
         if self.is_graph_widget(id) {
             let title = self.on_graph_action(root, id, &action);

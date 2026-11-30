@@ -24,7 +24,7 @@ pub(in super::super) fn seek_window(s:&MediaStatus)->Option<(u64,u64,u64)> {
     let pos=u64::try_from(s.position_ticks/10_000).ok()?.clamp(lo,hi);
     Some((lo,hi,pos))
 }
-fn transport(s:&Selected,ids:&mut Ids)->NewWidget<Flex> {
+pub(in super::super) fn transport(s:&Selected,ids:&mut Ids)->NewWidget<Flex> {
     let offered=controls(&s.status);
     let mut row=Flex::row();
     for (key,icon) in [("musicPreview.previous",PREVIOUS),("musicPreview.back15",BACK),
@@ -59,6 +59,9 @@ pub(super) fn section(mut body:Flex,model:&Model,selected:&Selected,ids:&mut Ids
                 .with_fixed(button(&t("musicPreview.confirm"),Action::Worker(Intent::Confirm(selected.token)),ids));
         }else{body=body.with_fixed(transport(selected,ids));}
         body=body.with_fixed(button(&t("musicPreview.refresh"),Action::Worker(Intent::Status(selected.token)),ids));
+        if super::super::background::can_mini(model) {
+            body=body.with_fixed(button(&t("musicPreview.miniOpen"),Action::Mini,ids));
+        }
     }
     body
 }
