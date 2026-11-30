@@ -7,7 +7,7 @@ impl FrameWriter {
         Self::spawn_inner(path,session,None)
     }
 
-    pub(crate) fn spawn_managed(lease: Arc<HistoryLease>, session: FrameSession) -> Result<Self, WriterError> {
+    #[cfg(any(test, feature = "playback-adapter"))] pub(crate) fn spawn_managed(lease: Arc<HistoryLease>, session: FrameSession) -> Result<Self, WriterError> {
         Self::spawn_inner(lease.database.clone(),session,Some(lease))
     }
 
