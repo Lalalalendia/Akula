@@ -1,5 +1,6 @@
 # Package only independently PE-audited Windows 7-target binaries, as one
 # ordinary Akula NSIS candidate. Never publishes or signs a release.
+param([switch]$IncludeMusic)
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Win7 NSIS candidate packaging requires a clean hosted Windows runner'
@@ -65,12 +66,25 @@ Copy-Item -LiteralPath $exe -Destination $stagedExe -Force
 Copy-Item -LiteralPath $sidecar -Destination $stagedSidecar -Force
 $expectedExeHash = (Get-FileHash -LiteralPath $stagedExe -Algorithm SHA256).Hash
 $expectedSidecarHash = (Get-FileHash -LiteralPath $stagedSidecar -Algorithm SHA256).Hash
+$configPath = 'native/packaging/akula-windows.json'
+if ($IncludeMusic) {
+    & (Join-Path $PSScriptRoot 'verify-win7-music-package.ps1')
+    $stagedMusic = Join-Path $staging 'akula-music.exe'
+    $expectedMusicHash = $env:AKULA_MUSIC_HELPER_SHA256
+    if ($packagerConfig.binaries.Count -ne 2 -or $packagerConfig.binaries[0].path -cne 'akula-app' -or
+        $packagerConfig.binaries[1].path -cne 'shiva-pdf-preview') { throw 'Unexpected shared legacy packaging layout' }
+    $packagerConfig.binaries += [pscustomobject]@{ path = 'akula-music'; main = $false }
+    $configPath = 'native/packaging/akula-windows-music-beta.json'
+    $packagerConfig | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path (Join-Path $root 'aquilum-app') $configPath) -Encoding utf8NoBOM
+} elseif ($provenance -match '(?m)^music_helper_sha256=') {
+    throw 'Music-enabled host cannot be packaged with the legacy two-image layout'
+}
 
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 Push-Location (Join-Path $root 'aquilum-app')
 try {
-    & cargo packager -p aquilum-native --release --formats nsis --config native/packaging/akula-windows.json --out-dir $dist
+    & cargo packager -p aquilum-native --release --formats nsis --config $configPath --out-dir $dist
     if ($LASTEXITCODE -ne 0) { throw 'Win7-target NSIS packaging failed' }
 } finally {
     Pop-Location
@@ -79,6 +93,8 @@ if ((Get-FileHash -LiteralPath $stagedExe -Algorithm SHA256).Hash -cne $expected
     (Get-FileHash -LiteralPath $stagedSidecar -Algorithm SHA256).Hash -cne $expectedSidecarHash) {
     throw 'cargo-packager modified the PE-audited Win7 binaries'
 }
+if ($IncludeMusic -and ((Get-FileHash -LiteralPath $stagedMusic -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expectedMusicHash -or
+    (Get-Item -LiteralPath $stagedMusic).Length -ne [long]$env:AKULA_MUSIC_HELPER_BYTES)) { throw 'Music helper changed during NSIS packaging' }
 $setups = @(Get-ChildItem -LiteralPath $dist -Filter '*-setup.exe' -File)
 if ($setups.Count -ne 1) { throw "Expected one Akula NSIS; found $($setups.Count)" }
 if ($setups[0].Name -cne "Akula_$($packagerConfig.version)_x64-setup.exe") {
@@ -108,5 +124,10 @@ if ($LASTEXITCODE -ne 0) { throw 'NSIS static import scanner failed' }
 $pe = Get-Content -LiteralPath (Join-Path $peDir 'full-audit.json') -Raw | ConvertFrom-Json
 if (@($pe.known_post_win7_imports).Count -ne 0) {
     throw 'Ordinary Akula NSIS installer imports Windows 8+ APIs'
+}
+if ($IncludeMusic) {
+    @("AKULA_EXPECT_INSTALLED_MUSIC=1", "AKULA_EXPECT_MUSIC_HELPER=1") | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
+    $env:AKULA_EXPECT_INSTALLED_MUSIC = "1"; $env:AKULA_EXPECT_MUSIC_HELPER = "1"
+    Write-Host "AKULA_WIN7_MUSIC_NSIS_PACKAGED_PASS binaries=3 windows7_runtime_tested=false no_release=true"
 }
 Write-Host "AKULA_WIN7_NORMAL_NSIS_PACKAGED_PASS version=$($packagerConfig.version) windows7_runtime_tested=false no_release=true"
