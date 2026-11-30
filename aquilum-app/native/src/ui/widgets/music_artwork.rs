@@ -1,28 +1,19 @@
 //! Render only already validated, bounded RGBA from the music helper.
 use super::layout::contract::leaf_widget;
-use akula_music::external::Artwork;
 use crate::ui::{icons::{Icon,Shape},theme,tokens::size};
-use masonry::{accesskit::{Node,Role},core::{AccessCtx,MeasureCtx,NewWidget,NoAction,PaintCtx,PropertiesRef,Widget},
+use masonry::{accesskit::{Node,Role},core::{AccessCtx,MeasureCtx,NoAction,PaintCtx,PropertiesRef,Widget},
     imaging::Painter,kurbo::{Affine,Axis,Point,RoundedRect},layout::{LenReq,Length},
-    peniko::{ImageAlphaType,ImageBrush}};
+    peniko::ImageBrush};
 
 const DISC:Icon=Icon::lucide(&[Shape::Circle{cx:12.0,cy:12.0,r:9.0},
     Shape::Circle{cx:12.0,cy:12.0,r:2.0},Shape::Path("M7 12a5 5 0 0 1 5-5m0 10a5 5 0 0 0 5-5")]);
 
-pub struct MusicArtwork {image:Option<ImageBrush>,label:String}
-impl MusicArtwork {
-    pub fn new(art:Option<&Artwork>,label:&str)->NewWidget<Self> {
-        let image=art.and_then(|art|{
-            let (w,h)=art.dimensions();
-            crate::render::from_rgba(art.rgba().to_vec(),u32::from(w),u32::from(h),ImageAlphaType::Alpha)
-        });
-        NewWidget::new(Self{image,label:label.into()})
-    }
-}
+pub struct MusicArtwork {image:Option<ImageBrush>,label:String,edge:f64}
+mod build;
 impl Widget for MusicArtwork {
     type Action=NoAction;
     fn measure(&mut self,_:&mut MeasureCtx<'_>,_:&PropertiesRef<'_>,_:Axis,_:LenReq,_:Option<Length>)->Length {
-        Length::px(size::SIZE_32*3.0)
+        Length::px(self.edge)
     }
     fn paint(&mut self,ctx:&mut PaintCtx<'_>,_:&PropertiesRef<'_>,painter:&mut Painter<'_>) {
         let bounds=ctx.content_box();let t=theme::current();
@@ -35,7 +26,7 @@ impl Widget for MusicArtwork {
                 painter.draw_image(image,Affine::translate(origin.to_vec2())*Affine::scale(scale));
             }
         }else{
-            let glyph=size::SIZE_32;
+            let glyph=size::SIZE_32.min(self.edge*0.65);
             DISC.draw(painter,Point::new(bounds.center().x-glyph/2.0,bounds.center().y-glyph/2.0),
                 glyph,1.6,t.icon_muted);
         }

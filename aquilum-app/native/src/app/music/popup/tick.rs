@@ -2,7 +2,7 @@ use super::{App,Popup,dialog,RenderRoot,Instant};
 
 impl App {
     pub(in super::super::super) fn poll_music(&mut self,root:&mut RenderRoot,now:Instant) {
-        if self.music_background.poll(now){self.sync_music_rail(root);}
+        self.poll_music_background(root,now);
         let Some(Popup::Music(popup))=&mut self.popup else{return;};
         let changed=popup.controller.poll(now);
         if popup.closing && !popup.controller.history_busy() {

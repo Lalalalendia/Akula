@@ -8,7 +8,7 @@ use crate::ui::{dialog::{CardSize,Modal,header},icons,scroll::ScrollArea,text::s
     tokens::size,widgets::{IconButton,Label,Leading,TextButton,Variant}};
 
 #[derive(Clone,Copy)]
-pub(super) enum Action {Worker(Intent),OpenOfficial,Background,Export(akula_music_storage::external::report::history::export::Format)}
+pub(super) enum Action {Worker(Intent),OpenOfficial,Background,Mini,Export(akula_music_storage::external::report::history::export::Format)}
 
 pub(super) struct Ids {
     pub(super) close:WidgetId,
@@ -35,12 +35,12 @@ pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
         .with(NewWidget::new(ScrollArea::new(body)),1.0);
     (NewWidget::new(card),ids)
 }
-fn button(text:&str,action:Action,ids:&mut Ids)->NewWidget<TextButton> {
+pub(super) fn button(text:&str,action:Action,ids:&mut Ids)->NewWidget<TextButton> {
     let button=NewWidget::new(TextButton::new(text,Variant::Ghost));
     ids.actions.push((button.id(),action));
     button
 }
-fn label(text:&str)->NewWidget<Label> {
+pub(super) fn label(text:&str)->NewWidget<Label> {
     selectable(text,|theme|theme.text_secondary,None,Leading::Px(size::SIZE_20 as f32))
 }
 

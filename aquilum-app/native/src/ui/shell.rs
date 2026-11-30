@@ -12,27 +12,8 @@ use super::sidebar::sidebar;
 use super::widgets::{Collapse, Slot};
 use super::{backlinks, style, workspaces};
 
-pub struct RootParts<'a> {
-    pub workspace_name: &'a str,
-    pub note: NewWidget<dyn Widget>,
-    pub sidebar_open: bool,
-    pub sidebar_from: bool,
-    pub sidebar_width: f64,
-    pub panel_width: f64,
-    pub tabs: Vec<NewWidget<dyn Widget>>,
-    pub active_tab: usize,
-    pub empty_tab: bool,
-    pub vault_open: bool,
-    pub vault_error: Option<&'a str>,
-    pub panel_open: bool,
-    pub panel_from: bool,
-    pub panel_mode: crate::links::Mode,
-    pub has_analysis: bool,
-    pub focus_mode: bool,
-    pub home: bool,
-    pub graph: Option<NewWidget<dyn Widget>>,
-    pub graph_active: bool,
-}
+mod parts;
+pub use parts::RootParts;
 
 pub fn root(tree: NewWidget<impl Widget>, parts: RootParts<'_>) -> (NewWidget<impl Widget>, Chrome) {
     let RootParts { workspace_name, note, sidebar_open, sidebar_from, sidebar_width, panel_width, tabs, active_tab, empty_tab, vault_open, vault_error, panel_open, panel_from, panel_mode, has_analysis, focus_mode, home, graph, graph_active } = parts;
@@ -72,6 +53,13 @@ pub fn root(tree: NewWidget<impl Widget>, parts: RootParts<'_>) -> (NewWidget<im
         .with_fixed(sidebar.widget)
         .with(NewWidget::new(main).with_class(style::CANVAS), 1.0)
         .with_fixed(panel);
+    #[cfg(all(windows, feature = "music-control-preview"))]
+    let music_mini_slot = Slot::fit(NewWidget::new(SizedBox::empty()).erased());
+    #[cfg(all(windows, feature = "music-control-preview"))]
+    let music_mini = music_mini_slot.id();
+    #[cfg(all(windows, feature = "music-control-preview"))]
+    let window = Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with(NewWidget::new(window), 1.0).with_fixed(music_mini_slot);
     let chrome = Chrome {
         toggle_sidebar: rail.toggle_sidebar,
         settings: sidebar.settings,
@@ -104,6 +92,7 @@ pub fn root(tree: NewWidget<impl Widget>, parts: RootParts<'_>) -> (NewWidget<im
         graph_page: graph_handle,
         graph_button: rail.graph_button,
         transfer_button: rail.transfer_button, #[cfg(all(windows, feature = "music-control-preview"))] music_button: rail.music_button,
+        #[cfg(all(windows, feature = "music-control-preview"))] music_mini,
         focus_hidden,
         focus_shown: titlebar.settings_shown,
     };

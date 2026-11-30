@@ -1,6 +1,6 @@
 //! Explicit Windows external-player control and opt-in estimated local history.
 #![deny(warnings)]
-mod controller;
+mod controller; mod mini;
 mod layout;
 mod model; mod history; mod popup; mod reports; mod background; mod maintenance; mod browse; pub(super) use background::Background;
 #[cfg(test)] mod tests;
