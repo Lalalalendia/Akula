@@ -10,6 +10,7 @@ struct Witness {
     rejected:AtomicBool,
     gone:AtomicBool,
     changed_source:AtomicBool,
+    empty_list:AtomicBool,
     playing:AtomicBool,
     position:std::sync::atomic::AtomicI64,
 }
@@ -24,7 +25,10 @@ fn status(source:String)->MediaStatus {
         capabilities:Capabilities{play:true,pause:true,next:true,previous:false,seek:true}}
 }
 impl Backend for Fake {
-    fn list(&mut self)->Result<Vec<String>,Fault> {Ok(vec!["same-browser".into(),"same-browser".into()])}
+    fn list(&mut self)->Result<Vec<String>,Fault> {
+        if self.witness.empty_list.load(Ordering::Acquire){return Ok(Vec::new());}
+        Ok(vec!["same-browser".into(),"same-browser".into()])
+    }
     fn select(&mut self,index:usize)->Result<MediaStatus,Fault> {self.selected=Some(index);self.status()}
     fn status(&mut self)->Result<MediaStatus,Fault> {
         let i=self.selected.ok_or(Fault::Contract(ProbeError::NoSelection))?;
