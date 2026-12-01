@@ -131,7 +131,10 @@ impl Client {
             ("client_secret",self.credentials.client_secret.as_str())]);
         let (code,body)=match result {
             Ok(v)=>v,
-            Err(Error::Network | Error::ProviderUnavailable)=>return Ok(LoginPoll::Pending),
+            Err(Error::Network | Error::ProviderUnavailable)=>{
+                login.next_at=Instant::now()+login.interval;
+                return Ok(LoginPoll::Pending);
+            },
             Err(error)=>{login.finished=true;return Err(error);}
         };
         // Space polls from response completion, not the request start.

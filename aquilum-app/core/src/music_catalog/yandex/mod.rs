@@ -9,7 +9,7 @@ mod stream;
 
 use super::{CatalogError, SearchResults, parse_search};
 use serde::Deserialize;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zeroize::Zeroizing;
 pub use auth::{DeviceLogin, LoginPoll, Session, VERIFICATION_URL};
 pub use stream::{AudioStream, MAX_AUDIO_BYTES};
