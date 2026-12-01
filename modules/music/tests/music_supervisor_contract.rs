@@ -2,7 +2,7 @@ use akula_music::external::{Capabilities, Control, MediaStatus, ProbeError,
     ipc::{self, Command, Fault, Reply, Response, supervisor::{AccessError, Answer, Operation, Phase, Supervisor}}};
 use std::{sync::atomic::Ordering, thread, time::{Duration, Instant}};
 #[path = "fixtures/music_supervisor.rs"] mod fixture;
-use fixture::{Witness, transport};
+use fixture::{Witness, transport}; #[path = "fixtures/music_supervisor_load.rs"] mod load;
 
 fn wait(mut predicate: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(5);
