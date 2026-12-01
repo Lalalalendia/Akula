@@ -1,6 +1,6 @@
 //! User-initiated browser navigation, not a provider API or account session.
 use super::{layout,model::Model};
-mod view; mod links; mod mode; mod collection; mod navigation;
+mod view; mod links; mod mode; mod collection; mod navigation; mod native;
 pub(super) use mode::Mode;
 pub(super) use navigation::View;
 

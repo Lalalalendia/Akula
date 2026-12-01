@@ -7,7 +7,7 @@ use crate::ui::{dialog::{CardSize,Modal},text::selectable,
     tokens::size,widgets::{Label,Leading,TextButton,Variant}};
 
 #[derive(Clone,Copy)]
-pub(super) enum Action {Worker(Intent),OpenOfficial,Catalog(super::catalog::Mode),Collection,Background,Mini,Export(akula_music_storage::external::report::history::export::Format)}
+pub(super) enum Action {Worker(Intent),OpenOfficial,NativeCatalog,Catalog(super::catalog::Mode),Collection,Background,Mini,Export(akula_music_storage::external::report::history::export::Format)}
 
 pub(super) struct Ids {
     pub(super) close:WidgetId,

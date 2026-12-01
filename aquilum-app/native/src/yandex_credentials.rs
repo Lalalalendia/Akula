@@ -113,6 +113,18 @@ pub fn remove(bucket: &str) -> Result<(), VaultError> {
     }
 }
 
+// Fixed namespace for application credentials, distinct from every S3 bucket.
+#[cfg(all(windows,feature="music-control-preview"))]
+const MUSIC_OAUTH_TARGET:&str="Akula/YandexMusic/OAuth/v1";
+#[cfg(all(windows,feature="music-control-preview"))]
+pub(crate) fn with_music_oauth_keys<R>(action:impl FnOnce(&str,&str)->R)->Result<R,VaultError>{
+    windows_vault::with_named_keys(MUSIC_OAUTH_TARGET,action)
+}
+#[cfg(all(windows,feature="music-control-preview"))]
+pub(crate) fn prompt_music_oauth(title:&str,instructions:&str)->Result<SaveOutcome,VaultError>{
+    windows_vault::prompt_named(MUSIC_OAUTH_TARGET,title,instructions)
+}
+
 #[cfg(target_os = "windows")]
 mod windows_vault {
     use super::{SaveOutcome, VaultError, target_name};
@@ -153,7 +165,13 @@ mod windows_vault {
         action: impl FnOnce(&str, &str) -> R,
     ) -> Result<R, VaultError> {
         let name = target_name(bucket)?;
-        let target = wide(&name);
+        with_named_keys(&name,action)
+    }
+
+    pub(super) fn with_named_keys<R>(
+        name:&str, action:impl FnOnce(&str,&str)->R,
+    )->Result<R,VaultError>{
+        let target = wide(name);
         let mut raw: *mut CREDENTIALW = std::ptr::null_mut();
         if unsafe { CredReadW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None, &mut raw) }.is_err() {
             return if unsafe { GetLastError() } == ERROR_NOT_FOUND {
@@ -256,7 +274,11 @@ mod windows_vault {
         instructions: &str,
     ) -> Result<SaveOutcome, VaultError> {
         let name = target_name(bucket)?;
-        let mut target = wide(&name);
+        prompt_named(&name,title,instructions)
+    }
+
+    pub(super) fn prompt_named(name:&str,title:&str,instructions:&str)->Result<SaveOutcome,VaultError>{
+        let mut target = wide(name);
         let caption = wide(title);
         let details = wide(instructions);
         let info = CREDUI_INFOW {

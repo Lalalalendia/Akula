@@ -11,6 +11,7 @@ impl MusicPopup {
                 let initial=if mode==Mode::Current {let Some(q)=catalog::current_query(model) else{return;};q}else{String::new()};
                 let (card,view)=View::card(mode,&initial);(card,view,mode.title())
             }
+            Action::NativeCatalog=>{let (card,view)=View::native();(card,view,"musicNative.title")}
             Action::Collection=>{let (card,view)=View::collection();(card,view,"musicCollection.title")}
             _=>return,
         };

@@ -26,7 +26,7 @@ impl App {
         {
             match *command {
                 Action::Background|Action::Mini=>{let mini=matches!(*command,Action::Mini);self.park_music(root,popup,mini);return;}
-                Action::OpenOfficial|Action::Catalog(_)|Action::Collection=>popup.open_navigation(root,*command),
+                Action::OpenOfficial|Action::NativeCatalog|Action::Catalog(_)|Action::Collection=>popup.open_navigation(root,*command),
                 Action::Export(format)=>popup.export_history(root,format),
                 Action::Worker(intent)=>{
                     if popup.controller.action(intent,Instant::now()){popup.refresh(root);}
