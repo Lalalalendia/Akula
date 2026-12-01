@@ -1,7 +1,7 @@
 use super::{Page,position};
 use super::super::{Action,Command};
 use super::super::super::super::layout::label;
-use akula_music::direct_ipc::Phase;
+use akula_music::{direct_ipc::Phase,playback::Repeat};
 use crate::{i18n::t,ui::handle::Handle};
 use masonry::widgets::Flex;
 impl Page {
@@ -27,7 +27,13 @@ impl Page {
             }
             body=body.with_fixed(self.button("musicNative.stop",Action::Audio(Command::Stop),false));
         }
-        if let Some(q)=self.queue.as_ref().filter(|q|q.has_next()){
+        if let Some(q)=self.queue.as_ref(){
+            let repeat=match q.repeat(){Repeat::Off=>"musicNative.repeatOff",Repeat::One=>"musicNative.repeatOne",Repeat::All=>"musicNative.repeatAll"};
+            let shuffle=if q.shuffled(){"musicNative.shuffleOn"}else{"musicNative.shuffleOff"};
+            body=body.with_fixed(self.button(repeat,Action::RepeatMode,false))
+                .with_fixed(self.button(shuffle,Action::ShuffleMode,false));
+        }
+        if let Some(q)=self.queue.as_ref().filter(|q|q.preview_available()){
             body=body.with_fixed(label(&t("musicNative.upNext")));
             for title in q.upcoming(){body=body.with_fixed(label(title));}
         }

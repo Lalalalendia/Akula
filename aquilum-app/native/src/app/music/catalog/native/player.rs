@@ -1,6 +1,6 @@
 use super::{Page,Request,Command,Status,error_key,Pending,Queue};
 use super::queue::Selection;
-mod controls; mod transition;
+mod controls; mod transition; mod modes;
 use akula_music::direct_ipc::Phase;
 use aquilum_core::music_catalog::yandex::Error;
 use crate::ui::widgets::Label;
@@ -9,7 +9,7 @@ use std::time::{Duration,Instant};
 
 impl Page{
     pub(super) fn clear_playback(&mut self){self.queue=None;self.clear_current();}
-    fn clear_current(&mut self){self.current=None;self.current_duration_ms=0;self.playback=None;self.next_status=None;self.queued_audio=None;self.position=None;}
+    fn clear_current(&mut self){self.current=None;self.current_duration_ms=0;self.playback=None;self.next_status=None;self.queued_audio=None;self.position=None;self.stop_requested=false;}
     pub(super) fn play(&mut self,index:usize){
         if self.current.is_some()||self.account.is_none(){return;}
         let Some(rows)=self.result.as_ref().and_then(|r|r.tracks.as_ref()).map(|p|p.rows.as_slice()) else{return;};
@@ -20,7 +20,8 @@ impl Page{
     fn launch(&mut self,track:Selection){
         self.clear_current();
         self.current=Some(track.title);self.current_duration_ms=track.duration_ms;
-        self.send(Request::Play{track_id:track.id,duration_ms:track.duration_ms},"musicNative.buffering");
+        let next_track=self.queue.as_ref().and_then(Queue::next_id);
+        self.send(Request::Play{track_id:track.id,duration_ms:track.duration_ms,next_track},"musicNative.buffering");
     }
     pub(super) fn audio(&mut self,command:Command){self.enqueue(Pending::Audio(command));}
     pub(super) fn skip(&mut self,delta:i64){
@@ -33,8 +34,8 @@ impl Page{
             Err(e)=>{if matches!(e,Error::AccessExpired|Error::AccessDenied|Error::WrongClient|Error::CredentialStore){self.reset();}else{self.clear_playback();}self.message=error_key(e);true}
             Ok(status) if status.joined=>{
                 if self.finish_track(status){return true;}
-                self.clear_playback();self.message=match status.phase{
-                    Phase::Ended=>"musicNative.ended",Phase::Stopped=>"musicNative.stopped",_=>"musicNative.failed"};
+                let stopped=self.stop_requested;self.clear_playback();self.message=match status.phase{
+                    Phase::Ended if stopped=>"musicNative.stopped",Phase::Ended=>"musicNative.ended",Phase::Stopped=>"musicNative.stopped",_=>"musicNative.failed"};
                 true
             }
             Ok(status)=>{
