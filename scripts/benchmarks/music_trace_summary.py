@@ -6,14 +6,18 @@ MAX_INSTANCES = 4096
 
 
 class TraceStats:
-    def __init__(self, required, logical_cpus):
+    def __init__(self, required, logical_cpus, forbidden=()):
         if logical_cpus < 1:
             raise ValueError("invalid CPU count")
         self.required = set(required)
+        self.forbidden = set(forbidden)
+        if self.required & self.forbidden:
+            raise ValueError("conflicting roles")
         self.logical_cpus = logical_cpus
         self.instances = {}
         self.rounds = 0
         self.concurrent_rounds = 0
+        self.forbidden_rounds = 0
 
     def add_round(self, rows):
         keys = set()
@@ -46,6 +50,7 @@ class TraceStats:
                 current[field] = max(current[field], row[metric])
         self.rounds += 1
         self.concurrent_rounds += int(self.required <= roles)
+        self.forbidden_rounds += int(bool(self.forbidden & roles))
 
     def report(self):
         results = []
@@ -73,5 +78,8 @@ class TraceStats:
             "required_roles": sorted(self.required),
             "concurrent_required_role_rounds": self.concurrent_rounds,
             "required_roles_observed_together": self.concurrent_rounds >= 2,
+            "forbidden_roles": sorted(self.forbidden),
+            "forbidden_role_rounds": self.forbidden_rounds,
+            "scenario_roles_match": self.concurrent_rounds >= 2 and self.forbidden_rounds == 0,
             "instances": results,
         }

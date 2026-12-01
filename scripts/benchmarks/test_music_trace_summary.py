@@ -36,6 +36,18 @@ class TraceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stats.add_round([duplicate, duplicate])
 
+    def test_baseline_and_speech_only_cannot_hide_other_load(self):
+        stats = TraceStats({"host", "speech"}, 8, {"music"})
+        stats.add_round([row("host", 1, 100, 0, 0), row("speech", 2, 200, 0, 10)])
+        stats.add_round([row("host", 1, 100, 1000, 100),
+                         row("speech", 2, 200, 1000, 500),
+                         row("music", 3, 300, 1000, 10)])
+        report = stats.report()
+        self.assertTrue(report["required_roles_observed_together"])
+        self.assertEqual(report["forbidden_role_rounds"], 1)
+        self.assertFalse(report["scenario_roles_match"])
+        with self.assertRaises(ValueError):
+            TraceStats({"host"}, 8, {"host"})
 
 if __name__ == "__main__":
     unittest.main()

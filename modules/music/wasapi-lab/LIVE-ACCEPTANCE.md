@@ -35,7 +35,8 @@ OS peak working set and sampled private peak are distinct. Short-lived
 or inaccessible child samples are counted as missed, never filled with
 zero. Separate child instances have separate CPU deltas. A single
 sample has no CPU-rate estimate. Require at least two rounds with all
-expected roles observed together to claim overlap; this is not proof
+expected roles observed together to claim overlap. Baseline/music-only/speech-only
+traces also reject observed processes belonging to the other workload; this is not proof
 of correct playback or completed ASR. A host exit or identity change
 terminates the capture, with incomplete results retained.
 

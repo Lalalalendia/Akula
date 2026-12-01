@@ -20,6 +20,13 @@ SCENARIOS = {
     "speech_only": {"host", "speech"},
     "speech_and_music": {"host", "music", "speech"},
 }
+FORBIDDEN = {
+    "baseline": {"music", "speech", "media"},
+    "music_idle": {"speech", "media"},
+    "music_playback": {"speech", "media"},
+    "speech_only": {"music"},
+    "speech_and_music": set(),
+}
 FIELDS = ["round", "elapsed_ms", "role", "pid", "created_ticks", "cpu_ms",
           "private_bytes", "working_set_bytes", "peak_working_set_bytes", "handles"]
 
@@ -40,7 +47,7 @@ def run(args):
     import ntpath
 
     logical_cpus = os.cpu_count() or 1
-    stats = TraceStats(SCENARIOS[args.scenario], logical_cpus)
+    stats = TraceStats(SCENARIOS[args.scenario], logical_cpus, FORBIDDEN[args.scenario])
     args.out.mkdir(parents=True, exist_ok=False)
     started = time.monotonic()
     elapsed = lambda: int((time.monotonic() - started) * 1000)
@@ -82,8 +89,8 @@ def run(args):
                   **stats.report()}
         (args.out / "results.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
-    if not report["required_roles_observed_together"]:
-        raise RuntimeError("requested roles not observed together in two sample rounds")
+    if not report["scenario_roles_match"]:
+        raise RuntimeError("expected roles missing or unexpected concurrent workload observed")
 
 
 def main():
