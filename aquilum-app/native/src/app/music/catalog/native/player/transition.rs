@@ -32,8 +32,8 @@ impl Page{
     /// failure or dropped session must not launch another track.
     pub(super) fn finish_track(&mut self,status:Status)->bool{
         let pending=self.queued_audio.take();
-        if self.stop_requested&& let Some(job)=self.job.as_ref(){
-            let _=job.send(Request::DiscardPrefetch);
+        if self.stop_requested&&status.phase==akula_music::direct_ipc::Phase::Ended{
+            self.send(Request::DiscardPrefetch,"musicNative.stopped");
         }
         let Some(action)=Pending::after_join(status,pending,self.stop_requested) else{return false;};
         let track=self.queue.as_mut().and_then(|q|match action{

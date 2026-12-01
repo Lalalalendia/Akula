@@ -16,7 +16,7 @@ use akula_music::direct_ipc::{Command,Status};
 pub(super) enum Request{Search(String),Play{track_id:String,duration_ms:u64,next_track:Option<String>},Audio(Command),DiscardPrefetch,Logout}
 pub(super) enum Reply{
     Code(String),Login(Result<Option<(Account,bool)>,Error>),Search(Result<SearchResults,Error>),
-    Playback(Result<Status,Error>),Logout(Result<(),Error>),Forgot(Result<(),Error>),Disconnected,
+    Playback(Result<Status,Error>),Logout(Result<(),Error>),Forgot(Result<(),Error>),Discarded,Disconnected,
 }
 
 pub(super) struct Job{

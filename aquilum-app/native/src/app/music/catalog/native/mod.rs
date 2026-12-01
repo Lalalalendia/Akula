@@ -54,6 +54,7 @@ impl Page{
             Reply::Playback(result)=>{if !self.complete_playback(root,result,now){return;}}
             Reply::Logout(result)=>{self.reset();self.message=match result{Ok(())=>"musicNative.signedOut",Err(Error::CredentialStore)=>"musicNative.forgetFailed",Err(_)=>"musicNative.logoutFailed"};}
             Reply::Forgot(result)=>{self.reset();self.message=if result.is_ok(){"musicNative.forgot"}else{"musicNative.forgetFailed"};}
+            Reply::Discarded=>{self.message="musicNative.stopped";}
             Reply::Disconnected=>{self.reset();self.message="musicNative.failed";}
         }
         self.rebuild(root,layer);

@@ -72,7 +72,7 @@ pub(super) fn serve(client:Client,session:Session,input:&Receiver<Request>,outpu
             Request::Search(query)=>Reply::Search(owner.search(&query)),
             Request::Play{track_id,duration_ms,next_track}=>Reply::Playback(owner.play(track_id,duration_ms,next_track,cancel)),
             Request::Audio(command)=>Reply::Playback(owner.command(command,cancel)),
-            Request::DiscardPrefetch=>{owner.clear_prefetch();continue;}
+            Request::DiscardPrefetch=>{owner.clear_prefetch();Reply::Discarded}
             Request::Logout=>{
                 owner.audio=None;owner.clear_prefetch();
                 let _=output.send(Reply::Logout(logout(owner)));return;
