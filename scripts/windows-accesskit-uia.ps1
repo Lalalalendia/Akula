@@ -236,13 +236,18 @@ try {
     if ($env:AKULA_EXPECT_INSTALLED_MUSIC -eq '1') {
         $musicNames = @()
         $officialNames = @()
+        $catalogNames = @()
+        $playerNames = @()
         foreach ($lang in @('en', 'ru')) {
             $locale = Join-Path $env:GITHUB_WORKSPACE "aquilum-app\native\assets\locales\$lang.json"
             $config = [System.IO.File]::ReadAllText($locale, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
             $musicNames += [string]$config.musicPreview.title
             $officialNames += [string]$config.musicPreview.openOfficial
+            $catalogNames += [string]$config.musicPreview.tabCatalog
+            $playerNames += ([string][char]0x2022 + ' ' + [string]$config.musicPreview.tabPlayer)
         }
-        if (@(($musicNames + $officialNames) | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -ne 0) {
+        if (@(($musicNames + $officialNames + $catalogNames) | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -ne 0 -or
+            @($playerNames | Where-Object { $_.Length -le 2 }).Count -ne 0) {
             throw 'Missing installed music accessibility labels'
         }
         $music = @()
@@ -273,6 +278,23 @@ try {
             } while ([DateTime]::UtcNow -lt $deadline)
             if ($null -eq $musicChild) { throw 'Installed Music did not launch its bound helper' }
         }
+        # MUSIC-16b mounts Player first; Open Official belongs to Catalog.
+        $catalog = @()
+        $player = @()
+        for ($poll = 0; $poll -lt 80; $poll++) {
+            try {
+                $catalog = @(Find-CodeCopyButtons -Root $root -LocalizedNames $catalogNames)
+                $player = @(Find-CodeCopyButtons -Root $root -LocalizedNames $playerNames)
+            } catch [System.Windows.Automation.ElementNotAvailableException] { $catalog = @(); $player = @() }
+            if ($catalog.Count -eq 1 -and $player.Count -eq 1) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        if ($catalog.Count -ne 1 -or $player.Count -ne 1 -or !$catalog[0].Current.IsEnabled -or
+            $catalog[0].Current.IsOffscreen -or $player[0].Current.IsOffscreen) {
+            throw 'Installed Music did not expose its default Player and visible Catalog navigation'
+        }
+        $catalogInvoke = $catalog[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        ([System.Windows.Automation.InvokePattern]$catalogInvoke).Invoke()
         $official = @()
         for ($poll = 0; $poll -lt 80; $poll++) {
             try { $official = @(Find-CodeCopyButtons -Root $root -LocalizedNames $officialNames) }
@@ -280,13 +302,13 @@ try {
             if ($official.Count -eq 1) { break }
             Start-Sleep -Milliseconds 250
         }
-        if ($official.Count -ne 1 -or $official[0].Current.IsOffscreen) {
-            throw 'Installed Music button did not open the expected external-player dialog'
+        if ($official.Count -ne 1 -or !$official[0].Current.IsEnabled -or $official[0].Current.IsOffscreen) {
+            throw 'Installed Music Catalog navigation did not expose the expected official-player button'
         }
         if ((Get-FileHash -LiteralPath $note -Algorithm SHA256).Hash -ne $initialHash) {
             throw 'Opening installed Music changed the note'
         }
-        Write-Host 'AKULA_INSTALLED_MUSIC_UIA_PASS button=1 dialog=1 external_commands=0 source_unchanged=True'
+        Write-Host 'AKULA_INSTALLED_MUSIC_UIA_PASS button=1 dialog=1 player_tab=1 catalog_tab=1 external_commands=0 source_unchanged=True'
     }
 
 } finally {
