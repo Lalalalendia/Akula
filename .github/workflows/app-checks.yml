@@ -162,7 +162,7 @@ jobs:
             music_preview_required=true
           fi
           echo "music_preview_required=$music_preview_required" >> "$GITHUB_OUTPUT"
-          if git diff --quiet "$BASE_SHA" HEAD -- modules/music/ .github/workflows/app-checks.yml .github/scripts/ci-rust-scope.test.cjs && [[ "$music_preview_required" == false ]]; then
+          if git diff --quiet "$BASE_SHA" HEAD -- modules/music/ ':(glob)scripts/benchmarks/*music_trace*.py' scripts/benchmarks/native_windows_memory_pilot.py .github/workflows/app-checks.yml .github/scripts/ci-rust-scope.test.cjs && [[ "$music_preview_required" == false ]]; then
             echo 'music_module_required=false' >> "$GITHUB_OUTPUT"
           else
             echo 'music_module_required=true' >> "$GITHUB_OUTPUT"
@@ -279,6 +279,7 @@ jobs:
           RUSTFLAGS: -D warnings
         run: |
           set -euo pipefail
+          python3 -m unittest discover -s scripts/benchmarks -p test_music_trace_summary.py -v
           cargo test --manifest-path modules/music/Cargo.toml --offline -- --nocapture
           grep -Fx '[workspace]' modules/music/Cargo.toml
           ! grep -q 'aquilum-core' modules/music/Cargo.toml
