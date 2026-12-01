@@ -1,4 +1,4 @@
-use super::{Action,Ids,Intent,Model,button};
+use super::super::{Action,Ids,Intent,Model,button};
 use crate::i18n::t;
 use masonry::widgets::Flex;
 

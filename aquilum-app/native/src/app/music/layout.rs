@@ -1,11 +1,10 @@
 use super::model::{Intent,Model};
-mod observation; mod catalog; mod reports; mod maintenance; mod content; mod browse; pub(super) mod player; pub(super) mod mixer;
+mod observation; mod catalog; mod reports; mod maintenance; mod content; mod browse; pub(super) mod player; pub(super) mod mixer; mod card; mod tabs; pub(super) use card::card;
 use akula_music::external::{Control,MediaStatus};
-use masonry::{accesskit::Role,core::{NewWidget,PropertySet,WidgetId},kurbo::Size,layout::Length,
-    properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
+use masonry::{accesskit::Role,core::{NewWidget,WidgetId},kurbo::Size};
 use crate::i18n::t;
-use crate::ui::{dialog::{CardSize,Modal,header},icons,scroll::ScrollArea,text::selectable,
-    tokens::size,widgets::{IconButton,Label,Leading,TextButton,Variant}};
+use crate::ui::{dialog::{CardSize,Modal},text::selectable,
+    tokens::size,widgets::{Label,Leading,TextButton,Variant}};
 
 #[derive(Clone,Copy)]
 pub(super) enum Action {Worker(Intent),OpenOfficial,Catalog(super::catalog::Mode),Collection,Background,Mini,Export(akula_music_storage::external::report::history::export::Format)}
@@ -23,18 +22,6 @@ pub(super) fn dialog(model:&Model)->(NewWidget<Modal>,Ids) {
     (Modal::new(card,&title(),CardSize::Window(card_size),Role::Dialog,false),ids)
 }
 
-pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
-    let close=NewWidget::new(IconButton::new(icons::X,t("musicPreview.close")));
-    let mut ids=Ids{close:close.id(),actions:Vec::new(),search:None,seek:None,volume_seek:None};
-    let body=content::body(model,&mut ids);
-    let body=NewWidget::new(body).with_props(PropertySet::new()
-        .with(Gap::new(Length::px(size::SPACE_8)))
-        .with(Padding::all(Length::px(size::DIALOG_PADDING))));
-    let card=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_fixed(header(&title(),if model.maintenance.running() || model.browser.close_blocked(){None}else{Some(close)}))
-        .with(NewWidget::new(ScrollArea::new(body)),1.0);
-    (NewWidget::new(card),ids)
-}
 pub(super) fn button(text:&str,action:Action,ids:&mut Ids)->NewWidget<TextButton> {
     let button=NewWidget::new(TextButton::new(text,Variant::Ghost));
     ids.actions.push((button.id(),action));

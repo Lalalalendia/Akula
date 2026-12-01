@@ -13,7 +13,7 @@ pub(in super::super) fn contract() {
     assert_eq!(Mode::Link.target("https://music.yandex.ru/track/1?utm_source=web").as_deref(),Some("https://music.yandex.ru/track/1"));
     assert!(Mode::Link.target("Queen").is_none());
     assert_eq!(Mode::Search.target("Queen"),search_url("Queen"));
-    let (_,ids)=layout::card(&Model::default());
+    let (_,ids)=layout::card(&Model{section:super::super::model::Section::Catalog,..Model::default()});
     assert!(ids.actions.iter().any(|(_,a)|matches!(a,layout::Action::Catalog(Mode::Link))));
     let _=View::card(Mode::Link,"");
     let en:serde_json::Value=serde_json::from_str(include_str!("../../../../assets/locales/en.json")).unwrap();

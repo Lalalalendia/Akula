@@ -9,7 +9,7 @@ pub(super) fn position(ticks:i64)->String {
     format!("{:02}:{:02}",seconds/60,seconds%60)
 }
 
-pub(super) use summary::summary;
+pub(super) use {summary::summary,history::status as recording_status};
 pub(super) fn toggle(mut body:Flex,model:&Model,selected:&Selected,ids:&mut Ids)->Flex {
     if selected.approved && (model.observing || (model.idle() && !model.history.busy())) {
         let key=if model.observing {"musicPreview.stopObservation"} else {"musicPreview.startObservation"};

@@ -3,7 +3,7 @@ use super::super::super::{history::Phase,background::can_park};
 use crate::i18n::t;
 use masonry::widgets::Flex;
 
-pub(super) fn status(mut body:Flex,model:&Model)->Flex {
+pub(in super::super) fn status(mut body:Flex,model:&Model)->Flex {
     let v=model.history;
     let key=match v.phase {
         Phase::Unavailable|Phase::Idle=>return body,

@@ -10,9 +10,12 @@ fn visible(c:&Controller,request:ClearRequest)->bool {
     ids.actions.iter().any(|(_,a)|matches!(a,Action::Worker(Intent::Maintenance(r)) if *r==request))
 }
 fn arm(c:&mut Controller)->u64 {
+    if c.model.section!=Section::History{assert!(c.action(Intent::Show(Section::History),Instant::now()));}
     assert!(visible(c,ClearRequest::Arm));assert!(clear(c,ClearRequest::Arm));
     let ClearView::Confirm(token)=c.model.maintenance else {panic!("missing confirmation");};
     assert!(visible(c,ClearRequest::Confirm(token)));assert!(visible(c,ClearRequest::Cancel(token)));
+    assert!(!c.action(Intent::Show(Section::Player),Instant::now()));
+    assert!(!layout::card(&c.model).1.actions.iter().any(|(_,a)|matches!(a,Action::Worker(Intent::Show(_)))));
     token
 }
 fn await_clear(c:&mut Controller) {
@@ -115,6 +118,7 @@ fn local_active_observation_and_writer_opening_block_deletion_admission() {
     let mut c=start(Arc::new(Witness::default()),None).with_history_directory(dir.path().to_path_buf());
     let s=approve(&mut c,0);
     assert!(c.action(Intent::Observe(s,true),Instant::now()));drain_request(&mut c);
+    assert!(c.action(Intent::Show(Section::History),Instant::now()));
     assert!(!visible(&c,ClearRequest::Arm));assert!(!clear(&mut c,ClearRequest::Arm));
     assert!(c.action(Intent::Observe(s,false),Instant::now()));
     assert!(c.action(Intent::Persist(s),Instant::now()));

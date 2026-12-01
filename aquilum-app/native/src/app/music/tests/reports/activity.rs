@@ -15,6 +15,7 @@ fn activity_switches_periods_and_expands_timeline_without_another_query() {
     let mut c=start(Arc::new(Witness::default()),None).with_history_directory(dir.path().to_path_buf());
     assert!(c.action(Intent::Report(Request::Refresh),Instant::now()));await_report(&mut c);
     assert_eq!(c.model.report.phase,Phase::Ready);
+    assert!(c.action(Intent::Show(Section::History),Instant::now()));
     let cached=c.model.report.report.as_ref().unwrap().clone();
     assert_eq!(cached.activity.recent_utc.len(),30);
     assert_eq!(cached.activity.recent_utc.iter().map(|d|d.estimated_ms).sum::<i64>(),2000);

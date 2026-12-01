@@ -17,7 +17,7 @@ impl Model {
                 (*token==listing && index<names.len()).then_some(Operation::Select{listing,index})
             }
             Intent::Confirm(selection)=>self.selected.as_ref().filter(|s|s.token==selection && !s.approved).map(|_|Operation::Confirm{selection}),
-            Intent::Reconnect | Intent::Observe(..) | Intent::Persist(_) | Intent::Report(_) | Intent::Maintenance(_) | Intent::Browse(_)=>None,
+            Intent::Show(_) | Intent::Reconnect | Intent::Observe(..) | Intent::Persist(_) | Intent::Report(_) | Intent::Maintenance(_) | Intent::Browse(_)=>None,
             Intent::Status(selection)=>{
                 (self.selected.as_ref()?.token==selection).then_some(Operation::Status{selection})
             }

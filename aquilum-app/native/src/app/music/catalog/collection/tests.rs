@@ -5,7 +5,8 @@ pub(in super::super) fn contract() {
     protocol::contract();
     worker::contract();
     let _=Page::new(false);
-    let (_,ids)=layout::card(&super::super::super::model::Model::default());
+    use super::super::super::model::{Model,Section};
+    let (_,ids)=layout::card(&Model{section:Section::Catalog,..Model::default()});
     assert!(ids.actions.iter().any(|(_,a)|matches!(a,layout::Action::Collection)));
     let en:serde_json::Value=serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/assets/locales/en.json"))).unwrap();
     let ru:serde_json::Value=serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/assets/locales/ru.json"))).unwrap();

@@ -4,7 +4,7 @@ use std::time::Instant;
 
 impl Controller {
     pub(in super::super) fn action(&mut self,intent:Intent,now:Instant)->bool {
-        let changed=if intent==Intent::Reconnect {self.reconnect_with(now,Worker::start)}
+        let changed=if let Intent::Show(section)=intent {return self.model.show(section);}else if intent==Intent::Reconnect {self.reconnect_with(now,Worker::start)}
             else {self.action_inner(intent,now)};
         self.sync_live(now);self.sync_recovery(now);changed
     }
