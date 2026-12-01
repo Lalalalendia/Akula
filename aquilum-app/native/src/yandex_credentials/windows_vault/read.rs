@@ -76,4 +76,3 @@ pub(in super::super) fn with_named_secret<R>(
     drop(allocation);
     Ok(action(&id, &secret))
 }
-
