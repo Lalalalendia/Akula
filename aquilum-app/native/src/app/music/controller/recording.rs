@@ -11,7 +11,7 @@ impl Controller {
     pub(in super::super) fn history_busy(&self)->bool {self.history.busy()}
     pub(in super::super) fn history_failed(&self)->bool {self.history.view().phase==Phase::Failed}
     pub(in super::super) fn request_close(&mut self,now:Instant) {
-        self.fail(Notice::Ready);
+        self.set_foreground_live(false,now);self.fail(Notice::Ready);
         self.history.stop(now);self.model.history=self.history.view();
         self.reports.close();self.model.report=self.reports.view();self.browser.close();self.model.browser=self.browser.view();
     }

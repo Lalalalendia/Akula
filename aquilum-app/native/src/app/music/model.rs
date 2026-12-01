@@ -1,11 +1,12 @@
 //! Host authorization is deliberately separate from Windows session identity.
-use akula_music::external::{Control, MediaStatus, seek_ticks, observation::Observer}; use super::{history::View,reports::{Request,View as ReportView},maintenance::{Request as ClearRequest,View as ClearView},browse::{Request as BrowseRequest,View as BrowseView}};
+use akula_music::external::{Control, MediaStatus, observation::Observer}; use super::{history::View,reports::{Request,View as ReportView},maintenance::{Request as ClearRequest,View as ClearView},browse::{Request as BrowseRequest,View as BrowseView}};
 use akula_music::external::worker::{Operation, Token};
-mod receive;
+mod receive; mod operation;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) enum Intent {
     List,
+    Reconnect,
     Select(Token,usize),
     Confirm(Token),
     Observe(Token,bool), Persist(Token), Report(Request), Maintenance(ClearRequest), Browse(BrowseRequest),
@@ -54,31 +55,6 @@ pub(super) struct Model {
 
 impl Model {
     pub(super) fn idle(&self)->bool { self.ready && self.pending.is_none() }
-
-    pub(super) fn operation(&self, intent:Intent)->Option<Operation> {
-        if !self.idle() {return None;}
-        match intent {
-            Intent::List=>Some(Operation::List),
-            Intent::Select(listing,index)=>{
-                let (token,names)=self.listing.as_ref()?;
-                (*token==listing && index<names.len()).then_some(Operation::Select{listing,index})
-            }
-            Intent::Confirm(selection)=>self.selected.as_ref().filter(|s|s.token==selection && !s.approved).map(|_|Operation::Confirm{selection}),
-            Intent::Observe(..) | Intent::Persist(_) | Intent::Report(_) | Intent::Maintenance(_) | Intent::Browse(_)=>None,
-            Intent::Status(selection)=>{
-                (self.selected.as_ref()?.token==selection).then_some(Operation::Status{selection})
-            }
-            Intent::Control(selection,command)=>{
-                let s=self.selected.as_ref()?;
-                if !s.approved || s.token!=selection || !s.status.capabilities.permits(command) {return None;}
-                if let Control::SeekMs(ms)=command {
-                    seek_ticks(ms,s.status.min_seek_ticks,s.status.max_seek_ticks).ok()?;
-                }
-                Some(Operation::Control{selection,command})
-            }
-        }
-    }
-
     fn confirmed(&mut self,token:Token)->Result<(),()> {
         let selected=self.selected.as_mut().filter(|s|s.token==token && !s.approved).ok_or(())?;
         selected.approved=true;
