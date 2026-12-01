@@ -1,5 +1,5 @@
 //! One outstanding worker request. A stop cannot be overwritten by navigation.
-use super::{Page,Pending,Command,Request,Phase};
+use super::{Page,Pending,Command,Request,Status};
 impl Page{
     pub(in super::super) fn navigate(&mut self,previous:bool)->bool{
         self.enqueue(if previous{Pending::Previous}else{Pending::Next})
@@ -14,7 +14,7 @@ impl Page{
         match action{
             Pending::Audio(command)=>{self.send(Request::Audio(command),self.message);false}
             Pending::Next=>{
-                if let Some(track)=self.queue.as_mut().and_then(|q|q.next()){self.launch(track);true}else{false}
+                if let Some(track)=self.queue.as_mut().filter(|q|q.has_next()).and_then(|q|q.next()){self.launch(track);true}else{false}
             }
             Pending::Previous=>{
                 let Some(status)=self.playback else{return false;};
@@ -28,11 +28,10 @@ impl Page{
     }
     /// Only a joined natural end may advance without user action. A stop,
     /// failure or dropped session must not launch another track.
-    pub(super) fn finish_track(&mut self,phase:Phase)->bool{
-        let action=self.queued_audio.take();
-        if phase!=Phase::Ended||action==Some(Pending::Audio(Command::Stop)){return false;}
+    pub(super) fn finish_track(&mut self,status:Status)->bool{
+        let Some(action)=Pending::after_join(status,self.queued_audio.take()) else{return false;};
         let track=self.queue.as_mut().and_then(|q|match action{
-            Some(Pending::Previous)=>q.previous(),_=>q.next(),
+            Pending::Previous=>q.previous(),_=>q.next(),
         });
         if let Some(track)=track{self.launch(track);true}else{false}
     }

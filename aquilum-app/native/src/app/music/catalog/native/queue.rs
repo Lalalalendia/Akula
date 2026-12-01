@@ -1,6 +1,6 @@
 //! Reuse the standalone Player's bounded queue reducer. Actual audio lives
 //! in the admitted helper; only one track is handed over at a time.
-use akula_music::{TrackKey,playback::{Player,Track,MAX_UPCOMING},direct_ipc::{Command,MAX_DURATION}};
+use akula_music::{TrackKey,playback::{Player,Track,MAX_UPCOMING},direct_ipc::{Command,MAX_DURATION,Phase,Status}};
 use aquilum_core::music_catalog::Track as CatalogTrack;
 use super::super::super::layout::safe;
 use std::{collections::BTreeMap,num::NonZeroU64,sync::atomic::{AtomicU64,Ordering}};
@@ -13,6 +13,10 @@ pub(super) enum Pending{Audio(Command),Next,Previous}
 impl Pending{
     pub(super) fn merge(old:Option<Self>,new:Self)->Self{
         if old==Some(Self::Audio(Command::Stop)){Self::Audio(Command::Stop)}else{new}
+    }
+    pub(super) fn after_join(status:Status,pending:Option<Self>)->Option<Self>{
+        if !status.joined||status.phase!=Phase::Ended||pending==Some(Self::Audio(Command::Stop)){return None;}
+        Some(if pending==Some(Self::Previous){Self::Previous}else{Self::Next})
     }
 }
 pub(super) struct Selection{pub id:String,pub title:String,pub duration_ms:u64}

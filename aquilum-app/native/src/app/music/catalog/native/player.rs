@@ -32,7 +32,7 @@ impl Page{
         match result{
             Err(e)=>{if matches!(e,Error::AccessExpired|Error::AccessDenied|Error::WrongClient|Error::CredentialStore){self.reset();}else{self.clear_playback();}self.message=error_key(e);true}
             Ok(status) if status.joined=>{
-                if self.finish_track(status.phase){return true;}
+                if self.finish_track(status){return true;}
                 self.clear_playback();self.message=match status.phase{
                     Phase::Ended=>"musicNative.ended",Phase::Stopped=>"musicNative.stopped",_=>"musicNative.failed"};
                 true
