@@ -1,5 +1,5 @@
 use super::{Background,Controller,can_park}; mod close;
-use super::super::{model::{Intent,Model},mini};
+use super::super::{model::{Intent,Model,Section},mini};
 use masonry::core::{ErasedAction,NewWidget,Widget,WidgetId};
 use std::time::Instant;
 
@@ -12,7 +12,7 @@ pub(in super::super) fn can_mini(model:&Model)->bool {
 impl Background {
     pub(in super::super) fn park_mini(&mut self,mut controller:Controller,now:Instant)->Result<(),Controller> {
         if self.controller.is_some() || !can_mini(&controller.model) || (controller.history_busy() && !can_park(&controller.model)){return Err(controller);}
-        controller.set_foreground_live(true,now);self.mini=true;self.controller=Some(controller);Ok(())
+        controller.model.section=Section::Player;controller.set_foreground_live(true,now);self.mini=true;self.controller=Some(controller);Ok(())
     }
     pub(in super::super) fn mini_widget(&mut self)->Option<NewWidget<dyn Widget>> {
         self.ids=None;

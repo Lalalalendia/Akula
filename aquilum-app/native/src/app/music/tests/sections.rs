@@ -52,4 +52,7 @@ pub(super) fn contract() {
     assert!(model.show(Section::Catalog));
     model.fail(Notice::Unavailable);
     assert_eq!(model.section,Section::Catalog);
+    refresh::contract();
 }
+
+#[path="sections/refresh.rs"] mod refresh;
