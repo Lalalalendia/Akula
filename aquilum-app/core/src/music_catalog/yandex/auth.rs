@@ -2,6 +2,7 @@ use super::{Client, Error, SCOPE, secret_valid, transport::status};
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
+mod persist;
 
 pub const VERIFICATION_URL: &str = "https://oauth.yandex.ru/device";
 
@@ -32,8 +33,7 @@ impl DeviceLogin {
     }
 }
 
-/// Secrets are process-local and zeroized on drop. A native host may bind
-/// an OS credential store later; never put these values in settings or logs.
+/// Secrets are zeroized on drop; only refresh tokens may enter the OS vault.
 pub struct Session {
     pub(super) client_id: String,
     pub(super) access: Zeroizing<String>,
@@ -155,19 +155,6 @@ impl Client {
             }
             _=>{login.finished=true;Err(rejected(&body,code))}
         }
-    }
-
-    pub fn refresh(&self, session: &mut Session) -> Result<(), Error> {
-        if session.client_id!=self.credentials.client_id {return Err(Error::WrongClient);}
-        let refresh=session.refresh.as_ref().ok_or(Error::AccessExpired)?;
-        let (code,body)=self.post_oauth("/token",&[
-            ("grant_type","refresh_token"),("refresh_token",refresh.as_str()),
-            ("client_id",&self.credentials.client_id),
-            ("client_secret",self.credentials.client_secret.as_str())])?;
-        if code!=200 {return Err(rejected(&body,code));}
-        let mut next=tokens(&body,&self.credentials.client_id)?;
-        if next.refresh.is_none(){next.refresh=session.refresh.take();}
-        *session=next;Ok(())
     }
 
     /// Consumes the local session even if server revocation fails; the caller

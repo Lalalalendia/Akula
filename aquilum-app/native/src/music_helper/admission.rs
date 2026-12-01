@@ -70,5 +70,5 @@ pub(crate) fn pin_current(identity: ImageIdentity) -> io::Result<PinnedImage> {
 
 #[cfg(test)] #[path = "admission_tests.rs"] mod tests;
 #[cfg(any(test, feature = "music-control-preview"))] #[path = "handoff.rs"] mod handoff;
-#[cfg(feature = "music-control-preview")] pub(crate) use handoff::start_candidate;
+#[cfg(feature = "music-control-preview")] pub(crate) use handoff::{start_candidate,DirectSession};
 #[cfg(all(feature = "music-control-preview", debug_assertions, not(test)))] pub(crate) use handoff::check_debug_cli;

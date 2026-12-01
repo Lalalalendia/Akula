@@ -11,10 +11,11 @@ Use the explicit Configure application access action to save the registered
 application's own OAuth ID/secret in a dedicated Windows Credential Manager
 target using the existing masked credential dialog. This is an application
 configuration step, not the user's Yandex password. No credentials bundled.
-The session remains in memory for the lifetime of the catalog page, and
-explicit sign-out requests remote revocation. Returning or closing cancels
-the page owner; durable account session restoration is not implemented.
-The device ID is stable during the current process only.
+The access token remains in memory. The later persistent session slice saves
+only the refresh grant to a separate Windows Credential Manager target and
+restores it on opening the catalog. Explicit sign-out deletes the local grant
+and requests remote revocation; removal of a saved login without network is
+also available. The device ID is stable during the current process only.
 
 Search uses the real HTTPS client from #1263, not external UI automation,
 and only presents actual returned metadata. Up to 25 rows per result group
