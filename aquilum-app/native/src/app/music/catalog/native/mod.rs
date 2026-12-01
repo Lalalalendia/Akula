@@ -2,7 +2,7 @@
 use crate::{i18n::t,ui::{dialog::Modal,editor::TextEditor,
     handle::Handle,search::Placeholder}};
 use aquilum_core::music_catalog::{SearchResults,yandex::{Account,Error}};
-use masonry::{app::RenderRoot,core::{NewWidget,WidgetId},widgets::Flex};
+use masonry::{app::RenderRoot,core::WidgetId};
 use std::time::{Duration,Instant};
 mod worker; mod card; mod results; mod player; mod events; mod buttons; mod entry; mod queue;
 use akula_music::direct_ipc::{Command,Status};
@@ -10,7 +10,7 @@ use worker::{Job,Reply,Request,Start}; use queue::{Queue,Pending};
 
 const POLL:Duration=Duration::from_millis(100);
 #[derive(Clone,Copy)]
-enum Action {Configure,ConfigureStream,Login,Authorize,Search,Play(usize),Audio(Command),Skip(i64),Next,Previous,Logout,Forget,Back}
+enum Action {Configure,ConfigureStream,Login,Authorize,Search,Play(usize),Audio(Command),Skip(i64),Next,Previous,RepeatMode,ShuffleMode,Logout,Forget,Back}
 
 pub(in super::super) struct Page{
     job:Option<Job>, due:Option<Instant>, account:Option<Account>, code:Option<String>, remembered:bool,
@@ -34,7 +34,7 @@ impl Page{
     pub(in super::super) fn deadline(&self)->Option<Instant>{[self.due,self.next_status].into_iter().flatten().min()}
     pub(in super::super) fn poll(&mut self,root:&mut RenderRoot,layer:WidgetId,now:Instant){
         if self.due.is_none() && self.next_status.is_some_and(|due|now>=due){
-            self.next_status=None;self.send(Request::Audio(Command::Status),self.message);
+            self.next_status=None;self.send_audio(Command::Status);
         }
         if self.due.is_none_or(|due|now<due){return;}
         let Some(reply)=self.job.as_ref().and_then(Job::poll) else{
@@ -54,7 +54,7 @@ impl Page{
             Reply::Playback(result)=>{if !self.complete_playback(root,result,now){return;}}
             Reply::Logout(result)=>{self.reset();self.message=match result{Ok(())=>"musicNative.signedOut",Err(Error::CredentialStore)=>"musicNative.forgetFailed",Err(_)=>"musicNative.logoutFailed"};}
             Reply::Forgot(result)=>{self.reset();self.message=if result.is_ok(){"musicNative.forgot"}else{"musicNative.forgetFailed"};}
-            Reply::Discarded=>{self.message="musicNative.stopped";}
+            Reply::Discarded=>{}
             Reply::Disconnected=>{self.reset();self.message="musicNative.failed";}
         }
         self.rebuild(root,layer);

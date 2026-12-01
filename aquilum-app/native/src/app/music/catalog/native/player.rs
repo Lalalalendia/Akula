@@ -1,6 +1,6 @@
 use super::{Page,Request,Command,Status,error_key,Pending,Queue};
 use super::queue::Selection;
-mod controls; mod transition;
+mod controls; mod transition; mod modes;
 use akula_music::direct_ipc::Phase;
 use aquilum_core::music_catalog::yandex::Error;
 use crate::ui::widgets::Label;

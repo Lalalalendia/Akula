@@ -26,6 +26,8 @@ impl<T:Send+'static> Flight<T>{
         Self{track,cancel,task}
     }
     pub(super) fn cancel(&self){self.cancel.store(true,Ordering::Release);}
+    pub(super) fn obsolete(&self,next:Option<&str>)->bool{next!=Some(self.track.as_str())||self.cancel.load(Ordering::Acquire)}
+    pub(super) fn finished(&self)->bool{self.task.as_ref().is_none_or(|task|task.is_finished())}
     /// Take only the intended result. A different track drops/cancels this
     /// flight; a failed matching transfer is reported, not silently retried.
     pub(super) fn take(mut self,track:&str,parent:&AtomicBool)->Option<Result<T,Error>>{

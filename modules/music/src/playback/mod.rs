@@ -1,5 +1,5 @@
 //! Single-owner, deterministic queue and backend command reducer.
-mod controller;
+mod controller; mod ordering;
 mod events;
 pub mod worker;
 pub mod pcm;

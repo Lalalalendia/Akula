@@ -33,6 +33,11 @@
     "cancel": "Cancel"
   },
   "musicNative": {
+    "repeatOff": "Repeat: off",
+    "repeatOne": "Repeat: one track",
+    "repeatAll": "Repeat: queue",
+    "shuffleOff": "Shuffle: off",
+    "shuffleOn": "Shuffle: on",
     "previousTrack": "Previous track",
     "nextTrack": "Next track",
     "upNext": "Up next (from search results)",

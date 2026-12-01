@@ -35,6 +35,7 @@ impl Playback{
         let (owner,status)=DirectSession::open(prepared.cache.as_ref(),duration_ms,cancel).map_err(|_|Error::Io)?;
         Ok((Self{owner,_prepared:prepared},status))
     }
+    pub(super) fn into_prepared(self)->Prepared{let Self{owner,_prepared}=self;drop(owner);_prepared}
     pub(super) fn command(&mut self,command:Command,cancel:&AtomicBool)->Result<Status,Error>{
         self.owner.command(command,cancel).map_err(|_|Error::Io)
     }

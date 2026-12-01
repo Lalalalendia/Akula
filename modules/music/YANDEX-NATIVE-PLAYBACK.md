@@ -53,3 +53,14 @@ At most two MP3s (current and next, 128 MiB total file-data limit), no new
 registry dependencies. Stop intent survives a racing natural end. A slow
 transfer may still delay the next track; HTTP cancellation is cooperative,
 not instantaneous. This is not progressive startup or gapless playback.
+
+MUSIC-YA-02i: repeat off/one/all and shuffle are native queue modes. Manual
+next bypasses single-track repeat, natural joined completion honors it;
+queue repeat wraps to the first track. Shuffle permutes only unplayed rows
+and disabling it restores their original relative order, preserving current
+and visited entries. The status/command request carries the current natural
+next ID; obsolete transfers are cancelled without starting a second one.
+Single-track repeat reuses the already prepared file after joined completion
+when the same track is selected and authorization is still valid. No extra
+helper, registry dependency, or persistent audio cache. Modes reset with a
+new search queue; playlist/wave parity and live provider acceptance remain open.
