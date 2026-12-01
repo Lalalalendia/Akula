@@ -38,7 +38,7 @@ pub(super) fn view(model:&Model)->(NewWidget<Flex>,Ids) {
             if model.idle(){ids.inner.seek=Some((bar.id(),s.token));}
             row=row.with(bar,1.0);
         }
-        body=body.with_fixed(NewWidget::new(row).with_props(PropertySet::new().with(Gap::new(Length::px(size::SPACE_8)))));
+        body=body.with_fixed(NewWidget::new(row).with_props(PropertySet::new().with(Gap::new(Length::px(size::SPACE_8)))));if model.idle() && let Some(modes)=player::mode_controls(s,&mut ids.inner){body=body.with_fixed(modes);}
     }
     (NewWidget::new(body).with_props(PropertySet::new().with(Gap::new(Length::px(size::SPACE_8)))
         .with(Padding::all(Length::px(size::SPACE_8)))),ids)

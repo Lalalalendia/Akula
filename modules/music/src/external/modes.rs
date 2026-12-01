@@ -1,5 +1,5 @@
 //! Absolute playback modes for an explicitly selected external media session.
-//! Unknown is distinct from off; this contract is not yet a wire/UI field.
+//! Unknown is distinct from off, including on the private wire.
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum RepeatMode {Off,Track,List}
 
@@ -24,7 +24,7 @@ impl PlaybackModes {
         }
     }
 }
-
+mod status;
 #[cfg(test)]
 mod tests {
     use super::*;

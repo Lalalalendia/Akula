@@ -1,6 +1,6 @@
 # MUSIC-15b — native repeat and shuffle witness
 
-This is a non-shipping Windows 10 1809+ diagnostic. GSMTC exposes optional
+The standalone Windows 10 1809+ diagnostic remains non-shipping; the same native mode implementation is now used by the private helper. GSMTC exposes optional
 shuffle and auto-repeat state, separate advertised capabilities, and absolute
 state requests. Unknown or invalid state never means off. Unsupported or
 unknown state refuses a request. Each action requires the exact still-live
@@ -25,10 +25,7 @@ cargo run --locked --manifest-path modules/music/wasapi-lab/Cargo.toml --example
 
 The portable permission contract covers all known/unknown state and capability
 combinations. The Windows test covers repeat-value conversion, including unknown
-native values. This does not yet extend AKM3, native Akula UI or the installer;
-the real Yandex client's capabilities remain unverified. Next integrate both
-modes in one versioned host/helper protocol change with strict wire validation,
-main/mini UI controls and real acceptance. Volume is a separate problem: a
+native values. AKM4 carries the optional states and capabilities; both native player views expose supported absolute mode commands. The real Yandex client's capabilities remain unverified. Real acceptance is still required; no release was made. Volume is a separate problem: a
 GSMTC app ID does not uniquely bind a WASAPI audio session, and global volume
 is not player-specific. Do not select an arbitrary audio process or change
 system volume as a fallback.

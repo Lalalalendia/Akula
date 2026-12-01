@@ -4,7 +4,7 @@ use std::io::{self, Cursor, Read};
 fn status() -> MediaStatus {
     MediaStatus {
         source: "player".into(), title: "Трек 🎵".into(), artist: "artist".into(), album: "".into(),
-        playback: "playing", position_ticks: 12, min_seek_ticks: 0, max_seek_ticks: 100, track_timing:akula_music::external::TrackTiming::new(1,120), artwork:None,
+        playback: "playing", position_ticks: 12, min_seek_ticks: 0, max_seek_ticks: 100, track_timing:akula_music::external::TrackTiming::new(1,120), artwork:None,modes:Default::default(),
         capabilities: Capabilities { play: true, pause: true, next: false, previous: true, seek: true },
     }
 }
@@ -27,6 +27,11 @@ fn roundtrip_all_commands() {
         Command::Control { selection: 2, command: Control::Next },
         Command::Control { selection: 2, command: Control::Previous },
         Command::Control { selection: 2, command: Control::SeekMs(u64::MAX) },
+        Command::Control { selection: 2, command: Control::Mode(akula_music::external::modes::ModeRequest::Shuffle(false)) },
+        Command::Control { selection: 2, command: Control::Mode(akula_music::external::modes::ModeRequest::Shuffle(true)) },
+        Command::Control { selection: 2, command: Control::Mode(akula_music::external::modes::ModeRequest::Repeat(akula_music::external::modes::RepeatMode::Off)) },
+        Command::Control { selection: 2, command: Control::Mode(akula_music::external::modes::ModeRequest::Repeat(akula_music::external::modes::RepeatMode::Track)) },
+        Command::Control { selection: 2, command: Control::Mode(akula_music::external::modes::ModeRequest::Repeat(akula_music::external::modes::RepeatMode::List)) },
         Command::Clear { selection: 2 }, Command::Confirm { selection: 2 }, Command::Hello,
     ];
     for command in commands {
@@ -127,9 +132,9 @@ fn media_item_timing_is_distinct_from_seek_bounds_and_old_frames_fail_closed() {
     let mut missing=s.clone();missing.track_timing=None;
     assert_eq!(read_reply(&mut reply_bytes(Response::Status(missing.clone())).as_slice()).unwrap().unwrap().response,Response::Status(missing));
     let bytes=reply_bytes(Response::Status(s));
-    assert_eq!(&bytes[..4],b"AKM3");
-    let mut old=bytes.clone();old[3]=b'2';assert!(read_reply(&mut old.as_slice()).is_err());
-    let mut old_request=request_bytes(Command::Hello);old_request[3]=b'2';assert!(read_request(&mut old_request.as_slice()).is_err());
+    assert_eq!(&bytes[..4],b"AKM4");
+    let mut old=bytes.clone();old[3]=b'3';assert!(read_reply(&mut old.as_slice()).is_err());
+    let mut old_request=request_bytes(Command::Hello);old_request[3]=b'3';assert!(read_request(&mut old_request.as_slice()).is_err());
     let n=bytes.len();
     let mut reversed=bytes.clone();reversed[n-21..n-13].copy_from_slice(&121_i64.to_le_bytes());
     assert!(read_reply(&mut reversed.as_slice()).is_err());
@@ -166,4 +171,31 @@ fn artwork_is_bounded_and_roundtrips_without_encoded_images() {
     for n in [bytes.len()-1,bytes.len()-100,bytes.len()-65536] {
         assert!(read_reply(&mut &bytes[..n]).is_err());
     }
+}
+
+#[test]
+fn modes_roundtrip_all_states_and_reject_reserved_bits() {
+    use akula_music::external::modes::{ModeRequest,PlaybackModes,RepeatMode};
+    let mut s=status();
+    for shuffle in [None,Some(false),Some(true)] {
+        for repeat in [None,Some(RepeatMode::Off),Some(RepeatMode::Track),Some(RepeatMode::List)] {
+            for can_shuffle in [false,true] {
+                for can_repeat in [false,true] {
+                    s.modes=PlaybackModes{shuffle,repeat,can_shuffle,can_repeat};
+                    let response=Response::Status(s.clone());
+                    let bytes=reply_bytes(response.clone());
+                    assert_eq!(read_reply(&mut bytes.as_slice()).unwrap().unwrap().response,response);
+                }
+            }
+        }
+    }
+    let offset=18+[&s.source,&s.title,&s.artist,&s.album].iter().map(|x|2+x.len()).sum::<usize>()+1;
+    let bytes=reply_bytes(Response::Status(s));
+    for mask in [3,0x40,0x80,0xff] {
+        let mut bad=bytes.clone();bad[offset]=mask;
+        assert!(read_reply(&mut bad.as_slice()).is_err());
+    }
+    let mut bad=request_bytes(Command::Control{selection:2,command:Control::Mode(ModeRequest::Shuffle(true))});
+    *bad.last_mut().unwrap()=10;
+    assert!(read_request(&mut bad.as_slice()).is_err());
 }

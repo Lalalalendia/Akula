@@ -11,6 +11,7 @@ struct Witness {
     gone:AtomicBool,
     changed_source:AtomicBool,
     empty_list:AtomicBool,
+    modes:std::sync::Mutex<akula_music::external::modes::PlaybackModes>,
     playing:AtomicBool,
     position:std::sync::atomic::AtomicI64,
 }
@@ -22,7 +23,7 @@ struct Fake {
 fn status(source:String)->MediaStatus {
     MediaStatus{source,title:"Track".into(),artist:"Artist".into(),album:"Album".into(),
         playback:"paused",position_ticks:300_000_000,min_seek_ticks:0,max_seek_ticks:600_000_000,track_timing:akula_music::external::TrackTiming::new(0,900_000_000),artwork:akula_music::external::Artwork::new(2,2,vec![128;16]),
-        capabilities:Capabilities{play:true,pause:true,next:true,previous:false,seek:true}}
+        capabilities:Capabilities{play:true,pause:true,next:true,previous:false,seek:true},modes:Default::default()}
 }
 impl Backend for Fake {
     fn list(&mut self)->Result<Vec<String>,Fault> {
@@ -35,18 +36,20 @@ impl Backend for Fake {
         self.witness.statuses.fetch_add(1,Ordering::AcqRel);
         if self.witness.gone.load(Ordering::Acquire){return Err(ProbeError::SessionGone.into());}
         let source=if self.witness.changed_source.load(Ordering::Acquire) {"changed".into()}else{format!("app-{i}")};
-        let mut s=status(source);
+        let mut s=status(source);s.modes=*self.witness.modes.lock().unwrap();
         if self.witness.playing.load(Ordering::Acquire) {
             s.playback="playing";
             s.position_ticks=self.witness.position.load(Ordering::Acquire);
         }
         Ok(s)
     }
-    fn control(&mut self,_:Control)->Result<bool,Fault> {
+    fn control(&mut self,command:Control)->Result<bool,Fault> {
         if self.selected.is_none(){return Err(ProbeError::NoSelection.into());}
         self.witness.controls.fetch_add(1,Ordering::AcqRel);
         if let Some((entered,release))=self.block.take(){entered.send(()).unwrap();release.recv().unwrap();}
-        Ok(!self.witness.rejected.load(Ordering::Acquire))
+        let accepted=!self.witness.rejected.load(Ordering::Acquire);
+        if accepted && let Control::Mode(mode)=command {let mut modes=self.witness.modes.lock().unwrap();match mode {akula_music::external::modes::ModeRequest::Shuffle(on)=>modes.shuffle=Some(on),akula_music::external::modes::ModeRequest::Repeat(value)=>modes.repeat=Some(value)}}
+        Ok(accepted)
     }
     fn clear(&mut self){self.selected=None;}
 }
@@ -103,6 +106,7 @@ fn explicit_review_precedes_native_control_and_ui_buttons() {
     assert_eq!(c.model.notice,Notice::Accepted);
     assert!(c.deadline().is_none());
     live::foreground_refresh();
+    modes::contract();
 }
 
 #[test]
@@ -190,7 +194,7 @@ fn display_bounds_seek_and_locales_are_explicit() {
     let ru:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap();
     let a=en["musicPreview"].as_object().unwrap();let b=ru["musicPreview"].as_object().unwrap();
     assert_eq!(a.keys().collect::<Vec<_>>(),b.keys().collect::<Vec<_>>());
-    assert_eq!(a.len(),140);
+    assert_eq!(a.len(),145);
     assert!(a.values().chain(b.values()).all(|v|v.as_str().is_some_and(|s|!s.is_empty())));
 }
 
@@ -297,3 +301,5 @@ fn observation_auto_status_is_bounded_and_failure_stops_sampling() {
 #[path="tests/seek.rs"] mod seek; use seek::player_seek_window;
 #[path="tests/live.rs"] mod live;
 #[path="tests/reconnect.rs"] mod reconnect;
+
+#[path="tests/modes.rs"] mod modes;

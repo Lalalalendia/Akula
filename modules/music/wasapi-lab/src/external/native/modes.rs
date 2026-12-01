@@ -1,7 +1,7 @@
-//! Non-shipping native witness. All requests stay on the selected WinRT object.
-use super::{Probe,Result,Session,ProbeError};
+//! Extended native modes. All requests stay on the selected WinRT object.
+use super::{Probe,Result,ProbeError};
 use crate::external::modes::{ModeRequest,PlaybackModes,RepeatMode};
-use windows::Media::MediaPlaybackAutoRepeatMode as NativeRepeat;
+use windows::Media::{MediaPlaybackAutoRepeatMode as NativeRepeat,Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo as Info};
 
 fn repeat(value:NativeRepeat)->Option<RepeatMode> {
     match value {
@@ -18,8 +18,7 @@ fn native_repeat(value:RepeatMode)->NativeRepeat {
         RepeatMode::List=>NativeRepeat::List,
     }
 }
-fn snapshot(session:&Session)->Result<PlaybackModes> {
-    let info=session.GetPlaybackInfo()?;
+pub(super) fn snapshot(info:&Info)->Result<PlaybackModes> {
     let controls=info.Controls()?;
     Ok(PlaybackModes {
         shuffle:info.IsShuffleActive().and_then(|value|value.Value()).ok(),
@@ -30,14 +29,14 @@ fn snapshot(session:&Session)->Result<PlaybackModes> {
 }
 impl Probe {
     pub fn playback_modes(&self)->Result<PlaybackModes> {
-        snapshot(self.current()?)
+        snapshot(&self.current()?.GetPlaybackInfo()?)
     }
 
     /// One absolute state request. Acceptance is not evidence that the player
     /// actually changed state. The caller must read a new snapshot; never retry.
     pub fn request_mode(&self,request:ModeRequest)->Result<bool> {
         let session=self.current()?;
-        if !snapshot(session)?.permits(request){return Err(ProbeError::Unsupported.into());}
+        if !snapshot(&session.GetPlaybackInfo()?)?.permits(request){return Err(ProbeError::Unsupported.into());}
         let result=match request {
             ModeRequest::Shuffle(enabled)=>session.TryChangeShuffleActiveAsync(enabled)?,
             ModeRequest::Repeat(mode)=>session.TryChangeAutoRepeatModeAsync(native_repeat(mode))?,

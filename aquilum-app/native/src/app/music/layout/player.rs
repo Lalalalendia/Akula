@@ -4,8 +4,8 @@ use akula_music::external::{MediaStatus,seek_ticks};
 use crate::{i18n::t,ui::widgets::SeekBar};
 use masonry::widgets::Flex;
 
-mod transport;
-pub(in super::super) use transport::transport;
+mod transport; mod modes;
+pub(in super::super) use {transport::transport,modes::mode_controls};
 
 /// Seekable window, not necessarily the actual start/end of a track.
 /// Round bounds inward to whole milliseconds; do not invent duration.
@@ -36,7 +36,7 @@ pub(super) fn section(mut body:Flex,model:&Model,selected:&Selected,ids:&mut Ids
         if !selected.approved {
             body=body.with_fixed(label(&t("musicPreview.confirmHint")))
                 .with_fixed(button(&t("musicPreview.confirm"),Action::Worker(Intent::Confirm(selected.token)),ids));
-        }else{body=body.with_fixed(transport(selected,ids));}
+        }else{body=body.with_fixed(transport(selected,ids));if let Some(row)=mode_controls(selected,ids){body=body.with_fixed(row);}}
         body=body.with_fixed(button(&t("musicPreview.refresh"),Action::Worker(Intent::Status(selected.token)),ids));
         if super::super::background::can_mini(model) {
             body=body.with_fixed(button(&t("musicPreview.miniOpen"),Action::Mini,ids));

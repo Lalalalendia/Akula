@@ -50,7 +50,7 @@ impl<T: Eq> Selection<T> {
 impl<T:Eq> Default for Selection<T> {fn default()->Self {Self::new()}}
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Control {Play,Pause,Next,Previous,SeekMs(u64)}
+pub enum Control {Play,Pause,Next,Previous,SeekMs(u64),Mode(modes::ModeRequest)}
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]
 pub struct Capabilities {
     pub play:bool,pub pause:bool,pub next:bool,pub previous:bool,pub seek:bool,
@@ -58,7 +58,7 @@ pub struct Capabilities {
 impl Capabilities {
     pub fn permits(self,c:Control)->bool {
         match c {Control::Play=>self.play,Control::Pause=>self.pause,
-            Control::Next=>self.next,Control::Previous=>self.previous,Control::SeekMs(_)=>self.seek}
+            Control::Next=>self.next,Control::Previous=>self.previous,Control::SeekMs(_)=>self.seek,Control::Mode(_)=>false}
     }
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -72,5 +72,5 @@ pub struct MediaStatus {
     pub min_seek_ticks:i64,
     pub max_seek_ticks:i64,
     pub capabilities:Capabilities,
-    pub track_timing:Option<TrackTiming>, pub artwork:Option<Artwork>,
+    pub track_timing:Option<TrackTiming>, pub artwork:Option<Artwork>, pub modes:modes::PlaybackModes,
 }

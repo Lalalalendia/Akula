@@ -1,5 +1,5 @@
 //! Synchronous diagnostic only. Run in a separate console process, not UI.
-use super::{Capabilities,Control,MAX_SESSIONS,ProbeError,Selection,seek_ticks}; mod artwork; mod status; mod modes;
+use super::{Capabilities,MAX_SESSIONS,ProbeError,Selection}; mod artwork; mod status; mod modes; mod transport;
 pub use super::MediaStatus;
 use std::{cell::RefCell,marker::PhantomData,rc::Rc};
 use windows::{
@@ -60,22 +60,7 @@ impl Probe {
         let live=self.enumerate()?;
         Ok(self.selected.live(&live)?)
     }
-    /// True means accepted by the external session, not that playback or a
-    /// particular track was observed. Never retry a rejected command blindly.
-    pub fn request(&self,command:Control)->Result<bool> {
-        let s=self.current()?;
-        if !capabilities(s)?.permits(command) {return Err(ProbeError::Unsupported.into());}
-        let op=match command {
-            Control::Play=>s.TryPlayAsync()?,Control::Pause=>s.TryPauseAsync()?,
-            Control::Next=>s.TrySkipNextAsync()?,Control::Previous=>s.TrySkipPreviousAsync()?,
-            Control::SeekMs(ms)=>{
-                let t=s.GetTimelineProperties()?;
-                let ticks=seek_ticks(ms,t.MinSeekTime()?.Duration,t.MaxSeekTime()?.Duration)?;
-                s.TryChangePlaybackPositionAsync(ticks)?
-            }
-        };
-        Ok(op.join()?)
-    }
+
 }
 fn capabilities(s:&Session)->Result<Capabilities> {
     let c=s.GetPlaybackInfo()?.Controls()?;
