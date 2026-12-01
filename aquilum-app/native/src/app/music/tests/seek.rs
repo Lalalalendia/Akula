@@ -24,6 +24,7 @@ pub(super) fn player_seek_window(s:&MediaStatus) {
     v.position_ticks=0;assert!(!time_label(&v).contains(" / "));
     v=s.clone();v.track_timing=None;assert!(!time_label(&v).contains(" / "));
     relative_seek_bounds(s);
+    pulse::contract();
 }
 
 fn relative_seek_bounds(s:&MediaStatus) {
@@ -55,3 +56,5 @@ fn relative_seek_bounds(s:&MediaStatus) {
     v.min_seek_ticks=0;v.max_seek_ticks=i64::MAX;v.position_ticks=i64::MAX;
     let (_,hi,_)=seek_window(&v).unwrap();assert_eq!(targets(&v),vec![hi-15_000]);
 }
+
+#[path="seek/pulse.rs"] mod pulse;

@@ -13,7 +13,7 @@ pub(super) use actions::{Action,Ids};
 pub(super) fn view(model:&Model)->(NewWidget<Flex>,Ids) {
     let open=NewWidget::new(IconButton::new(EXPAND,t("musicPreview.miniExpand")));
     let close=NewWidget::new(IconButton::new(icons::X,t(history::close_key(model))));
-    let mut ids=Ids{open:open.id(),inner:layout::Ids{close:close.id(),actions:Vec::new(),search:None,seek:None,volume_seek:None,scroll:None}};
+    let mut ids=Ids{open:open.id(),inner:layout::Ids{close:close.id(),actions:Vec::new(),search:None,seek:None,volume_seek:None,scroll:None,pulse:None}};
     let mut body=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch);
     let mut header=Flex::row();
     let mut meta=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -21,7 +21,7 @@ pub(super) fn view(model:&Model)->(NewWidget<Flex>,Ids) {
         let status=&s.status;
         let cover=MusicArtwork::compact(status.artwork.as_ref(),&t("musicPreview.artwork"));
         let track=format!("{} · {}",layout::safe(&status.title),layout::safe(&status.artist));
-        meta=meta.with_fixed(layout::label(&track)).with_fixed(layout::label(&player::time_label(status)));
+        meta=meta.with_fixed(layout::label(&track)).with_fixed(layout::pulse::time(model,&mut ids.inner,true,status));
         header=header.with_fixed(cover);
     }else{
         meta=meta.with_fixed(layout::label(&t(model.notice.key())));

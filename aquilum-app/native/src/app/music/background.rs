@@ -3,7 +3,7 @@
 use super::{controller::Controller,mini};
 use std::time::Instant;
 
-mod player;
+mod player; mod pulse;
 mod rail;
 pub(super) use player::can_mini;
 pub(super) use rail::{can_park,RailState};

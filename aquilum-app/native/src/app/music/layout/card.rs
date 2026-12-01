@@ -5,7 +5,7 @@ use masonry::{core::{NewWidget,PropertySet},layout::Length,
 
 pub(in super::super) fn card_at(model:&Model,offset:f64)->(NewWidget<Flex>,Ids) {
     let close=NewWidget::new(IconButton::new(icons::X,t("musicPreview.close")));
-    let mut ids=Ids{close:close.id(),actions:Vec::new(),search:None,seek:None,volume_seek:None,scroll:None};
+    let mut ids=Ids{close:close.id(),actions:Vec::new(),search:None,seek:None,volume_seek:None,scroll:None,pulse:None};
     let tabs=tabs::bar(model,&mut ids);
     let body=content::body(model,&mut ids);
     let body=NewWidget::new(body).with_props(PropertySet::new()
