@@ -1,28 +1,28 @@
-//! Explicit, experimental collection UI. A selected control requires a
-//! separate confirmation and is consumed before dispatch. No automatic scan.
-#[cfg(test)] use super::super::layout;
+//! Explicit collection actions; scans are read-only and page-scoped.
+//! Every mutation consumes a fresh selection and explicit confirmation.
 use crate::ui::{dialog::{DialogAnswer,Modal},widgets::Pressed};
 use masonry::{app::RenderRoot,core::{ErasedAction,NewWidget,WidgetId},widgets::Flex};
 use std::time::Instant;
 
 mod card;
 mod protocol;
-mod worker;
+mod worker; mod filter; mod listing; mod completion;
 use protocol::{Control,Reply,Request,Window};
-use worker::Job;
+use worker::Job; use filter::Category;
 
 #[derive(Clone,Copy)]
-enum Action {Scan,Choose(usize),Confirm,Cancel,Back}
+enum Action {Scan,Filter(Category),Choose(usize),Confirm,Cancel,Back}
 
 struct Snapshot {window:Window,controls:Vec<Control>}
 pub(in super::super) struct Page {
     job:Option<Job>, snapshot:Option<Snapshot>, choice:Option<usize>,
-    actions:Vec<(WidgetId,Action)>, message:&'static str, sending:bool,
+    actions:Vec<(WidgetId,Action)>, message:&'static str, sending:bool, category:Category, last_sent:bool,
 }
 impl Page {
-    pub(in super::super) fn new()->(NewWidget<Flex>,Self) {
+    pub(in super::super) fn new(scan:bool)->(NewWidget<Flex>,Self) {
         let mut page=Self{job:None,snapshot:None,choice:None,actions:Vec::new(),
-            message:"musicCollection.ready",sending:false};
+            message:"musicCollection.ready",sending:false,category:Category::All,last_sent:false};
+        if scan {page.start(Request::Scan);}
         (page.build(),page)
     }
     fn rebuild(&mut self,root:&mut RenderRoot,layer:WidgetId) {
@@ -36,26 +36,11 @@ impl Page {
     pub(in super::super) fn poll(&mut self,root:&mut RenderRoot,layer:WidgetId,now:Instant) {
         let Some(reply)=self.job.as_mut().and_then(|job|job.poll(now)) else{return;};
         self.job=None;
-        self.message=match reply {
-            Ok(Reply::Scan{window,controls}) if !self.sending=>{
-                let key=if controls.is_empty(){"musicCollection.empty"}else{"musicCollection.choose"};
-                self.snapshot=Some(Snapshot{window,controls});key
-            }
-            Ok(Reply::Sent) if self.sending=>"musicCollection.sent",
-            Ok(Reply::Error{code})=>match code.as_str(){
-                "window"=>"musicCollection.window",
-                "signature"=>"musicCollection.signature",
-                "too_many"=>"musicCollection.tooMany",
-                "stale"=>"musicCollection.stale",
-                _=>"musicCollection.failed",
-            },
-            _=>"musicCollection.failed",
-        };
-        self.sending=false;
+        if self.complete(reply){self.start(Request::Scan);}
         self.rebuild(root,layer);
     }
     fn start(&mut self,request:Request) {
-        self.sending=matches!(&request,Request::Act{..});
+        self.sending=matches!(&request,Request::Act{..});if self.sending{self.last_sent=false;}
         self.snapshot=None;self.choice=None;
         match Job::start(request,Instant::now()) {
             Ok(job)=>{self.job=Some(job);self.message=if self.sending{"musicCollection.sending"}else{"musicCollection.scanning"};}
@@ -70,8 +55,9 @@ impl Page {
         if self.job.is_some(){return false;}
         match action {
             Action::Scan=>self.start(Request::Scan),
+            Action::Filter(category)=>{self.category=category;self.choice=None;}
             Action::Choose(index)=>{
-                if self.snapshot.as_ref().is_some_and(|s|index<s.controls.len()&&s.distinct(index)){
+                if self.snapshot.as_ref().is_some_and(|s|s.distinct(index) && s.controls.get(index).is_some_and(|c|self.category.includes(&c.name))){
                     self.choice=Some(index);
                 }
             }
@@ -96,15 +82,5 @@ impl Snapshot {
     }
 }
 
-#[cfg(test)]
-pub(super) fn contract() {
-    protocol::contract();
-    worker::contract();
-    let _=Page::new();
-    let (_,ids)=layout::card(&super::super::model::Model::default());
-    assert!(ids.actions.iter().any(|(_,a)|matches!(a,layout::Action::Collection)));
-    let en:serde_json::Value=serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/assets/locales/en.json"))).unwrap();
-    let ru:serde_json::Value=serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/assets/locales/ru.json"))).unwrap();
-    assert_eq!(en["musicCollection"].as_object().unwrap().keys().collect::<Vec<_>>(),
-        ru["musicCollection"].as_object().unwrap().keys().collect::<Vec<_>>());
-}
+#[cfg(test)] mod tests;
+#[cfg(test)] pub(super) use tests::contract;
