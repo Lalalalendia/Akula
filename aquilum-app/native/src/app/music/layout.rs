@@ -1,5 +1,5 @@
 use super::model::{Intent,Model};
-mod observation; mod catalog; mod reports; mod maintenance; mod content; mod browse; pub(super) mod player; pub(super) mod mixer; mod card; mod tabs; pub(super) mod quiet; pub(super) use card::{card,card_at,Viewport};
+mod observation; mod catalog; mod reports; mod maintenance; mod content; mod browse; pub(super) mod player; pub(super) mod mixer; mod card; mod tabs; pub(super) mod quiet; pub(super) mod pulse; pub(super) use card::{card,card_at,Viewport};
 use akula_music::external::{Control,MediaStatus};
 use masonry::{accesskit::Role,core::{NewWidget,WidgetId},kurbo::Size};
 use crate::i18n::t;
@@ -11,7 +11,7 @@ pub(super) enum Action {Worker(Intent),OpenOfficial,Catalog(super::catalog::Mode
 
 pub(super) struct Ids {
     pub(super) close:WidgetId,
-    pub(super) actions:Vec<(WidgetId,Action)>, pub(super) search:Option<browse::SearchField>, pub(super) seek:Option<(WidgetId,akula_music::external::worker::Token)>, pub(super) volume_seek:Option<(WidgetId,akula_music::external::worker::Token)>, pub(super) scroll:Option<Viewport>,
+    pub(super) actions:Vec<(WidgetId,Action)>, pub(super) search:Option<browse::SearchField>, pub(super) seek:Option<(WidgetId,akula_music::external::worker::Token)>, pub(super) volume_seek:Option<(WidgetId,akula_music::external::worker::Token)>, pub(super) scroll:Option<Viewport>, pub(super) pulse:Option<pulse::View>,
 }
 
 pub(super) fn title()->String {t("musicPreview.title")}

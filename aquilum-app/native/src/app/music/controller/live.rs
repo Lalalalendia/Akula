@@ -1,6 +1,6 @@
 //! Foreground status refresh is independent of the opt-in listening observer.
 //! Never send controls, discover another player, or create a history receipt.
-use super::{Controller,super::model::Section}; mod navigation;
+use super::{Controller,super::model::Section}; mod navigation; mod defer;
 use std::time::{Duration,Instant};
 
 const INTERVAL:Duration=Duration::from_secs(3);

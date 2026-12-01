@@ -1,5 +1,5 @@
 //! Commit a seek once on release; no network/media calls or drag-event queue.
-use super::{Press,layout::contract::leaf_widget};
+use super::{Press,layout::contract::leaf_widget}; mod live;
 use crate::ui::{theme,tokens::size};
 use masonry::{accesskit::{Action,Node,Role},core::{AccessCtx,AccessEvent,EventCtx,MeasureCtx,NewWidget,
     PaintCtx,PointerEvent,PropertiesMut,PropertiesRef,TextEvent,Widget},
@@ -9,11 +9,11 @@ use masonry::{accesskit::{Action,Node,Role},core::{AccessCtx,AccessEvent,EventCt
 pub struct SeekTo(pub u64);
 
 pub struct SeekBar {
-    label:String,lo:u64,hi:u64,pos:u64,enabled:bool,press:Press,
+    label:String,lo:u64,hi:u64,pos:u64,enabled:bool,busy:bool,press:Press,
 }
 impl SeekBar {
     pub fn new(label:&str,lo:u64,hi:u64,pos:u64,enabled:bool)->NewWidget<Self> {
-        NewWidget::new(Self{label:label.into(),lo,hi,pos,enabled,press:Press::default()})
+        NewWidget::new(Self{label:label.into(),lo,hi,pos,enabled,busy:false,press:Press::default()})
     }
     fn track(bounds:Rect)->(f64,f64,f64) {
         let pad=(size::SIZE_12/2.0).min(bounds.width().max(0.0)/2.0);
@@ -26,7 +26,7 @@ impl SeekBar {
         Some(self.lo+((self.hi-self.lo) as f64*fraction).round() as u64)
     }
     fn submit(&self,ctx:&mut EventCtx<'_>,value:u64) {
-        if self.enabled && !ctx.is_disabled() && value!=self.pos && (self.lo..=self.hi).contains(&value) {
+        if self.enabled && !self.busy && !ctx.is_disabled() && value!=self.pos && (self.lo..=self.hi).contains(&value) {
             ctx.submit_action::<SeekTo>(SeekTo(value));
         }
     }
@@ -34,7 +34,7 @@ impl SeekBar {
 impl Widget for SeekBar {
     type Action=SeekTo;
     fn on_pointer_event(&mut self,ctx:&mut EventCtx<'_>,_:&mut PropertiesMut<'_>,event:&PointerEvent) {
-        if !self.enabled || ctx.is_disabled(){return;}
+        if !self.enabled || self.busy || ctx.is_disabled(){return;}
         if matches!(event,PointerEvent::Down(e) if e.button==Some(masonry::core::PointerButton::Primary)) {ctx.request_focus();}
         if let Some(released)=self.press.click(ctx,event) {
             let x=ctx.local_position(released.state.position).x;
@@ -44,7 +44,7 @@ impl Widget for SeekBar {
     fn on_text_event(&mut self,ctx:&mut EventCtx<'_>,_:&mut PropertiesMut<'_>,event:&TextEvent) {
         use masonry::core::keyboard::{Key,KeyState,NamedKey};
         let TextEvent::Keyboard(k)=event else{return;};
-        if !self.enabled || k.state!=KeyState::Down{return;}
+        if !self.enabled || self.busy || k.state!=KeyState::Down{return;}
         let target=match &k.key {
             Key::Named(NamedKey::ArrowRight|NamedKey::ArrowUp)=>self.pos.saturating_add(5000).min(self.hi),
             Key::Named(NamedKey::ArrowLeft|NamedKey::ArrowDown)=>self.pos.saturating_sub(5000).max(self.lo),
@@ -75,7 +75,7 @@ impl Widget for SeekBar {
         painter.fill(RoundedRect::new(x0,y-half,x1,y+half,size::ROUNDED_SM),theme.bg_surface_overlay).draw();
         let share=self.pos.saturating_sub(self.lo) as f64/(self.hi.saturating_sub(self.lo).max(1) as f64);
         let x=x0+(x1-x0)*share.clamp(0.0,1.0);
-        let color=if self.enabled{theme.text_accent}else{theme.icon_muted};
+        let color=if self.enabled && !self.busy{theme.text_accent}else{theme.icon_muted};
         if x>x0 {painter.fill(RoundedRect::new(x0,y-half,x,y+half,size::ROUNDED_SM),color).draw();}
         painter.fill(Circle::new(Point::new(x,y),size::SIZE_12/2.0),color).draw();
         if self.enabled && ctx.is_focus_target() {
@@ -90,7 +90,7 @@ impl Widget for SeekBar {
         node.set_min_numeric_value(self.lo as f64/1000.0);
         node.set_max_numeric_value(self.hi as f64/1000.0);
         node.set_numeric_value_step(5.0);
-        if self.enabled {node.add_action(Action::Increment);node.add_action(Action::Decrement);}
+        if self.enabled && !self.busy {node.add_action(Action::Increment);node.add_action(Action::Decrement);}
     }
     leaf_widget!();
 }

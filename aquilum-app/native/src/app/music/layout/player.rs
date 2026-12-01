@@ -1,4 +1,4 @@
-use super::{Action,Ids,Intent,Model,button,label,playback_key,observation}; mod header;
+use super::{Action,Ids,Intent,Model,button,label,observation}; mod header;
 use super::super::model::Selected; mod timing; pub(in super::super) use timing::time_label;
 use akula_music::external::{MediaStatus,seek_ticks};
 use crate::{i18n::t,ui::widgets::SeekBar};
@@ -23,7 +23,7 @@ pub(in super::super) fn seek_window(s:&MediaStatus)->Option<(u64,u64,u64)> {
 pub(super) fn section(mut body:Flex,model:&Model,selected:&Selected,ids:&mut Ids)->Flex {
     let s=&selected.status;
     body=body.with_fixed(header::metadata(s));
-    body=body.with_fixed(label(&format!("{} · {}",t(playback_key(s.playback)),time_label(s))));
+    body=body.with_fixed(super::pulse::time(model,ids,false,s));
     if let Some((lo,hi,pos))=seek_window(s) {
         let title=t("musicPreview.seekRange");
         let text=format!("{title}: {} – {}",observation::position((lo*10_000) as i64),observation::position((hi*10_000) as i64));
