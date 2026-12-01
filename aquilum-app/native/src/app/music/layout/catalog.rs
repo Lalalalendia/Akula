@@ -8,8 +8,5 @@ pub(super) fn intro(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
     body=body.with_fixed(label(&t("musicPreview.description")))
         .with_fixed(button(&t("musicPreview.openOfficial"),Action::OpenOfficial,ids));
     body=links::offer(body,model,ids);
-    if current_query(model).is_some(){
-        body=body.with_fixed(button(&t("musicCatalog.current"),Action::Catalog(Mode::Current),ids));
-    }
     body
 }
