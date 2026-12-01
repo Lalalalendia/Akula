@@ -1,21 +1,21 @@
 //! Direct provider catalog. Browser is used only for device authorization.
-use crate::{i18n::t,ui::{dialog::{DialogAnswer,Modal},editor::{TextAction,TextEditor},
-    handle::Handle,search::Placeholder,widgets::Pressed}};
-use aquilum_core::music_catalog::{SearchResults,yandex::{Account,Error,VERIFICATION_URL}};
-use masonry::{app::RenderRoot,core::{ErasedAction,NewWidget,WidgetId},widgets::Flex};
+use crate::{i18n::t,ui::{dialog::Modal,editor::TextEditor,
+    handle::Handle,search::Placeholder}};
+use aquilum_core::music_catalog::{SearchResults,yandex::{Account,Error}};
+use masonry::{app::RenderRoot,core::{NewWidget,WidgetId},widgets::Flex};
 use std::time::{Duration,Instant};
-mod worker; mod card; mod results; mod player;
+mod worker; mod card; mod results; mod player; mod events; mod buttons;
 use akula_music::direct_ipc::{Command,Status};
 use worker::{Job,Reply,Request};
 
 const POLL:Duration=Duration::from_millis(100);
 #[derive(Clone,Copy)]
-enum Action {Configure,ConfigureStream,Login,Authorize,Search,Play(usize),Audio(Command),Logout,Back}
+enum Action {Configure,ConfigureStream,Login,Authorize,Search,Play(usize),Audio(Command),Skip(i64),Logout,Back}
 
 pub(in super::super) struct Page{
     job:Option<Job>, due:Option<Instant>, account:Option<Account>, code:Option<String>,
     result:Option<SearchResults>, query:String, message:&'static str,
-    current:Option<String>, playback:Option<Status>, next_status:Option<Instant>,
+    current:Option<String>, current_duration_ms:u64, playback:Option<Status>, next_status:Option<Instant>, queued_audio:Option<Command>,
     position:Option<Handle<crate::ui::widgets::Label>>,
     actions:Vec<(WidgetId,Action)>, field:Option<(Handle<TextEditor>,Handle<Placeholder>)>,
 }
@@ -24,7 +24,7 @@ impl Page{
     pub(in super::super) fn new()->(NewWidget<Flex>,Self){
         let mut page=Self{job:None,due:None,account:None,code:None,result:None,
             query:String::new(),message:"musicNative.explanation",actions:Vec::new(),field:None,
-            current:None,playback:None,next_status:None,position:None};
+            current:None,current_duration_ms:0,playback:None,next_status:None,queued_audio:None,position:None};
         (page.build(),page)
     }
     fn rebuild(&mut self,root:&mut RenderRoot,layer:WidgetId){
@@ -70,61 +70,7 @@ impl Page{
         let Some(query)=super::valid(&self.query).map(str::to_owned) else{self.message="musicNative.invalid";return;};
         self.result=None;self.send(Request::Search(query),"musicNative.searching");
     }
-    pub(in super::super) fn action(&mut self,root:&mut RenderRoot,layer:WidgetId,id:WidgetId,event:&ErasedAction)->bool{
-        if id==layer && event.downcast_ref::<DialogAnswer>()==Some(&DialogAnswer::Cancel){return true;}
-        if let Some((field,placeholder))=self.field
-            && id==field.id(){
-            match event.downcast_ref::<TextAction>(){
-                Some(TextAction::Changed(text))=>{
-                    self.query=text.clone();
-                    placeholder.edit(root,|mut w|Placeholder::set_empty(&mut w,text.is_empty()));
-                }
-                Some(TextAction::Entered(text))=>{self.query=text.clone();self.search();self.rebuild(root,layer);}
-                Some(TextAction::Cancelled)=>return true,
-                _=>{}
-            }
-            return false;
-        }
-        if event.downcast_ref::<Pressed>().is_none(){return false;}
-        let Some(action)=self.actions.iter().find(|(widget,_)|*widget==id).map(|(_,a)|*a) else{return false;};
-        if matches!(action,Action::Back){return true;}
-        if matches!(action,Action::Authorize){
-            if self.code.is_some(){crate::system::open_url(VERIFICATION_URL);}
-            return false;
-        }
-        if self.due.is_some(){return false;}
-        match action{
-            Action::Configure if self.account.is_none()=>{
-                use crate::yandex_credentials::{prompt_music_oauth,SaveOutcome};
-                match prompt_music_oauth(&t("musicNative.configure"),&t("musicNative.configurationHelp")){
-                    Ok(SaveOutcome::Saved)=>self.message="musicNative.configured",
-                    Ok(SaveOutcome::Cancelled)=>return false,
-                    Err(_)=>self.message="musicNative.failed",
-                }
-            }
-            Action::ConfigureStream if self.account.is_none()=>{
-                use crate::yandex_credentials::{prompt_music_stream,SaveOutcome};
-                match prompt_music_stream(&t("musicNative.configureStream"),&t("musicNative.streamHelp")){
-                    Ok(SaveOutcome::Saved)=>self.message="musicNative.configured",
-                    Ok(SaveOutcome::Cancelled)=>return false,
-                    Err(_)=>self.message="musicNative.failed",
-                }
-            }
-            Action::Play(index)=>self.play(index),
-            Action::Audio(command) if self.current.is_some()=>self.send(Request::Audio(command),self.message),
-            Action::Login if self.account.is_none()=>{
-                self.reset();
-                match Job::start(){
-                    Ok(job)=>{self.job=Some(job);self.due=Some(Instant::now()+POLL);self.message="musicNative.gettingCode";}
-                    Err(())=>self.message="musicNative.busy",
-                }
-            }
-            Action::Search=>self.search(),
-            Action::Logout if self.account.is_some()=>self.send(Request::Logout,"musicNative.waiting"),
-            _=>return false,
-        }
-        self.rebuild(root,layer);false
-    }
+
 }
 fn error_key(error:Error)->&'static str{
     match error{

@@ -1,13 +1,9 @@
 use super::{Page,Action};
 use super::super::super::layout;
-use crate::{i18n::t,ui::{dialog,scroll::ScrollArea,search,tokens::size,widgets::{TextButton,Variant}}};
+use crate::{i18n::t,ui::{dialog,scroll::ScrollArea,search,tokens::size,widgets::TextButton}};
 use masonry::{core::{NewWidget,PropertySet},layout::Length,properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
 
 impl Page{
-    pub(super) fn button(&mut self,key:&str,action:Action,primary:bool)->NewWidget<TextButton>{
-        let w=NewWidget::new(TextButton::new(t(key),if primary{Variant::Primary}else{Variant::Ghost}));
-        self.actions.push((w.id(),action));w
-    }
     pub(super) fn build(&mut self)->NewWidget<Flex>{
         self.actions.clear();self.field=None;self.position=None;
         let mut body=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -27,7 +23,7 @@ impl Page{
                 let (entry,field,placeholder)=search::field(&self.query,t("musicNative.hint"));
                 self.field=Some((field,placeholder));
                 body=body.with_fixed(entry).with_fixed(self.button("musicNative.search",Action::Search,true));
-                if let Some(result)=self.result.clone(){body=super::results::append(self,body,&result);}
+                if let Some(result)=self.result.take(){body=super::results::append(self,body,&result);self.result=Some(result);}
                 body=body.with_fixed(self.button("musicNative.logout",Action::Logout,false));
             }
         }else if self.due.is_none(){
