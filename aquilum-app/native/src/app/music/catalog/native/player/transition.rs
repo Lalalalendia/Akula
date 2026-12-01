@@ -32,6 +32,9 @@ impl Page{
     /// failure or dropped session must not launch another track.
     pub(super) fn finish_track(&mut self,status:Status)->bool{
         let pending=self.queued_audio.take();
+        if self.stop_requested&& let Some(job)=self.job.as_ref(){
+            let _=job.send(Request::DiscardPrefetch);
+        }
         let Some(action)=Pending::after_join(status,pending,self.stop_requested) else{return false;};
         let track=self.queue.as_mut().and_then(|q|match action{
             Pending::Previous=>q.previous(),_=>q.next(),

@@ -13,7 +13,7 @@ impl Drop for Lease{fn drop(&mut self){ACTIVE.store(false,Ordering::Release);}}
 mod playback; mod login; mod session; mod requests; mod prefetch; use login::client; use session::sign_in;
 use akula_music::direct_ipc::{Command,Status};
 #[derive(Clone,Copy,PartialEq,Eq)] pub(super) enum Start{Restore,Login,Forget}
-pub(super) enum Request{Search(String),Play{track_id:String,duration_ms:u64,next_track:Option<String>},Audio(Command),Logout}
+pub(super) enum Request{Search(String),Play{track_id:String,duration_ms:u64,next_track:Option<String>},Audio(Command),DiscardPrefetch,Logout}
 pub(super) enum Reply{
     Code(String),Login(Result<Option<(Account,bool)>,Error>),Search(Result<SearchResults,Error>),
     Playback(Result<Status,Error>),Logout(Result<(),Error>),Forgot(Result<(),Error>),Disconnected,
