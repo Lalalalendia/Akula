@@ -1,7 +1,7 @@
 //! Host authorization is deliberately separate from Windows session identity.
 use akula_music::external::{Control, MediaStatus, observation::Observer}; use super::{history::View,reports::{Request,View as ReportView},maintenance::{Request as ClearRequest,View as ClearView},browse::{Request as BrowseRequest,View as BrowseView}};
 use akula_music::external::worker::{Operation, Token};
-mod receive; mod operation; pub(super) mod mixer;
+mod receive; mod operation; pub(super) mod mixer; mod section; pub(super) use section::Section;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) enum Intent {
@@ -9,7 +9,7 @@ pub(super) enum Intent {
     Reconnect,
     Select(Token,usize),
     Confirm(Token),
-    Observe(Token,bool), Persist(Token), Report(Request), Maintenance(ClearRequest), Browse(BrowseRequest),
+    Observe(Token,bool), Persist(Token), Report(Request), Maintenance(ClearRequest), Browse(BrowseRequest), Show(Section),
     Status(Token),
     Control(Token,Control), Mixer(akula_music::volume::channel::Command<Token>),
 }
@@ -43,7 +43,7 @@ pub(super) struct Selected {
 
 #[derive(Default)]
 pub(super) struct Model {
-    pub(super) ready:bool,
+    pub(super) ready:bool, pub(super) section:Section,
     pub(super) listing:Option<(Token,Vec<String>)>,
     pub(super) selected:Option<Selected>,
     pub(super) pending:Option<(Token,Operation)>,
@@ -89,6 +89,6 @@ impl Model {
     pub(super) fn fail(&mut self,notice:Notice) {
         self.stop_observing();
         let observation=std::mem::take(&mut self.observation);
-        *self=Self{notice,observation,observation_used:self.observation_used,history:self.history,report:self.report.clone(),maintenance:self.maintenance,browser:self.browser.clone(),..Self::default()};
+        *self=Self{notice,section:self.section,observation,observation_used:self.observation_used,history:self.history,report:self.report.clone(),maintenance:self.maintenance,browser:self.browser.clone(),..Self::default()};
     }
 }

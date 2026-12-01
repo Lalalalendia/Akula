@@ -34,7 +34,10 @@ fn browsing_hands_off_dashboard_lease_and_pages_forward_back_without_media_acces
     let mut c=start(w.clone(),None).with_history_directory(dir.path().to_path_buf());
     assert!(c.action(Intent::Report(Request::Refresh),Instant::now()));await_report(&mut c);
     assert_eq!(c.model.report.report.as_ref().unwrap().report.totals.all_time.observations,53);
+    assert!(c.action(Intent::Show(Section::History),Instant::now()));
     assert!(visible(&c,Browse::Open));assert!(act(&mut c,Browse::Open));
+    assert!(!c.action(Intent::Show(Section::Catalog),Instant::now()));
+    assert!(!layout::card(&c.model).1.actions.iter().any(|(_,a)|matches!(a,Action::Worker(Intent::Show(_)))));
     assert!(!act(&mut c,Browse::Open));assert!(!c.action(Intent::List,Instant::now()));
     settle(&mut c);assert_eq!(page(&c).entries.len(),25);
     assert_eq!(page(&c).entries[0].key.seq,53);assert!(visible(&c,Browse::Next));
@@ -114,6 +117,7 @@ fn history_browsing_is_refused_during_observation_and_clear_confirmation() {
     let mut c=start(Arc::new(Witness::default()),None).with_history_directory(dir.path().to_path_buf());
     let token=approve(&mut c,0);
     assert!(c.action(Intent::Observe(token,true),Instant::now()));drain_request(&mut c);
+    assert!(c.action(Intent::Show(Section::History),Instant::now()));
     assert!(!act(&mut c,Browse::Open));assert!(!visible(&c,Browse::Open));
     assert!(c.action(Intent::Observe(token,false),Instant::now()));
     assert!(c.action(Intent::Maintenance(Clear::Arm),Instant::now()));
