@@ -3,6 +3,7 @@
 //! independently implemented with Akula's existing JSON dependency and bounds.
 use serde_json::Value;
 mod rows;
+pub mod yandex;
 #[cfg(test)] mod tests;
 
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
