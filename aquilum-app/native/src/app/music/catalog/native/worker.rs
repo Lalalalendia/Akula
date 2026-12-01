@@ -11,10 +11,12 @@ impl Lease{
     }
 }
 impl Drop for Lease{fn drop(&mut self){ACTIVE.store(false,Ordering::Release);}}
-pub(super) enum Request{Search(String),Logout}
+mod playback;
+use akula_music::direct_ipc::{Command,Status};
+pub(super) enum Request{Search(String),Play{track_id:String,duration_ms:u64},Audio(Command),Logout}
 pub(super) enum Reply{
     Code(String),Login(Result<Account,Error>),Search(Result<SearchResults,Error>),
-    Logout(Result<(),Error>),Disconnected,
+    Playback(Result<Status,Error>),Logout(Result<(),Error>),Disconnected,
 }
 
 pub(super) struct Job{
@@ -41,8 +43,15 @@ impl Job{
 }
 impl Drop for Job{fn drop(&mut self){self.cancel.store(true,Ordering::Release);}}
 fn client()->Result<Client,Error>{
-    let credentials=crate::yandex_credentials::with_music_oauth_keys(|id,key|
-        Credentials::new(id.to_owned(),key.to_owned())).map_err(|_|Error::InvalidConfiguration)??;
+    let credentials=crate::yandex_credentials::with_music_oauth_keys(|id,key|{
+        let credentials=Credentials::new(id.to_owned(),key.to_owned())?;
+        let signing=crate::yandex_credentials::with_music_stream_key(|owner,key|
+            (owner==id).then(||zeroize::Zeroizing::new(key.to_owned())));
+        match signing{
+            Ok(Some(key))=>credentials.with_stream_key(key.to_string()),
+            _=>Ok(credentials),
+        }
+    }).map_err(|_|Error::InvalidConfiguration)??;
     Ok(Client::new(credentials))
 }
 fn login(client:&Client,output:&SyncSender<Reply>,cancel:&AtomicBool)->Result<(Account,Session),Error>{
@@ -70,6 +79,7 @@ fn run(input:&Receiver<Request>,output:&SyncSender<Reply>,cancel:&AtomicBool){
         Ok(value)=>value,Err(e)=>{let _=output.send(Reply::Login(Err(e)));return;}
     };
     if output.send(Reply::Login(Ok(account))).is_err(){return;}
+    let mut audio=None;
     while !cancel.load(Ordering::Acquire){
         let Ok(request)=input.recv() else{return;};
         if cancel.load(Ordering::Acquire){return;}
@@ -81,7 +91,22 @@ fn run(input:&Receiver<Request>,output:&SyncSender<Reply>,cancel:&AtomicBool){
                 })();
                 Reply::Search(result)
             }
-            Request::Logout=>{let _=output.send(Reply::Logout(client.revoke(session)));return;}
+            Request::Play{track_id,duration_ms}=>{
+                audio=None; // old helper and temp file are retired before next admission
+                let result=(||{
+                    if session.expires_after().is_zero(){client.refresh(&mut session)?;}
+                    let (owner,status)=playback::Playback::start(&client,&session,&track_id,duration_ms,cancel)?;
+                    if !status.joined{audio=Some(owner);}
+                    Ok(status)
+                })();
+                Reply::Playback(result)
+            }
+            Request::Audio(command)=>{
+                let result=audio.as_mut().ok_or(Error::StreamUnavailable).and_then(|owner|owner.command(command,cancel));
+                if result.as_ref().map_or(true,|s|s.joined){audio=None;}
+                Reply::Playback(result)
+            }
+            Request::Logout=>{drop(audio);let _=output.send(Reply::Logout(client.revoke(session)));return;}
         };
         if output.send(reply).is_err(){return;}
     }

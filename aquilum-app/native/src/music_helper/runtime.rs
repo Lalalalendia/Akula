@@ -8,7 +8,7 @@ use akula_music::external::{
 };
 use std::{io, sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
-mod direct; pub(crate) use direct::DirectSession; static ACTIVE: AtomicBool = AtomicBool::new(false);
+#[path = "runtime/direct.rs"] mod direct; pub(crate) use direct::DirectSession; static ACTIVE: AtomicBool = AtomicBool::new(false);
 struct Lease;
 impl Lease {
     fn acquire() -> io::Result<Self> {
