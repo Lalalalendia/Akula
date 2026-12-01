@@ -33,6 +33,13 @@
     "cancel": "Cancel"
   },
   "musicNative": {
+    "restoring": "Restoring saved sign-in…",
+    "forget": "Remove saved sign-in on this PC",
+    "forgetting": "Removing saved sign-in…",
+    "forgot": "Saved sign-in removed from this PC.",
+    "forgetFailed": "Could not remove the saved sign-in. Check Windows Credential Manager before signing in again.",
+    "storeFailed": "Could not access or update the protected sign-in store.",
+    "temporary": "This session has no refresh grant and will not be restored after closing.",
     "stopRecordingFirst": "Stop recording external playback before opening the native player.",
     "configureStream": "Configure authorized audio access",
     "streamHelp": "Enter the same registered OAuth client ID and its authorized audio signing key. Never enter your Yandex password or another application's key.",
@@ -51,7 +58,7 @@
     "back15": "Back 15 seconds",
     "forward15": "Forward 15 seconds",
     "title": "Yandex Music in Akula",
-    "explanation": "Sign in once for this window. Confirm the device code in your browser, then search here.",
+    "explanation": "Confirm the device code in your browser once. Akula saves the refresh grant in Windows Credential Manager and restores sign-in when you return.",
     "configure": "Configure application access",
     "configurationHelp": "Enter the registered application's OAuth client ID and secret, not your Yandex account password. These are stored in Windows Credential Manager.",
     "configured": "Application access saved. Sign in to verify it.",

@@ -29,7 +29,7 @@ impl Page{
     }
     pub(super) fn complete_playback(&mut self,root:&mut RenderRoot,result:Result<Status,Error>,now:Instant)->bool{
         match result{
-            Err(e)=>{self.clear_playback();self.message=error_key(e);true}
+            Err(e)=>{if matches!(e,Error::AccessExpired|Error::AccessDenied|Error::WrongClient|Error::CredentialStore){self.reset();}else{self.clear_playback();}self.message=error_key(e);true}
             Ok(status) if status.joined=>{
                 self.clear_playback();self.message=match status.phase{
                     Phase::Ended=>"musicNative.ended",Phase::Stopped=>"musicNative.stopped",_=>"musicNative.failed"};
