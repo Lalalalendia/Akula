@@ -1,7 +1,7 @@
 //! Synchronous private-pipe client; run only on a supervised background owner.
 //! No process launch, WinRT, automatic retry or persistent account state.
 use super::{Command, Fault, Request, Response, read_reply, write_request};
-use crate::external::{Control, MediaStatus};
+use crate::external::{Control, MediaStatus}; mod mixer;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -33,7 +33,7 @@ pub struct Client<R, W> {
     next: u64,
     closed: bool,
     listing: Option<(Revision, usize)>,
-    selected: Option<Selected>,
+    selected: Option<Selected>, mixer:crate::volume::channel::Gate<Revision>,
 }
 
 impl<R: Read, W: Write> Client<R, W> {
@@ -43,7 +43,7 @@ impl<R: Read, W: Write> Client<R, W> {
             let next = current.checked_add(1).ok_or(ClientError::Exhausted)?;
             if NEXT_OWNER.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire).is_ok() { break current; }
         };
-        let mut client = Self { reader, writer, owner, next: 1, closed: false, listing: None, selected: None };
+        let mut client = Self { reader, writer, owner, next: 1, closed: false, listing: None, selected: None,mixer:Default::default() };
         client.exchange(Command::Hello)?;
         Ok(client)
     }
@@ -52,7 +52,7 @@ impl<R: Read, W: Write> Client<R, W> {
     fn invalidate(&mut self) { self.listing = None; self.selected = None; }
     fn terminate<T>(&mut self, error: ClientError) -> Result<T, ClientError> {
         self.invalidate();
-        self.closed = true;
+        self.closed = true;self.mixer.clear();
         Err(error)
     }
     fn check_open(&self) -> Result<(), ClientError> {
@@ -92,7 +92,7 @@ impl<R: Read, W: Write> Client<R, W> {
             | (Command::Confirm { .. }, Response::Confirmed)
             | (Command::Status { .. }, Response::Status(_))
             | (Command::Control { .. }, Response::Accepted(_))
-            | (Command::Clear { .. }, Response::Cleared));
+            | (Command::Clear { .. }, Response::Cleared) | (Command::Mixer(_),Response::Mixer(_)));
         if !valid { return self.terminate(ClientError::Protocol); }
         Ok((Revision { owner: self.owner, request: id }, reply.response))
     }

@@ -20,13 +20,9 @@ impl Apartment {
 }
 impl Drop for Apartment {fn drop(&mut self){unsafe{CoUninitialize()}}}
 
-#[derive(Clone,Debug)]
-pub struct Row {
-    /// Display name and process ID are hints only, never identity keys.
-    pub label:String,
-    pub pid:Option<u32>,
-    pub status:Option<Status>,
-}
+pub use akula_music::volume::channel::Row;
+mod channel;
+pub(crate) use channel::Mixer;
 struct Entry {id:Identity,control:IAudioSessionControl,row:Row}
 
 pub struct Probe {

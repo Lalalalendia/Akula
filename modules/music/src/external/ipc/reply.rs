@@ -13,7 +13,7 @@ pub fn write_reply(writer: &mut impl Write, reply: &Reply) -> io::Result<()> {
         Response::Error(Fault::Native) => body.push(6),
         Response::Error(Fault::Stale) => body.push(7),
         Response::Confirmed => body.push(8),
-        Response::Ready => body.push(9),
+        Response::Ready => body.push(9), Response::Mixer(answer)=>{body.push(10);fields::write_mixer_answer(&mut body,answer)?;}
     }
     write_frame(writer, REPLY, reply.id, &body)
 }
@@ -31,7 +31,7 @@ pub fn read_reply(reader: &mut impl Read) -> io::Result<Option<Reply>> {
         6 => Response::Error(Fault::Native),
         7 => Response::Error(Fault::Stale),
         8 => Response::Confirmed,
-        9 => Response::Ready,
+        9 => Response::Ready, 10=>Response::Mixer(r.mixer_answer()?),
         _ => return Err(invalid("unknown music IPC response")),
     };
     r.finish()?;

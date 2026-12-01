@@ -1,6 +1,6 @@
 //! Bounded UTF-8 fields and strictly decoded scalars; never allocate using unchecked lengths.
 use super::frame::invalid;
-use super::super::{MAX_SESSIONS, ProbeError}; mod status; mod artwork; mod control; mod flags; pub(super) use {status::status,control::control};
+use super::super::{MAX_SESSIONS, ProbeError}; mod status; mod artwork; mod control; mod flags; mod mixer; pub(super) use {status::status,control::control,mixer::{write_mixer_command,write_mixer_answer}};
 use std::io;
 
 const MAX_CHARS: usize = 512;

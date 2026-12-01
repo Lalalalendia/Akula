@@ -1,4 +1,4 @@
-//! Version 4 of the private, bounded host/helper pipe protocol.
+//! Version 5 of the private, bounded host/helper pipe protocol.
 //! No OS imports, sockets, paths, credentials, or playback history.
 mod fields;
 mod frame;
@@ -20,7 +20,7 @@ pub enum Command {
     Control { selection: u64, command: Control },
     Clear { selection: u64 },
     Confirm { selection: u64 },
-    Hello,
+    Hello, Mixer(crate::volume::channel::Command<u64>),
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Request { pub id: u64, pub command: Command }
@@ -36,7 +36,7 @@ pub enum Response {
     Accepted(bool),
     Cleared,
     Confirmed,
-    Ready,
+    Ready, Mixer(crate::volume::channel::Answer),
     Error(Fault),
 }
 #[derive(Clone, Debug, Eq, PartialEq)]

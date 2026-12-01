@@ -12,7 +12,7 @@ pub fn write_request(writer: &mut impl Write, request: &Request) -> io::Result<(
         }
         Command::Clear { selection } => { body.push(4); fields::id(&mut body, selection)?; }
         Command::Confirm { selection } => { body.push(5); fields::id(&mut body, selection)?; }
-        Command::Hello => body.push(6),
+        Command::Hello => body.push(6), Command::Mixer(command)=>{body.push(7);fields::write_mixer_command(&mut body,command)?;}
     }
     write_frame(writer, REQUEST, request.id, &body)
 }
@@ -27,7 +27,7 @@ pub fn read_request(reader: &mut impl Read) -> io::Result<Option<Request>> {
         3 => Command::Control { selection: r.id()?, command: r.control()? },
         4 => Command::Clear { selection: r.id()? },
         5 => Command::Confirm { selection: r.id()? },
-        6 => Command::Hello,
+        6 => Command::Hello, 7=>Command::Mixer(r.mixer_command()?),
         _ => return Err(invalid("unknown music IPC command")),
     };
     r.finish()?;

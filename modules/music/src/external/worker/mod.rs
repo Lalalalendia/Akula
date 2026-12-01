@@ -1,5 +1,5 @@
 use super::{Control,MediaStatus,ProbeError};
-mod scope; pub use scope::{Scope,Token,Phase,WorkerError};
+mod scope; pub use scope::{Scope,Token,Phase,WorkerError}; mod mixer;
 pub mod helper; mod actor; mod run; mod threaded; pub mod service; pub use threaded::ExternalWorker;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -9,7 +9,7 @@ pub enum Operation {
     Confirm { selection:Token },
     Status { selection:Token },
     Control { selection:Token, command:Control },
-    Clear { selection:Token },
+    Clear { selection:Token }, Mixer(crate::volume::channel::Command<Token>),
 }
 
 #[derive(Clone,Debug,Eq,PartialEq)]
@@ -19,7 +19,7 @@ pub enum Response {
     Confirmed,
     Status(MediaStatus),
     Accepted(bool),
-    Cleared,
+    Cleared, Mixer(crate::volume::channel::Answer),
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Fault {
@@ -44,5 +44,5 @@ pub trait Backend {
     fn select(&mut self,index:usize)->Result<MediaStatus,Fault>;
     fn status(&mut self)->Result<MediaStatus,Fault>;
     fn control(&mut self,command:Control)->Result<bool,Fault>;
-    fn clear(&mut self);
+    fn clear(&mut self); fn mixer(&mut self,_:crate::volume::channel::Action)->crate::volume::channel::Answer {crate::volume::channel::Answer::Unavailable}
 }

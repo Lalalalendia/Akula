@@ -13,7 +13,7 @@ pub(super) use actions::{Action,Ids};
 pub(super) fn view(model:&Model)->(NewWidget<Flex>,Ids) {
     let open=NewWidget::new(IconButton::new(EXPAND,t("musicPreview.miniExpand")));
     let close=NewWidget::new(IconButton::new(icons::X,t(history::close_key(model))));
-    let mut ids=Ids{open:open.id(),inner:layout::Ids{close:close.id(),actions:Vec::new(),search:None,seek:None}};
+    let mut ids=Ids{open:open.id(),inner:layout::Ids{close:close.id(),actions:Vec::new(),search:None,seek:None,volume_seek:None}};
     let mut body=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch);
     let mut header=Flex::row();
     let mut meta=Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -40,6 +40,6 @@ pub(super) fn view(model:&Model)->(NewWidget<Flex>,Ids) {
         }
         body=body.with_fixed(NewWidget::new(row).with_props(PropertySet::new().with(Gap::new(Length::px(size::SPACE_8)))));if model.idle() && let Some(modes)=player::mode_controls(s,&mut ids.inner){body=body.with_fixed(modes);}
     }
-    (NewWidget::new(body).with_props(PropertySet::new().with(Gap::new(Length::px(size::SPACE_8)))
+    body=layout::mixer::compact(body,model,&mut ids.inner);(NewWidget::new(body).with_props(PropertySet::new().with(Gap::new(Length::px(size::SPACE_8)))
         .with(Padding::all(Length::px(size::SPACE_8)))),ids)
 }

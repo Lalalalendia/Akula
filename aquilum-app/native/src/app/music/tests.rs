@@ -107,6 +107,7 @@ fn explicit_review_precedes_native_control_and_ui_buttons() {
     assert!(c.deadline().is_none());
     live::foreground_refresh();
     modes::contract();
+    helper::mixer_contract();
 }
 
 #[test]
@@ -194,7 +195,7 @@ fn display_bounds_seek_and_locales_are_explicit() {
     let ru:serde_json::Value=serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap();
     let a=en["musicPreview"].as_object().unwrap();let b=ru["musicPreview"].as_object().unwrap();
     assert_eq!(a.keys().collect::<Vec<_>>(),b.keys().collect::<Vec<_>>());
-    assert_eq!(a.len(),145);
+    assert_eq!(a.len(),156);
     assert!(a.values().chain(b.values()).all(|v|v.as_str().is_some_and(|s|!s.is_empty())));
 }
 

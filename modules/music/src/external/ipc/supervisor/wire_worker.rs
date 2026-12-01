@@ -30,9 +30,9 @@ fn execute<R: Read, W: Write>(client: &mut Client<R, W>, op: Operation) -> Resul
         Operation::Status { selection } => Answer::Status(client.status(selection)?),
         Operation::Control { selection, command } => Answer::Accepted(client.control(selection, command)?),
         Operation::Clear { selection } => { client.clear(selection)?; Answer::Cleared }
+        Operation::Mixer(command)=>{let (revision,answer)=client.mixer(command)?;Answer::Mixer(revision,answer)}
     })
 }
-
 /// Drain independently of stdout; retain no diagnostic content. An unexpected
 /// flood or read failure is terminal instead of growing a log or blocking IPC.
 pub(super) fn diagnostics(mut reader: impl Read, send: SyncSender<Event>) {

@@ -9,6 +9,7 @@ use std::{cell::RefCell, io, rc::Rc};
 struct Witness {
     opened: usize, selected: usize, controls: Vec<(usize, Control)>,
     statuses: usize, dropped: usize, fail_control: bool, fail_open: bool,
+    mixer_writes:usize,
 }
 type Shared = Rc<RefCell<Witness>>;
 struct Fake { witness: Shared, current: Option<usize> }
@@ -36,6 +37,19 @@ impl Backend for Fake {
         if w.fail_control { Err(ProbeError::SessionGone.into()) } else { Ok(false) }
     }
     fn clear(&mut self) { self.current = None; }
+    fn mixer(&mut self,action:akula_music::volume::channel::Action)->akula_music::volume::channel::Answer {
+        use akula_music::volume::{Level,Status,channel::{Action,Answer,Row}};
+        let status=Status{level:Level::new(40).unwrap(),muted:false};
+        match action {
+            Action::List=>Answer::Listed(vec![Row{label:"fixture".into(),pid:Some(10),status:Some(status)}]),
+            Action::Select(0)=>Answer::Selected(status),
+            Action::Confirm=>Answer::Confirmed(status),
+            Action::Status=>Answer::Status(status),
+            Action::Set(_)=>{self.witness.borrow_mut().mixer_writes+=1;Answer::Applied(status)}
+            Action::Clear=>Answer::Cleared,
+            _=>Answer::Unavailable,
+        }
+    }
 }
 fn encode(rows: &[(u64, Command)]) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -129,7 +143,7 @@ fn replay_or_regressing_id_terminates_without_a_second_command() {
 
 #[test]
 fn malformed_or_wrong_handshake_is_fatal_without_opening_backend() {
-    let mut wrong_version = encode(&[(1, Command::Hello)]); assert_eq!(&wrong_version[..4], b"AKM4"); wrong_version[3] = b'3';
+    let mut wrong_version = encode(&[(1, Command::Hello)]); assert_eq!(&wrong_version[..4], b"AKM5"); wrong_version[3] = b'4';
     let mut truncated = encode(&[(1, Command::Hello)]); truncated.pop();
     for data in [wrong_version, truncated, encode(&[(1, Command::List)]),
         encode(&[(1, Command::Hello), (2, Command::Hello), (3, Command::List)])] {
@@ -179,4 +193,37 @@ fn extended_commands_use_same_confirmation_and_replay_fences() {
     assert_eq!(replies[4],Response::Accepted(false));
     assert_eq!(replies[6],STALE);
     assert_eq!(w.borrow().controls,vec![(0,command)]);
+}
+
+#[test]
+fn mixer_confirmation_and_stale_revisions_are_independent_of_media_controls() {
+    use akula_music::volume::{Request as Change,channel::{Command as M,Answer}};
+    let set=|selection|Command::Mixer(M::Set{selection,request:Change::Mute(true)});
+    let mixer=Command::Mixer;
+    let w=Shared::default();
+    let r=call(&[(1,Command::Hello),(2,Command::List),(3,select(2,0)),(4,confirm(3)),
+        (5,mixer(M::List)),(6,mixer(M::Select{listing:5,index:0})),(7,set(6)),(8,next(3)),
+        (9,mixer(M::List)),(10,mixer(M::Select{listing:9,index:0})),(11,mixer(M::Confirm{selection:10})),
+        (12,set(10)),(13,mixer(M::Clear)),(14,set(10)),(15,next(3))],w.clone());
+    assert_eq!(r[6],Response::Mixer(Answer::Unavailable));
+    assert_eq!(r[7],Response::Accepted(false));
+    assert!(matches!(r[11],Response::Mixer(Answer::Applied(_))));
+    assert_eq!(r[13],Response::Mixer(Answer::Unavailable));
+    assert_eq!(r[14],Response::Accepted(false));
+    assert_eq!(w.borrow().mixer_writes,1);
+    assert_eq!(w.borrow().controls,vec![(0,Control::Next),(0,Control::Next)]);
+}
+
+#[test]
+fn replayed_mixer_write_terminates_without_a_second_mutation() {
+    use akula_music::volume::{Request as Change,channel::Command as M};
+    let set=Command::Mixer(M::Set{selection:3,request:Change::Mute(true)});
+    let w=Shared::default();
+    let data=encode(&[(1,Command::Hello),(2,Command::Mixer(M::List)),
+        (3,Command::Mixer(M::Select{listing:2,index:0})),(4,Command::Mixer(M::Confirm{selection:3})),
+        (5,set),(5,set),(6,set)]);
+    let (result,replies)=run(&data,w.clone());
+    assert_eq!(result.unwrap_err().kind(),io::ErrorKind::InvalidData);
+    assert_eq!(replies.len(),5);
+    assert_eq!(w.borrow().mixer_writes,1);
 }
