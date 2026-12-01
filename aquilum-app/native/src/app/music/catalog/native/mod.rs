@@ -4,16 +4,16 @@ use crate::{i18n::t,ui::{dialog::Modal,editor::TextEditor,
 use aquilum_core::music_catalog::{SearchResults,yandex::{Account,Error}};
 use masonry::{app::RenderRoot,core::{NewWidget,WidgetId},widgets::Flex};
 use std::time::{Duration,Instant};
-mod worker; mod card; mod results; mod player; mod events; mod buttons;
+mod worker; mod card; mod results; mod player; mod events; mod buttons; mod entry;
 use akula_music::direct_ipc::{Command,Status};
-use worker::{Job,Reply,Request};
+use worker::{Job,Reply,Request,Start};
 
 const POLL:Duration=Duration::from_millis(100);
 #[derive(Clone,Copy)]
-enum Action {Configure,ConfigureStream,Login,Authorize,Search,Play(usize),Audio(Command),Skip(i64),Logout,Back}
+enum Action {Configure,ConfigureStream,Login,Authorize,Search,Play(usize),Audio(Command),Skip(i64),Logout,Forget,Back}
 
 pub(in super::super) struct Page{
-    job:Option<Job>, due:Option<Instant>, account:Option<Account>, code:Option<String>,
+    job:Option<Job>, due:Option<Instant>, account:Option<Account>, code:Option<String>, remembered:bool,
     result:Option<SearchResults>, query:String, message:&'static str,
     current:Option<String>, current_duration_ms:u64, playback:Option<Status>, next_status:Option<Instant>, queued_audio:Option<Command>,
     position:Option<Handle<crate::ui::widgets::Label>>,
@@ -21,11 +21,10 @@ pub(in super::super) struct Page{
 }
 
 impl Page{
-    pub(in super::super) fn new()->(NewWidget<Flex>,Self){
-        let mut page=Self{job:None,due:None,account:None,code:None,result:None,
+    fn empty()->Self{
+        Self{job:None,due:None,account:None,code:None,remembered:false,result:None,
             query:String::new(),message:"musicNative.explanation",actions:Vec::new(),field:None,
-            current:None,current_duration_ms:0,playback:None,next_status:None,queued_audio:None,position:None};
-        (page.build(),page)
+            current:None,current_duration_ms:0,playback:None,next_status:None,queued_audio:None,position:None}
     }
     fn rebuild(&mut self,root:&mut RenderRoot,layer:WidgetId){
         let card=self.build();
@@ -44,20 +43,22 @@ impl Page{
         self.due=None;
         match reply{
             Reply::Code(code)=>{self.code=Some(code);self.message="musicNative.waiting";self.due=Some(now+POLL);}
-            Reply::Login(Ok(account))=>{self.account=Some(account);self.code=None;self.message="musicNative.connected";}
+            Reply::Login(Ok(Some((account,remembered))))=>{self.account=Some(account);self.remembered=remembered;self.code=None;self.message="musicNative.connected";}
+            Reply::Login(Ok(None))=>{self.reset();self.message="musicNative.explanation";}
             Reply::Login(Err(e))=>{self.reset();self.message=error_key(e);}
             Reply::Search(Ok(result))=>{self.result=Some(result);self.message="musicNative.connected";}
             Reply::Search(Err(e))=>{
                 self.result=None;self.message=error_key(e);
-                if matches!(e,Error::AccessExpired|Error::AccessDenied|Error::WrongClient){self.reset();}
+                if matches!(e,Error::AccessExpired|Error::AccessDenied|Error::WrongClient|Error::CredentialStore){self.reset();}
             }
             Reply::Playback(result)=>{if !self.complete_playback(root,result,now){return;}}
-            Reply::Logout(result)=>{self.reset();self.message=if result.is_ok(){"musicNative.signedOut"}else{"musicNative.logoutFailed"};}
+            Reply::Logout(result)=>{self.reset();self.message=match result{Ok(())=>"musicNative.signedOut",Err(Error::CredentialStore)=>"musicNative.forgetFailed",Err(_)=>"musicNative.logoutFailed"};}
+            Reply::Forgot(result)=>{self.reset();self.message=if result.is_ok(){"musicNative.forgot"}else{"musicNative.forgetFailed"};}
             Reply::Disconnected=>{self.reset();self.message="musicNative.failed";}
         }
         self.rebuild(root,layer);
     }
-    fn reset(&mut self){self.job=None;self.account=None;self.code=None;self.result=None;self.due=None;self.clear_playback();}
+    fn reset(&mut self){self.job=None;self.account=None;self.code=None;self.remembered=false;self.result=None;self.due=None;self.clear_playback();}
     fn send(&mut self,request:Request,message:&'static str){
         if self.due.is_some(){return;}
         self.next_status=None;
@@ -79,6 +80,7 @@ fn error_key(error:Error)->&'static str{
         Error::AccessExpired|Error::LoginExpired=>"musicNative.expired",
         Error::InvalidQuery=>"musicNative.invalid",
         Error::StreamUnavailable=>"musicNative.audioUnavailable",
+        Error::CredentialStore=>"musicNative.storeFailed",
         _=>"musicNative.failed",
     }
 }
@@ -91,6 +93,6 @@ mod tests{
         assert_ne!(error_key(Error::AccessDenied),error_key(Error::AccessExpired));
         assert_eq!(error_key(Error::InvalidConfiguration),"musicNative.configMissing");
         // Constructing the catalog is local and never starts a network job.
-        let (_,page)=Page::new();assert!(page.job.is_none());assert!(page.deadline().is_none());
+        let page=Page::empty();assert!(page.job.is_none());assert!(page.deadline().is_none());
     }
 }

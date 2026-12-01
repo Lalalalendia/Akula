@@ -1,7 +1,6 @@
 //! Yandex Music client: device OAuth, authenticated catalog and stream access.
 //! The protocol follows yamusic-rs 1.1.11. Credentials belong to the authorized
-//! integration and are supplied at runtime, never borrowed from another app.
-//! Blocking HTTP methods belong on a background owner, not the native UI.
+//! integration, supplied at runtime. Blocking HTTP belongs on a background owner.
 mod auth;
 mod transport;
 mod stream;
@@ -38,6 +37,7 @@ pub enum Error {
     StreamUnavailable,
     Cancelled,
     Io,
+    CredentialStore,
 }
 
 pub struct Credentials {

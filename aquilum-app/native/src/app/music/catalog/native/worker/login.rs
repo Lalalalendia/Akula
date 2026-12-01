@@ -1,5 +1,5 @@
 use super::Reply;
-use aquilum_core::music_catalog::yandex::{Account,Client,Credentials,Error,LoginPoll,Session};
+use aquilum_core::music_catalog::yandex::{Client,Credentials,Error,LoginPoll,Session};
 use std::{sync::{OnceLock,atomic::{AtomicBool,Ordering},mpsc::SyncSender},thread,time::Duration};
 static DEVICE:OnceLock<String>=OnceLock::new();
 pub(super) fn client()->Result<Client,Error>{
@@ -14,7 +14,7 @@ pub(super) fn client()->Result<Client,Error>{
     }).map_err(|_|Error::InvalidConfiguration)??;
     Ok(Client::new(credentials))
 }
-pub(super) fn login(client:&Client,output:&SyncSender<Reply>,cancel:&AtomicBool)->Result<(Account,Session),Error>{
+pub(super) fn login(client:&Client,output:&SyncSender<Reply>,cancel:&AtomicBool)->Result<Session,Error>{
     let device=DEVICE.get_or_init(||uuid::Uuid::new_v4().to_string());
     let mut attempt=client.begin_device_login(device)?;
     output.send(Reply::Code(attempt.user_code().to_owned())).map_err(|_|Error::Cancelled)?;
@@ -27,8 +27,7 @@ pub(super) fn login(client:&Client,output:&SyncSender<Reply>,cancel:&AtomicBool)
             LoginPoll::Waiting|LoginPoll::Pending=>{},
             LoginPoll::Authorized(session)=>{
                 if cancel.load(Ordering::Acquire){return Err(Error::Cancelled);}
-                let account=client.account(&session)?;
-                return Ok((account,session));
+                return Ok(session);
             }
         }
     }

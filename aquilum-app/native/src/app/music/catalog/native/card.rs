@@ -17,6 +17,7 @@ impl Page{
             let name=layout::safe(name);
             let plus=match account.has_plus{Some(true)=>"musicNative.plus",Some(false)=>"musicNative.noPlus",None=>"musicNative.unknownPlus"};
             body=body.with_fixed(layout::label(&name)).with_fixed(layout::label(&t(plus)));
+            if !self.remembered{body=body.with_fixed(layout::label(&t("musicNative.temporary")));}
             if self.current.is_some(){
                 body=self.controls(body);
             }else if self.due.is_none(){
@@ -29,7 +30,8 @@ impl Page{
         }else if self.due.is_none(){
             body=body.with_fixed(self.button("musicNative.login",Action::Login,true))
                 .with_fixed(self.button("musicNative.configure",Action::Configure,false))
-                .with_fixed(self.button("musicNative.configureStream",Action::ConfigureStream,false));
+                .with_fixed(self.button("musicNative.configureStream",Action::ConfigureStream,false))
+                .with_fixed(self.button("musicNative.forget",Action::Forget,false));
         }
         let body=NewWidget::new(body).with_props(PropertySet::new()
             .with(Gap::new(Length::px(size::SPACE_8))).with(Padding::all(Length::px(size::DIALOG_PADDING))));

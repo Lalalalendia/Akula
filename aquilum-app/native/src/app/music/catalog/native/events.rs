@@ -1,8 +1,7 @@
-use super::{Page,Action,Request,Job,POLL};
+use super::{Page,Action,Request,Start};
 use crate::{i18n::t,ui::{dialog::DialogAnswer,editor::TextAction,search::Placeholder,widgets::Pressed}};
 use aquilum_core::music_catalog::yandex::VERIFICATION_URL;
 use masonry::{app::RenderRoot,core::{ErasedAction,WidgetId}};
-use std::time::Instant;
 
 impl Page{
     pub(in super::super::super) fn action(&mut self,root:&mut RenderRoot,layer:WidgetId,id:WidgetId,event:&ErasedAction)->bool{
@@ -51,13 +50,8 @@ impl Page{
                 }
             }
             Action::Play(index)=>self.play(index),
-            Action::Login if self.account.is_none()=>{
-                self.reset();
-                match Job::start(){
-                    Ok(job)=>{self.job=Some(job);self.due=Some(Instant::now()+POLL);self.message="musicNative.gettingCode";}
-                    Err(())=>self.message="musicNative.busy",
-                }
-            }
+            Action::Login if self.account.is_none()=>self.start(Start::Login),
+            Action::Forget if self.account.is_none()=>self.start(Start::Forget),
             Action::Search=>self.search(),
             Action::Logout if self.account.is_some()=>self.send(Request::Logout,"musicNative.waiting"),
             _=>return false,
