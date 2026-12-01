@@ -1,13 +1,12 @@
 //! Non-shipping MUSIC-12b witness. Only the ignored manual test uses the
 //! network, for one fixed public query with no account, token or copied
 //! client identity. No credentials, writes, retries or redirects.
-use serde_json::Value;
+use aquilum_core::music_catalog::{parse_search, CatalogError};
 use std::io::Read;
 use std::time::Duration;
 
 const ENDPOINT: &str = "https://api.music.yandex.net/search?text=Queen&type=track&page=0";
 const MAX_BODY: usize = 1024 * 1024;
-const MAX_RESULTS: usize = 100;
 
 #[derive(Debug, PartialEq, Eq)]
 enum WitnessError {
@@ -42,41 +41,17 @@ fn bounded_body(reader: impl Read) -> Result<Vec<u8>, WitnessError> {
     Ok(body)
 }
 
-fn valid_id(id: &Value) -> bool {
-    id.as_u64().is_some_and(|n| n > 0)
-        || id.as_str().is_some_and(|s| {
-            !s.is_empty()
-                && s.len() <= 20
-                && s.bytes().all(|b| b.is_ascii_digit())
-                && s.parse::<u64>().is_ok_and(|n| n > 0)
-        })
-}
-
 fn result_count(body: &[u8]) -> Result<usize, WitnessError> {
-    if body.len() > MAX_BODY {
-        return Err(WitnessError::TooLarge);
-    }
-    let doc: Value = serde_json::from_slice(body).map_err(|_| WitnessError::InvalidJson)?;
-    let rows = doc
-        .get("result")
-        .and_then(|v| v.get("tracks"))
-        .and_then(|v| v.get("results"))
-        .and_then(Value::as_array)
-        .ok_or(WitnessError::SchemaMismatch)?;
-    if rows.is_empty() {
+    let result = parse_search(body).map_err(|error| match error {
+        CatalogError::TooLarge => WitnessError::TooLarge,
+        CatalogError::InvalidJson => WitnessError::InvalidJson,
+        CatalogError::Schema => WitnessError::SchemaMismatch,
+    })?;
+    let tracks = result.tracks.ok_or(WitnessError::SchemaMismatch)?;
+    if tracks.rows.is_empty() {
         return Err(WitnessError::Empty);
     }
-    if rows.len() > MAX_RESULTS
-        || rows.iter().any(|row| {
-            !row.get("id").is_some_and(valid_id)
-                || !row.get("title").and_then(Value::as_str).is_some_and(|s| {
-                    !s.trim().is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control)
-                })
-        })
-    {
-        return Err(WitnessError::SchemaMismatch);
-    }
-    Ok(rows.len())
+    Ok(tracks.rows.len())
 }
 
 fn probe() -> Result<usize, WitnessError> {

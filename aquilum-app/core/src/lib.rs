@@ -12,7 +12,7 @@ pub mod markdown;
 pub mod messaging;
 pub mod mcp;
 pub mod plugins;
-pub mod migration;
+pub mod migration; pub mod music_catalog;
 pub mod search;
 pub mod settings;
 pub mod sync;
