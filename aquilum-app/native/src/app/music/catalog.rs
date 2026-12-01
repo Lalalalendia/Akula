@@ -30,7 +30,7 @@ pub(super) fn search_url(query:&str)->Option<String> {
 }
 
 pub(super) fn current_query(model:&Model)->Option<String> {
-    if !model.idle(){return None;}
+    if !model.ready || model.pending.is_some_and(|(_,op)|!matches!(op,akula_music::external::worker::Operation::Status{..})){return None;}
     let s=model.selected.as_ref().filter(|s|s.approved)?;
     let title=layout::safe(&s.status.title);
     if title.trim().is_empty(){return None;}

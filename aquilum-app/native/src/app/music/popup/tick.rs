@@ -1,10 +1,10 @@
-use super::{App,Popup,dialog,RenderRoot,Instant};
+use super::{App,Popup,dialog,RenderRoot,Instant}; use super::super::layout::quiet;
 
 impl App {
     pub(in super::super::super) fn poll_music(&mut self,root:&mut RenderRoot,now:Instant) {
         self.poll_music_background(root,now);
         let Some(Popup::Music(popup))=&mut self.popup else{return;};
-        let changed=popup.controller.poll(now);if let Some(view)=popup.catalog.as_mut(){view.poll(root,popup.layer,now);}
+        let before=quiet::snapshot(&popup.controller.model);let changed=popup.controller.poll(now);if let Some(view)=popup.catalog.as_mut(){view.poll(root,popup.layer,now);}
         if popup.closing && !popup.controller.history_busy() {
             if popup.controller.history_failed() {
                 popup.closing=false;popup.refresh(root);
@@ -13,7 +13,7 @@ impl App {
             }
             return;
         }
-        if changed{popup.refresh(root);}
+        if changed && (before.is_none() || before!=quiet::snapshot(&popup.controller.model)){popup.refresh(root);}
     }
 
     pub(in super::super::super) fn music_deadline(&self)->Option<Instant> {

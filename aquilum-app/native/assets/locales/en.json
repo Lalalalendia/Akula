@@ -40,7 +40,7 @@
     "linkRule": "Use an HTTPS music.yandex.ru link. Query parameters and fragments are removed.",
     "linkInvalid": "Unsupported link. Copy a track, artist, album or playlist link from Yandex Music.",
     "open": "Search Yandex Music in browser",
-    "current": "Find current track in Yandex Music",
+    "current": "Find last reported track in Yandex Music",
     "hint": "Track, artist or album",
     "submit": "Open search results in browser",
     "back": "Back to music",

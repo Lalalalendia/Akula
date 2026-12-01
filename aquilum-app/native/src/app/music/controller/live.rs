@@ -1,6 +1,6 @@
 //! Foreground status refresh is independent of the opt-in listening observer.
 //! Never send controls, discover another player, or create a history receipt.
-use super::Controller;
+use super::{Controller,super::model::Section}; mod navigation;
 use std::time::{Duration,Instant};
 
 const INTERVAL:Duration=Duration::from_secs(3);
@@ -18,7 +18,7 @@ impl Controller {
         self.live.foreground=enabled;self.sync_live(now);self.sync_recovery(now);
     }
     pub(super) fn sync_live(&mut self,now:Instant) {
-        let eligible=self.live.foreground && self.model.idle() && self.schedule.is_none()
+        let eligible=self.live.foreground && self.model.section!=Section::History && self.model.idle() && self.schedule.is_none()
             && !self.model.observing && !self.history_busy()
             && !self.model.browser.active() && !self.model.maintenance.locked()
             && self.model.selected.as_ref().is_some_and(|s|s.approved);
