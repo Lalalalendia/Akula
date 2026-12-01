@@ -308,7 +308,8 @@ try {
         if ((Get-FileHash -LiteralPath $note -Algorithm SHA256).Hash -ne $initialHash) {
             throw 'Opening installed Music changed the note'
         }
-        Write-Host 'AKULA_INSTALLED_MUSIC_UIA_PASS button=1 dialog=1 player_tab=1 catalog_tab=1 external_commands=0 source_unchanged=True'
+        Write-Host 'AKULA_INSTALLED_MUSIC_CATALOG_UIA_PASS player_tab=1 catalog_tab=1 official_button=1'
+        Write-Host 'AKULA_INSTALLED_MUSIC_UIA_PASS button=1 dialog=1 external_commands=0 source_unchanged=True'
     }
 
 } finally {
