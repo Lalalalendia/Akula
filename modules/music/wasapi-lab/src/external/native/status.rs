@@ -1,4 +1,4 @@
-use super::{Probe,Result,MediaStatus,capabilities,text};
+use super::{Probe,Result,MediaStatus,capabilities,text,modes};
 use super::super::TrackTiming;
 use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status;
 
@@ -16,7 +16,7 @@ impl Probe {
             album:text(&props.AlbumTitle()?.to_string()),playback,
             position_ticks:timeline.Position()?.Duration,min_seek_ticks:timeline.MinSeekTime()?.Duration,
             max_seek_ticks:timeline.MaxSeekTime()?.Duration,capabilities:capabilities(s)?,
-            track_timing:timeline.StartTime().ok().zip(timeline.EndTime().ok()).and_then(|(a,b)|TrackTiming::new(a.Duration,b.Duration)),artwork:None};
+            track_timing:timeline.StartTime().ok().zip(timeline.EndTime().ok()).and_then(|(a,b)|TrackTiming::new(a.Duration,b.Duration)),artwork:None,modes:modes::snapshot(&info).unwrap_or_default()};
         status.artwork=self.artwork.borrow_mut().get(&status,&props);
         Ok(status)
     }

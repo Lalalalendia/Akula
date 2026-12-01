@@ -7,7 +7,7 @@ use std::io::{self, Write};
 fn status(source: &str) -> MediaStatus {
     MediaStatus {
         source: source.into(), title: "track".into(), artist: "".into(), album: "".into(),
-        playback: "paused", position_ticks: 0, min_seek_ticks: 0, max_seek_ticks: 10_000_000, track_timing:None, artwork:None,
+        playback: "paused", position_ticks: 0, min_seek_ticks: 0, max_seek_ticks: 10_000_000, track_timing:None, artwork:None,modes:Default::default(),
         capabilities: Capabilities { next: true, ..Capabilities::default() },
     }
 }

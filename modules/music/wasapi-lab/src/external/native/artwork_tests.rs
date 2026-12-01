@@ -6,7 +6,7 @@ use windows::Storage::Streams::{DataWriter,InMemoryRandomAccessStream};
 fn status(title:&str)->MediaStatus {
     MediaStatus{source:"app".into(),title:title.into(),artist:"a".into(),album:"b".into(),
         playback:"paused",position_ticks:0,min_seek_ticks:0,max_seek_ticks:100_000,
-        capabilities:Capabilities::default(),track_timing:None,artwork:None}
+        capabilities:Capabilities::default(),track_timing:None,artwork:None,modes:Default::default()}
 }
 #[test]
 fn artwork_cache_never_carries_previous_metadata_and_retries_absence() {

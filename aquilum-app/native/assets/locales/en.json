@@ -176,6 +176,11 @@
     "pause": "Pause",
     "previous": "Previous track",
     "next": "Next track",
+    "shuffleOn": "Shuffle: on (turn off)",
+    "shuffleOff": "Shuffle: off (turn on)",
+    "repeatOff": "Repeat: off (list)",
+    "repeatList": "Repeat: list (track)",
+    "repeatTrack": "Repeat: track (off)",
     "back15": "15 s back from reported position",
     "forward15": "15 s forward from reported position"
   },

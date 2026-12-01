@@ -1,6 +1,6 @@
 //! Bounded UTF-8 fields and strictly decoded scalars; never allocate using unchecked lengths.
 use super::frame::invalid;
-use super::super::{Control, MAX_SESSIONS, ProbeError}; mod status; mod artwork; pub(super) use status::status;
+use super::super::{MAX_SESSIONS, ProbeError}; mod status; mod artwork; mod control; mod flags; pub(super) use {status::status,control::control};
 use std::io;
 
 const MAX_CHARS: usize = 512;
@@ -39,13 +39,6 @@ impl Decoder<'_> {
         if n > MAX_SESSIONS { return Err(invalid("oversized music IPC catalog")); }
         (0..n).map(|_| self.string()).collect()
     }
-    pub(super) fn control(&mut self) -> io::Result<Control> {
-        Ok(match self.byte()? {
-            0 => Control::Play, 1 => Control::Pause, 2 => Control::Next, 3 => Control::Previous,
-            4 => Control::SeekMs(u64::from_le_bytes(self.array()?)),
-            _ => return Err(invalid("unknown music control")),
-        })
-    }
     pub(super) fn error(&mut self) -> io::Result<ProbeError> {
         Ok(match self.byte()? {
             0 => ProbeError::TooManySessions, 1 => ProbeError::InvalidSelection, 2 => ProbeError::NoSelection,
@@ -74,13 +67,6 @@ pub(super) fn names(out: &mut Vec<u8>, names: &[String]) -> io::Result<()> {
     out.push(names.len() as u8);
     for name in names { string(out, name)?; }
     Ok(())
-}
-pub(super) fn control(out: &mut Vec<u8>, value: Control) {
-    out.push(match value {
-        Control::Play => 0, Control::Pause => 1, Control::Next => 2,
-        Control::Previous => 3, Control::SeekMs(_) => 4,
-    });
-    if let Control::SeekMs(ms) = value { out.extend(ms.to_le_bytes()); }
 }
 pub(super) fn error(out: &mut Vec<u8>, value: ProbeError) {
     out.push(match value {

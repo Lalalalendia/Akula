@@ -23,7 +23,7 @@ impl Model {
             }
             Intent::Control(selection,command)=>{
                 let s=self.selected.as_ref()?;
-                if !s.approved || s.token!=selection || !s.status.capabilities.permits(command) {return None;}
+                if !s.approved || s.token!=selection || !s.status.permits(command) {return None;}
                 if let Control::SeekMs(ms)=command {
                     seek_ticks(ms,s.status.min_seek_ticks,s.status.max_seek_ticks).ok()?;
                 }
