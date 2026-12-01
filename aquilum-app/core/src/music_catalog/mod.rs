@@ -1,8 +1,8 @@
-//! Provider search response metadata only. No account, HTTP or playback rights.
-//! Data mapping informed by yamusic-rs 1.1.11, src/api.rs at 37a80265;
-//! independently implemented with Akula's existing JSON dependency and bounds.
+//! Provider metadata and authenticated client, adapted from yamusic-rs 1.1.11 (37a80265).
+//! Bounded JSON decoding; availability metadata does not grant playback rights.
 use serde_json::Value;
 mod rows;
+pub mod yandex;
 #[cfg(test)] mod tests;
 
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
