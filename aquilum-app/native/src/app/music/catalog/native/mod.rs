@@ -2,7 +2,7 @@
 use crate::{i18n::t,ui::{dialog::Modal,editor::TextEditor,
     handle::Handle,search::Placeholder}};
 use aquilum_core::music_catalog::{SearchResults,yandex::{Account,Error}};
-use masonry::{app::RenderRoot,core::{NewWidget,WidgetId},widgets::Flex};
+use masonry::{app::RenderRoot,core::WidgetId};
 use std::time::{Duration,Instant};
 mod worker; mod card; mod results; mod player; mod events; mod buttons; mod entry; mod queue;
 use akula_music::direct_ipc::{Command,Status};

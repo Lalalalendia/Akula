@@ -27,7 +27,7 @@ pub(super) fn playable(track:&CatalogTrack)->bool{
 impl Queue{
     pub(super) fn from_results(rows:&[CatalogTrack],start:usize)->Option<Self>{
         if start>=MAX_VISIBLE||!rows.get(start).is_some_and(playable){return None;}
-        let owner=NonZeroU64::new(OWNER.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|n|n.checked_add(1)).ok()?)?;
+        let owner=NonZeroU64::new(OWNER.try_update(Ordering::Relaxed,Ordering::Relaxed,|n|n.checked_add(1)).ok()?)?;
         let mut player=Player::new(owner);
         let mut queue=Vec::new();let mut titles=BTreeMap::new();
         // Start at the chosen track, then follow visible, playable search
