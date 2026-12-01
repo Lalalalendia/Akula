@@ -28,7 +28,7 @@ pub enum Operation {
     Confirm { selection: Revision },
     Status { selection: Revision },
     Control { selection: Revision, command: Control },
-    Clear { selection: Revision },
+    Clear { selection: Revision }, Mixer(crate::volume::channel::Command<Revision>),
 }
 #[derive(Debug, Eq, PartialEq)]
 pub enum Answer {
@@ -37,7 +37,7 @@ pub enum Answer {
     Confirmed,
     Status(MediaStatus),
     Accepted(bool),
-    Cleared,
+    Cleared, Mixer(Revision,crate::volume::channel::Answer),
 }
 #[derive(Debug)]
 pub struct Completed { pub ticket: u64, pub result: Result<Answer, ClientError> }

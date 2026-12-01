@@ -1,6 +1,6 @@
 //! Adapt the portable supervisor to the existing UI worker contract.
-//! No platform APIs or implicit confirmation; one pending ticket and two revisions.
-use super::{Fault, Operation, Phase, Reply, Response, Scope, Token, WorkerError};
+//! One pending ticket; independent media and mixer revisions. No platform APIs.
+use super::{Fault, Operation, Phase, Reply, Response, Scope, Token, WorkerError}; mod mixer;
 use crate::external::ipc::{
     Fault as WireFault, client::{ClientError, Revision},
     supervisor::{AccessError, Answer, Operation as WireOp, Phase as WirePhase, Supervisor},
@@ -11,11 +11,11 @@ pub struct HelperWorker {
     scope: Scope,
     pending: Option<(u64, Operation)>,
     listing: Option<(Token, Revision)>,
-    selection: Option<(Token, Revision)>,
+    selection: Option<(Token, Revision)>, mixer:mixer::Link,
 }
 impl HelperWorker {
     pub fn new(supervisor: Supervisor) -> Result<Self, WorkerError> {
-        Ok(Self { supervisor, scope: Scope::new()?, pending: None, listing: None, selection: None })
+        Ok(Self { supervisor, scope: Scope::new()?, pending: None, listing: None, selection: None,mixer:Default::default() })
     }
     pub fn phase(&self) -> Phase {
         match self.supervisor.phase() {
@@ -26,23 +26,21 @@ impl HelperWorker {
         }
     }
     pub fn timed_out(&self) -> bool { self.supervisor.phase() == WirePhase::TimedOut }
-    fn revision(pair: Option<(Token, Revision)>, token: Token) -> Result<Revision, WorkerError> {
-        pair.filter(|(t, _)| *t == token).map(|(_, r)| r).ok_or(WorkerError::Protocol)
-    }
     pub fn submit(&mut self, operation: Operation) -> Result<Token, WorkerError> {
         if self.pending.is_some() { return Err(WorkerError::Busy); }
         let wire = match operation {
             Operation::List => WireOp::List,
             Operation::Select { listing, index } =>
-                WireOp::Select { listing: Self::revision(self.listing, listing)?, index },
+                WireOp::Select { listing: mixer::revision(self.listing, listing)?, index },
             Operation::Confirm { selection } =>
-                WireOp::Confirm { selection: Self::revision(self.selection, selection)? },
+                WireOp::Confirm { selection: mixer::revision(self.selection, selection)? },
             Operation::Status { selection } =>
-                WireOp::Status { selection: Self::revision(self.selection, selection)? },
+                WireOp::Status { selection: mixer::revision(self.selection, selection)? },
             Operation::Control { selection, command } =>
-                WireOp::Control { selection: Self::revision(self.selection, selection)?, command },
+                WireOp::Control { selection: mixer::revision(self.selection, selection)?, command },
             Operation::Clear { selection } =>
-                WireOp::Clear { selection: Self::revision(self.selection, selection)? },
+                WireOp::Clear { selection: mixer::revision(self.selection, selection)? },
+            Operation::Mixer(command)=>WireOp::Mixer(self.mixer.translate(command)?),
         };
         let ticket = self.supervisor.submit(wire).map_err(map_access)?;
         if operation == Operation::List { self.listing = None; }
@@ -69,10 +67,11 @@ impl HelperWorker {
                 (Operation::Status { .. }, Answer::Status(status)) => Response::Status(status),
                 (Operation::Control { .. }, Answer::Accepted(accepted)) => Response::Accepted(accepted),
                 (Operation::Clear { .. }, Answer::Cleared) => Response::Cleared,
+                (Operation::Mixer(command),Answer::Mixer(revision,answer))=>Response::Mixer(self.mixer.complete(request,command,revision,answer)),
                 _ => { self.stop(); return Err(WorkerError::Protocol); }
             }),
             Err(error) => {
-                self.listing = None; self.selection = None;
+                if matches!(op,Operation::Mixer(_)){self.mixer.clear();}else{self.listing=None;self.selection=None;}
                 Err(match error {
                     ClientError::Remote(WireFault::Contract(e)) => Fault::Contract(e),
                     ClientError::Remote(WireFault::Stale) | ClientError::Stale | ClientError::Unconfirmed => Fault::Stale,
@@ -83,7 +82,7 @@ impl HelperWorker {
         Ok(Some(Reply { request, result }))
     }
     pub fn stop(&mut self) {
-        self.listing = None; self.selection = None; self.pending = None; self.supervisor.stop();
+        self.listing = None; self.selection = None; self.mixer.clear(); self.pending = None; self.supervisor.stop();
     }
 }
 fn map_access(e: AccessError) -> WorkerError {

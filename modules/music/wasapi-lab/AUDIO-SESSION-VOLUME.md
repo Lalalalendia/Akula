@@ -30,12 +30,14 @@ audio session and another application's level independently, then restore
 the original settings. Switch the default endpoint or close/reopen the
 player; old commands must fail instead of touching a replacement session.
 
-This stage supplies the reusable native adapter and portable selection
-tests. The console example is synchronous and may block in an OS call;
-it is not installed or invoked by Akula. Actual UI integration requires
-the bounded private helper, a separate audio-session selection, status
-readback and safe cancellation. Do not equate an app name or PID with a
-unique session. Non-default endpoints and live Yandex acceptance remain
+AKM5 integrates this adapter with the existing supervised helper and
+both player views. The full window lists, selects and confirms audio
+sessions; after confirmation, both views expose a release-to-commit
+0–100% slider, explicit mute/unmute and refresh. Readback supplies the
+displayed level. An unavailable session clears mixer approval without
+clearing media approval; reconnect never restores a stale mixer target.
+No new EXE or dependency. The standalone console diagnostic remains
+non-shipping. Non-default endpoints and live Yandex acceptance remain
 outside this stage.
 
 References:

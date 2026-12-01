@@ -1,5 +1,5 @@
 use super::model::{Intent,Model};
-mod observation; mod catalog; mod reports; mod maintenance; mod content; mod browse; pub(super) mod player;
+mod observation; mod catalog; mod reports; mod maintenance; mod content; mod browse; pub(super) mod player; pub(super) mod mixer;
 use akula_music::external::{Control,MediaStatus};
 use masonry::{accesskit::Role,core::{NewWidget,PropertySet,WidgetId},kurbo::Size,layout::Length,
     properties::{Gap,Padding,types::CrossAxisAlignment},widgets::Flex};
@@ -12,7 +12,7 @@ pub(super) enum Action {Worker(Intent),OpenOfficial,Catalog(super::catalog::Mode
 
 pub(super) struct Ids {
     pub(super) close:WidgetId,
-    pub(super) actions:Vec<(WidgetId,Action)>, pub(super) search:Option<browse::SearchField>, pub(super) seek:Option<(WidgetId,akula_music::external::worker::Token)>,
+    pub(super) actions:Vec<(WidgetId,Action)>, pub(super) search:Option<browse::SearchField>, pub(super) seek:Option<(WidgetId,akula_music::external::worker::Token)>, pub(super) volume_seek:Option<(WidgetId,akula_music::external::worker::Token)>,
 }
 
 pub(super) fn title()->String {t("musicPreview.title")}
@@ -25,7 +25,7 @@ pub(super) fn dialog(model:&Model)->(NewWidget<Modal>,Ids) {
 
 pub(super) fn card(model:&Model)->(NewWidget<Flex>,Ids) {
     let close=NewWidget::new(IconButton::new(icons::X,t("musicPreview.close")));
-    let mut ids=Ids{close:close.id(),actions:Vec::new(),search:None,seek:None};
+    let mut ids=Ids{close:close.id(),actions:Vec::new(),search:None,seek:None,volume_seek:None};
     let body=content::body(model,&mut ids);
     let body=NewWidget::new(body).with_props(PropertySet::new()
         .with(Gap::new(Length::px(size::SPACE_8)))

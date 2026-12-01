@@ -58,7 +58,7 @@ pub(super) fn run()->io::Result<()> {
             }
             Ok(Response::Status(status))=>println!("{status:#?}"),
             Ok(Response::Accepted(accepted))=>println!("Command accepted: {accepted}; use status to verify."),
-            Ok(Response::Cleared)=>{selection=None;confirmed=None;}
+            Ok(Response::Cleared)=>{selection=None;confirmed=None;} Ok(Response::Mixer(_))=>return Err(io::Error::other("Unexpected mixer reply")),
             Err(e)=>{selection=None;confirmed=None;eprintln!("Request failed: {e:?}. Re-select the session.");}
         }
     }

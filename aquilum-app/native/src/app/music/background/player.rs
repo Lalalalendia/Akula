@@ -25,7 +25,7 @@ impl Background {
         self.ids.as_ref()?.resolve(id,action)
     }
     pub(in super::super) fn mini_control(&mut self,intent:Intent,now:Instant)->bool {
-        self.mini && matches!(intent,Intent::Control(..)|Intent::Observe(_,false))
+        self.mini && matches!(intent,Intent::Control(..)|Intent::Observe(_,false)|Intent::Mixer(akula_music::volume::channel::Command::Set{..}|akula_music::volume::channel::Command::Status{..}))
             && self.controller.as_mut().is_some_and(|c|c.action(intent,now))
     }
 }

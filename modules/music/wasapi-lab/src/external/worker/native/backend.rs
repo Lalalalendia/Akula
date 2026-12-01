@@ -11,10 +11,10 @@ impl Lease {
     }
 }
 impl Drop for Lease {fn drop(&mut self){BUSY.store(false,Ordering::Release);}}
-pub(super) struct Native {probe:Probe,_lease:Lease}
+pub(super) struct Native {mixer:crate::volume::Mixer,probe:Probe,_lease:Lease}
 impl Native {
     pub(super) fn open(lease:Lease)->Result<Self,Fault> {
-        Ok(Self{probe:Probe::open().map_err(fault)?,_lease:lease})
+        Ok(Self{mixer:Default::default(),probe:Probe::open().map_err(fault)?,_lease:lease})
     }
 }
 
@@ -26,5 +26,5 @@ impl Backend for Native {
     fn select(&mut self,index:usize)->Result<MediaStatus,Fault>{self.probe.select(index).map_err(fault)}
     fn status(&mut self)->Result<MediaStatus,Fault>{self.probe.status().map_err(fault)}
     fn control(&mut self,command:Control)->Result<bool,Fault>{self.probe.request(command).map_err(fault)}
-    fn clear(&mut self){self.probe.unselect();}
+    fn clear(&mut self){self.probe.unselect();} fn mixer(&mut self,action:akula_music::volume::channel::Action)->akula_music::volume::channel::Answer{self.mixer.action(action)}
 }

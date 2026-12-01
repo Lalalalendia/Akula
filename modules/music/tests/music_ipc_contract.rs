@@ -132,9 +132,9 @@ fn media_item_timing_is_distinct_from_seek_bounds_and_old_frames_fail_closed() {
     let mut missing=s.clone();missing.track_timing=None;
     assert_eq!(read_reply(&mut reply_bytes(Response::Status(missing.clone())).as_slice()).unwrap().unwrap().response,Response::Status(missing));
     let bytes=reply_bytes(Response::Status(s));
-    assert_eq!(&bytes[..4],b"AKM4");
-    let mut old=bytes.clone();old[3]=b'3';assert!(read_reply(&mut old.as_slice()).is_err());
-    let mut old_request=request_bytes(Command::Hello);old_request[3]=b'3';assert!(read_request(&mut old_request.as_slice()).is_err());
+    assert_eq!(&bytes[..4],b"AKM5");
+    let mut old=bytes.clone();old[3]=b'4';assert!(read_reply(&mut old.as_slice()).is_err());
+    let mut old_request=request_bytes(Command::Hello);old_request[3]=b'4';assert!(read_request(&mut old_request.as_slice()).is_err());
     let n=bytes.len();
     let mut reversed=bytes.clone();reversed[n-21..n-13].copy_from_slice(&121_i64.to_le_bytes());
     assert!(read_reply(&mut reversed.as_slice()).is_err());
@@ -198,4 +198,38 @@ fn modes_roundtrip_all_states_and_reject_reserved_bits() {
     let mut bad=request_bytes(Command::Control{selection:2,command:Control::Mode(ModeRequest::Shuffle(true))});
     *bad.last_mut().unwrap()=10;
     assert!(read_request(&mut bad.as_slice()).is_err());
+}
+
+#[test]
+fn mixer_roundtrip_and_reject_invalid_fields() {
+    use akula_music::volume::{Level,Request as Change,Status,channel::{Command as M,Answer,Row}};
+    let status=Status{level:Level::new(73).unwrap(),muted:true};
+    for command in [M::List,M::Select{listing:2,index:63},M::Confirm{selection:3},
+        M::Status{selection:3},M::Set{selection:3,request:Change::Level(status.level)},
+        M::Set{selection:3,request:Change::Mute(false)},M::Clear] {
+        let wire=Command::Mixer(command);let bytes=request_bytes(wire);
+        assert_eq!(read_request(&mut bytes.as_slice()).unwrap().unwrap().command,wire);
+        for n in 1..bytes.len(){assert!(read_request(&mut &bytes[..n]).is_err());}
+    }
+    let row=Row{label:"😀".repeat(512),pid:Some(42),status:Some(status)};
+    for answer in [Answer::Listed(vec![]),Answer::Listed(vec![row;64]),
+        Answer::Listed(vec![Row{label:"unknown".into(),pid:None,status:None}]),
+        Answer::Selected(status),Answer::Confirmed(status),Answer::Status(status),
+        Answer::Applied(status),Answer::Cleared,Answer::Unavailable]{
+        let response=Response::Mixer(answer);
+        let bytes=reply_bytes(response.clone());
+        assert_eq!(read_reply(&mut bytes.as_slice()).unwrap().unwrap().response,response);
+        assert!(bytes.len()<=MAX_PAYLOAD+17);
+        assert!(read_reply(&mut &bytes[..bytes.len()-1]).is_err());
+    }
+    let mut bad=request_bytes(Command::Mixer(M::Set{selection:3,request:Change::Level(status.level)}));
+    *bad.last_mut().unwrap()=101;assert!(read_request(&mut bad.as_slice()).is_err());
+    let mut bad=request_bytes(Command::Mixer(M::Set{selection:3,request:Change::Mute(true)}));
+    *bad.last_mut().unwrap()=2;assert!(read_request(&mut bad.as_slice()).is_err());
+    let mut bad=request_bytes(Command::Mixer(M::Select{listing:2,index:63}));
+    *bad.last_mut().unwrap()=64;assert!(read_request(&mut bad.as_slice()).is_err());
+    let mut bad=reply_bytes(Response::Mixer(Answer::Applied(status)));
+    *bad.last_mut().unwrap()=2;assert!(read_reply(&mut bad.as_slice()).is_err());
+    let mut bad=reply_bytes(Response::Mixer(Answer::Listed(vec![])));
+    *bad.last_mut().unwrap()=65;assert!(read_reply(&mut bad.as_slice()).is_err());
 }

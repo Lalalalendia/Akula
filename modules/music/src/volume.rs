@@ -1,7 +1,7 @@
 //! Explicitly selected audio-session volume. Independent of GSMTC selection,
 //! source labels, PID guesses and the default device's master volume.
 use std::fmt;
-mod binding;
+mod binding; pub mod channel;
 pub use binding::Binding;
 
 pub const MAX_SESSIONS:usize=64;

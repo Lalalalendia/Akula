@@ -11,7 +11,7 @@ impl Model {
     pub(in super::super) fn operation(&self, intent:Intent)->Option<Operation> {
         if !self.idle() {return None;}
         match intent {
-            Intent::List=>Some(Operation::List),
+            Intent::List=>Some(Operation::List), Intent::Mixer(command)=>self.mixer.permits(command).then_some(Operation::Mixer(command)),
             Intent::Select(listing,index)=>{
                 let (token,names)=self.listing.as_ref()?;
                 (*token==listing && index<names.len()).then_some(Operation::Select{listing,index})

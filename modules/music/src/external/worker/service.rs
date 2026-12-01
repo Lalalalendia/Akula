@@ -5,7 +5,6 @@ use super::Scope;
 use crate::external::ipc as wire;
 use wire::{Command, Request};
 use std::io::{self, Read, Write};
-
 fn invalid(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
 }
@@ -22,7 +21,7 @@ fn response(r: Response) -> wire::Response {
         Response::Selected { status, .. } => wire::Response::Selected(status),
         Response::Status(s) => wire::Response::Status(s), Response::Confirmed => wire::Response::Confirmed,
         Response::Accepted(value) => wire::Response::Accepted(value),
-        Response::Cleared => wire::Response::Cleared,
+        Response::Cleared => wire::Response::Cleared, Response::Mixer(answer)=>wire::Response::Mixer(answer),
     }
 }
 
@@ -58,7 +57,7 @@ fn dispatch<B: Backend>(
             *approved = None;
             actor.execute(id, Operation::Clear { selection: scope.token(selection) }).map(response)
         }
-        Command::Hello => Err(Fault::Stale),
+        Command::Hello => Err(Fault::Stale), Command::Mixer(command)=>actor.execute(id,Operation::Mixer(command.map(|revision|scope.token(revision)))).map(response),
     };
     match result {
         Ok(value) => value,
@@ -90,7 +89,7 @@ pub fn serve<B: Backend>(
             return Err(invalid("replayed request or repeated music IPC Hello"));
         }
         last = request.id;
-        if actor.is_none() && request.command == Command::List {
+        if actor.is_none() && matches!(request.command,Command::List|Command::Mixer(crate::volume::channel::Command::List)) {
             let factory = open.take().ok_or_else(|| invalid("music backend already opened"))?;
             match factory() {
                 Ok(backend) => actor = Some(Actor::new(backend)),
@@ -104,6 +103,7 @@ pub fn serve<B: Backend>(
         }
         let response = match &mut actor {
             Some(actor) => dispatch(actor, &mut approved, request, &scope),
+            None if matches!(request.command,Command::Mixer(_))=>wire::Response::Mixer(crate::volume::channel::Answer::Unavailable),
             None => wire::Response::Error(wire::Fault::Stale),
         };
         wire::write_reply(output, &wire::Reply { id: request.id, response })?;

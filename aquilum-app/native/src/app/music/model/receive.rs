@@ -6,7 +6,7 @@ impl Model {
     /// One status read after a control; failed or mismatched replies never authorize a target.
     pub(in super::super) fn receive(&mut self,reply:Reply)->Result<Option<Operation>,()> {
         let (expected,op)=self.pending.take().ok_or(())?;
-        if expected!=reply.request {return Err(());}
+        if expected!=reply.request {return Err(());} if let Operation::Mixer(command)=op {self.mixer.receive(expected,command,reply.result)?;return Ok(None);}
         let response=match reply.result {
             Ok(r)=>r,
             Err(_)=>{self.listing=None;self.selected=None;self.stop_observing();self.notice=Notice::RequestFailed;return Ok(None);}

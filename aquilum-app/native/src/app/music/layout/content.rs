@@ -18,6 +18,6 @@ pub(super) fn body(model:&Model,ids:&mut Ids)->Flex {
             body=body.with_fixed(button(&format!("{}: {}",i+1,safe(name)),Action::Worker(Intent::Select(*listing,i)),ids));
         }
     }
-    if let Some(selected)=model.selected.as_ref(){body=observation::toggle(body,model,selected,ids);}
+    body=super::mixer::section(body,model,ids);if let Some(selected)=model.selected.as_ref(){body=observation::toggle(body,model,selected,ids);}
     browse::offer(maintenance::section(reports::section(observation::summary(body,model),model,ids),model,ids),model,ids)
 }

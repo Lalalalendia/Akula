@@ -1,19 +1,19 @@
 use super::{Backend, Fault, Operation, Response, Token};
 use crate::external::{MAX_SESSIONS, ProbeError};
-
 pub(super) struct Actor<B> {
-    backend:B,
+    backend:B, mixer:super::mixer::Mixer,
     listing:Option<(Token,usize)>,
     selection:Option<Token>,
 }
 impl<B:Backend> Actor<B> {
-    pub(super) fn new(backend:B)->Self {Self{backend,listing:None,selection:None}}
+    pub(super) fn new(backend:B)->Self {Self{backend,mixer:Default::default(),listing:None,selection:None}}
     pub(super) fn clear(&mut self){self.selection=None;self.backend.clear();}
     fn require(&self,token:Token)->Result<(),Fault>{
         if self.selection!=Some(token){return Err(Fault::Stale)} Ok(())
     }
     pub(super) fn execute(&mut self,request:Token,op:Operation)->Result<Response,Fault>{
         match op {
+            Operation::Mixer(command)=>Ok(Response::Mixer(self.mixer.execute(&mut self.backend,request,command))),
             Operation::List=>{
                 self.clear();self.listing=None;
                 let names=self.backend.list()?;

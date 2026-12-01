@@ -111,3 +111,54 @@ fn rejected_helper_confirmation_never_enables_controls_or_observation() {
     assert!(!c.action(Intent::Observe(s,true),Instant::now()));
     assert_eq!(commands(&sent).len(),4);
 }
+
+pub(super) fn mixer_contract() {
+    use akula_music::volume::{Level,Status,Request as Change,channel::{Command as M,Answer,Row}};
+    let initial=Status{level:Level::new(40).unwrap(),muted:false};
+    let changed=Status{level:Level::new(65).unwrap(),muted:false};
+    let muted=Status{muted:true,..changed};
+    let report=|answer|Response::Mixer(answer);
+    let replies=vec![Response::Ready,Response::Listed(vec!["same".into(),"same".into()]),
+        Response::Selected(status("app-1".into())),Response::Confirmed,
+        report(Answer::Listed(vec![Row{label:"audio".into(),pid:Some(77),status:Some(initial)}])),
+        report(Answer::Selected(initial)),report(Answer::Confirmed(initial)),
+        report(Answer::Applied(changed)),report(Answer::Applied(muted)),report(Answer::Unavailable),
+        Response::Accepted(true),Response::Status(status("app-1".into()))];
+    let mut bytes=Vec::new();
+    for (i,response) in replies.into_iter().enumerate(){ipc::write_reply(&mut bytes,&Reply{id:i as u64+1,response}).unwrap();}
+    let gate=Arc::new(Gate::default());let sent=Arc::new(Mutex::new(Vec::new()));let at=bytes.len() as u64;
+    let transport=Transport{owner:TestOwner(gate.clone()),reader:Reader{data:Cursor::new(bytes),at,gate},
+        writer:Writer(sent.clone()),diagnostics:io::empty()};
+    let worker=HelperWorker::new(Supervisor::start(move||Ok(transport),Duration::from_secs(8)).unwrap()).unwrap();
+    let mut c=Controller::with_worker(worker,Instant::now());wait(&mut c);
+    let media=approve(&mut c,1);
+    let run=|c:&mut Controller,command|{assert!(c.action(Intent::Mixer(command),Instant::now()));wait(c);};
+    run(&mut c,M::List);
+    let listing=c.model.mixer.listing.as_ref().unwrap().0;
+    run(&mut c,M::Select{listing,index:0});
+    let selection=c.model.mixer.selected.as_ref().unwrap().token;
+    let set=M::Set{selection,request:Change::Level(changed.level)};
+    assert!(!c.action(Intent::Mixer(set),Instant::now()));
+    assert!(layout::card(&c.model).1.volume_seek.is_none());
+    run(&mut c,M::Confirm{selection});
+    assert_eq!(layout::card(&c.model).1.volume_seek.unwrap().1,selection);
+    run(&mut c,set);
+    assert_eq!(c.model.mixer.selected.as_ref().unwrap().status,changed);
+    let mut bg=super::super::background::Background::default();
+    assert!(bg.park_mini(c,Instant::now()).is_ok());
+    assert!(bg.mini_widget().is_some());
+    assert!(!bg.mini_control(Intent::Mixer(M::List),Instant::now()));
+    assert!(bg.mini_control(Intent::Mixer(M::Set{selection,request:Change::Mute(true)}),Instant::now()));
+    let mut c=bg.take().unwrap();c.set_foreground_live(false,Instant::now());wait(&mut c);
+    assert_eq!(c.model.mixer.selected.as_ref().unwrap().status,muted);
+    run(&mut c,M::Status{selection});
+    assert!(c.model.mixer.failed);
+    assert!(c.model.mixer.selected.is_none());
+    assert!(layout::card(&c.model).1.volume_seek.is_none());
+    assert!(!c.action(Intent::Mixer(set),Instant::now()));
+    assert_eq!(c.model.selected.as_ref().unwrap().token,media);
+    assert!(c.action(Intent::Control(media,Control::Next),Instant::now()));wait(&mut c);
+    let sent=commands(&sent);
+    assert_eq!(sent.len(),12);
+    assert_eq!(sent.iter().filter(|cmd|matches!(cmd,Command::Mixer(M::Set{..}))).count(),2);
+}
