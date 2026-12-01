@@ -8,7 +8,7 @@ impl View {
         let (card,view)=view::View::card(mode,initial);(card,Self::Browser(view))
     }
     pub(in super::super) fn collection()->(NewWidget<Flex>,Self) {
-        let (card,page)=collection::Page::new();(card,Self::Collection(page))
+        let (card,page)=collection::Page::new(true);(card,Self::Collection(page))
     }
     pub(in super::super) fn action(&mut self,root:&mut RenderRoot,layer:WidgetId,id:WidgetId,action:&ErasedAction)->bool {
         match self {

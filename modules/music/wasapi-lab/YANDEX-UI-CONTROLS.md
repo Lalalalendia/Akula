@@ -57,11 +57,18 @@ It embeds the same fixed script and sends explicit scan/action requests to the
 system Windows PowerShell, without copying scripts to disk or requiring another
 installed EXE. The UI never waits for a provider call. One job-contained child
 and bounded JSON response at a time; close cancels, 12-second child deadline,
-no automatic scan/retry, and no credentials. It accepts one verified signed
+no automatic mutation/retry, and no credentials. It accepts one verified signed
 player window, lists unique visible action labels, and requires a separate
 confirmation showing title, signer, label and current state. After invocation,
-verify the real result and scan again. Media playback/history retain their
-existing controller. The fixed offline request is exercised in the native
+verify the real result in the official client. Opening the collection page and
+a successful send acknowledgement each admit one read-only scan while that
+page is active; a failed/uncertain action never schedules another action or
+scan. The acknowledgement remains visible independently of refresh errors.
+All/Likes/Playlists/My Wave are local label filters, not provider capabilities:
+unclassified unique rows remain visible under All, and ambiguous rows remain
+unavailable everywhere. Actual labels and state are displayed in readable
+localized form; the exact original selection is revalidated by the same bridge.
+Media playback/history retain their existing controller. The fixed offline request is exercised in the native
 Windows contract. Real player availability and account actions remain untested.
 No additional dependency or IPC version, no new installer component.
 

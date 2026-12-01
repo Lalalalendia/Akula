@@ -36,8 +36,8 @@ impl Job {
         let flag=cancel.clone();
         let (tx,result)=mpsc::sync_channel(1);
         thread::Builder::new().name("music-collection".into()).spawn(move||{
-            let _lease=lease;
             let response=run(source,&flag);
+            drop(lease); // All process and pipe cleanup is complete before publishing.
             let _=tx.send(response);
         }).map_err(|_|())?;
         Ok(Self{cancel,result,due:now+POLL})
