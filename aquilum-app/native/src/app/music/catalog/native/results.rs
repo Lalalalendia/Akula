@@ -5,7 +5,7 @@ use crate::i18n::t;
 use masonry::widgets::Flex;
 
 mod track;
-const MAX_VISIBLE:usize=25;
+use super::queue::MAX_VISIBLE;
 pub(super) fn append(view:&mut Page,mut body:Flex,result:&SearchResults)->Flex{
     let mut count=0;
     if let Some(page)=&result.tracks{

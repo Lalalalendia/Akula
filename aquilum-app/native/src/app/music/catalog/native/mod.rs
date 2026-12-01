@@ -4,18 +4,18 @@ use crate::{i18n::t,ui::{dialog::Modal,editor::TextEditor,
 use aquilum_core::music_catalog::{SearchResults,yandex::{Account,Error}};
 use masonry::{app::RenderRoot,core::{NewWidget,WidgetId},widgets::Flex};
 use std::time::{Duration,Instant};
-mod worker; mod card; mod results; mod player; mod events; mod buttons; mod entry;
+mod worker; mod card; mod results; mod player; mod events; mod buttons; mod entry; mod queue;
 use akula_music::direct_ipc::{Command,Status};
-use worker::{Job,Reply,Request,Start};
+use worker::{Job,Reply,Request,Start}; use queue::{Queue,Pending};
 
 const POLL:Duration=Duration::from_millis(100);
 #[derive(Clone,Copy)]
-enum Action {Configure,ConfigureStream,Login,Authorize,Search,Play(usize),Audio(Command),Skip(i64),Logout,Forget,Back}
+enum Action {Configure,ConfigureStream,Login,Authorize,Search,Play(usize),Audio(Command),Skip(i64),Next,Previous,Logout,Forget,Back}
 
 pub(in super::super) struct Page{
     job:Option<Job>, due:Option<Instant>, account:Option<Account>, code:Option<String>, remembered:bool,
     result:Option<SearchResults>, query:String, message:&'static str,
-    current:Option<String>, current_duration_ms:u64, playback:Option<Status>, next_status:Option<Instant>, queued_audio:Option<Command>,
+    current:Option<String>, current_duration_ms:u64, playback:Option<Status>, next_status:Option<Instant>, queued_audio:Option<Pending>, queue:Option<Queue>,
     position:Option<Handle<crate::ui::widgets::Label>>,
     actions:Vec<(WidgetId,Action)>, field:Option<(Handle<TextEditor>,Handle<Placeholder>)>,
 }
@@ -24,7 +24,7 @@ impl Page{
     fn empty()->Self{
         Self{job:None,due:None,account:None,code:None,remembered:false,result:None,
             query:String::new(),message:"musicNative.explanation",actions:Vec::new(),field:None,
-            current:None,current_duration_ms:0,playback:None,next_status:None,queued_audio:None,position:None}
+            current:None,current_duration_ms:0,playback:None,next_status:None,queued_audio:None,queue:None,position:None}
     }
     fn rebuild(&mut self,root:&mut RenderRoot,layer:WidgetId){
         let card=self.build();

@@ -1,0 +1,39 @@
+//! One outstanding worker request. A stop cannot be overwritten by navigation.
+use super::{Page,Pending,Command,Request,Phase};
+impl Page{
+    pub(in super::super) fn navigate(&mut self,previous:bool)->bool{
+        self.enqueue(if previous{Pending::Previous}else{Pending::Next})
+    }
+    pub(super) fn enqueue(&mut self,action:Pending)->bool{
+        if self.current.is_none()||self.playback.is_none(){return false;}
+        if self.due.is_some()||self.playback.is_some_and(|s|s.terminal()){
+            self.queued_audio=Some(Pending::merge(self.queued_audio,action));false
+        }else{self.dispatch_pending(action)}
+    }
+    pub(super) fn dispatch_pending(&mut self,action:Pending)->bool{
+        match action{
+            Pending::Audio(command)=>{self.send(Request::Audio(command),self.message);false}
+            Pending::Next=>{
+                if let Some(track)=self.queue.as_mut().and_then(|q|q.next()){self.launch(track);true}else{false}
+            }
+            Pending::Previous=>{
+                let Some(status)=self.playback else{return false;};
+                if status.position_ms>4_000||!self.queue.as_ref().is_some_and(|q|q.has_previous()){
+                    self.send(Request::Audio(Command::Seek(0)),self.message);false
+                }else if let Some(track)=self.queue.as_mut().and_then(|q|q.previous()){
+                    self.launch(track);true
+                }else{false}
+            }
+        }
+    }
+    /// Only a joined natural end may advance without user action. A stop,
+    /// failure or dropped session must not launch another track.
+    pub(super) fn finish_track(&mut self,phase:Phase)->bool{
+        let action=self.queued_audio.take();
+        if phase!=Phase::Ended||action==Some(Pending::Audio(Command::Stop)){return false;}
+        let track=self.queue.as_mut().and_then(|q|match action{
+            Some(Pending::Previous)=>q.previous(),_=>q.next(),
+        });
+        if let Some(track)=track{self.launch(track);true}else{false}
+    }
+}

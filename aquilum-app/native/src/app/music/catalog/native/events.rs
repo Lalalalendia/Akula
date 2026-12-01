@@ -29,6 +29,7 @@ impl Page{
         match action{
             Action::Audio(command)=>{self.audio(command);return false;}
             Action::Skip(delta)=>{self.skip(delta);return false;}
+            Action::Next|Action::Previous=>{if self.navigate(matches!(action,Action::Previous)){self.rebuild(root,layer);}return false;}
             _=>{}
         }
         if self.due.is_some(){return false;}

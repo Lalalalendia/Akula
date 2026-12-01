@@ -30,3 +30,14 @@ revocation separately; failure to remove local credentials is reported.
 A separate local-only remove action works without a network or app config.
 Tests use synthetic credential targets, never real account secrets. The
 device identifier is process-local; persistent device ID is still open.
+
+Queue: selecting a track creates a bounded ordered queue from that result
+through the remaining 25 visible results. Unavailable, duplicate and
+unknown-duration tracks are excluded. The standalone Player reducer owns
+selection; one admitted helper owns actual audio. Next/previous operate
+on the same queue; previous restarts the current track after four seconds
+or when there is no previous track. Automatic transition requires a joined
+natural end, and an outstanding stop takes priority over navigation. The
+queue stops at its end. No speculative advance after errors or stop.
+The next-five preview is local. Repeat/shuffle, playlist/wave sources,
+prefetch and background playback remain open. No new dependency.

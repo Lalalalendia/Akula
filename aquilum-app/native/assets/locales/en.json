@@ -33,6 +33,9 @@
     "cancel": "Cancel"
   },
   "musicNative": {
+    "previousTrack": "Previous track",
+    "nextTrack": "Next track",
+    "upNext": "Up next (from search results)",
     "restoring": "Restoring saved sign-in…",
     "forget": "Remove saved sign-in on this PC",
     "forgetting": "Removing saved sign-in…",
