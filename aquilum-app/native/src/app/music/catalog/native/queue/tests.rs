@@ -44,12 +44,13 @@ fn pending_stop_cannot_be_overwritten_by_navigation(){
 #[test]
 fn automatic_advance_requires_joined_natural_end_and_honors_stop(){
     let end=Status{phase:Phase::Ended,accepted:true,pending:false,joined:true,position_ms:1000,listened_ms:1000};
-    assert_eq!(Pending::after_join(end,None),Some(Pending::Next));
-    assert_eq!(Pending::after_join(end,Some(Pending::Next)),Some(Pending::Next));
-    assert_eq!(Pending::after_join(end,Some(Pending::Previous)),Some(Pending::Previous));
-    assert_eq!(Pending::after_join(end,Some(Pending::Audio(Command::Stop))),None);
-    assert_eq!(Pending::after_join(Status{joined:false,..end},None),None);
+    assert_eq!(Pending::after_join(end,None,false),Some(Pending::Next));
+    assert_eq!(Pending::after_join(end,None,true),None);
+    assert_eq!(Pending::after_join(end,Some(Pending::Next),false),Some(Pending::Next));
+    assert_eq!(Pending::after_join(end,Some(Pending::Previous),false),Some(Pending::Previous));
+    assert_eq!(Pending::after_join(end,Some(Pending::Audio(Command::Stop)),false),None);
+    assert_eq!(Pending::after_join(Status{joined:false,..end},None,false),None);
     for phase in [Phase::Failed,Phase::Stopped,Phase::Playing,Phase::Paused,Phase::Loading]{
-        assert_eq!(Pending::after_join(Status{phase,..end},None),None);
+        assert_eq!(Pending::after_join(Status{phase,..end},None,false),None);
     }
 }

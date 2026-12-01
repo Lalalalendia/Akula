@@ -41,3 +41,15 @@ natural end, and an outstanding stop takes priority over navigation. The
 queue stops at its end. No speculative advance after errors or stop.
 The next-five preview is local. Repeat/shuffle, playlist/wave sources,
 prefetch and background playback remain open. No new dependency.
+
+MUSIC-YA-02h: start a single background transfer of the next queue ID when
+confirmed playing position is within 45 seconds of the current track's end.
+The task shares the client/session for its lifetime and only prepares an
+ephemeral pinned MP3 (64 MiB limit). It never creates an audio helper.
+Take the matching preparation once on transition; cancel and join on a
+mismatch, stop, sign-out or owner shutdown. A matching denial/error is
+reported rather than silently retried. Expired authorization prevents reuse.
+At most two MP3s (current and next, 128 MiB total file-data limit), no new
+registry dependencies. Stop intent survives a racing natural end. A slow
+transfer may still delay the next track; HTTP cancellation is cooperative,
+not instantaneous. This is not progressive startup or gapless playback.

@@ -6,6 +6,8 @@ impl Page{
     }
     pub(super) fn enqueue(&mut self,action:Pending)->bool{
         if self.current.is_none()||self.playback.is_none(){return false;}
+        if self.stop_requested{return false;}
+        self.stop_requested=action==Pending::Audio(Command::Stop);
         if self.due.is_some()||self.playback.is_some_and(|s|s.terminal()){
             self.queued_audio=Some(Pending::merge(self.queued_audio,action));false
         }else{self.dispatch_pending(action)}
@@ -29,7 +31,8 @@ impl Page{
     /// Only a joined natural end may advance without user action. A stop,
     /// failure or dropped session must not launch another track.
     pub(super) fn finish_track(&mut self,status:Status)->bool{
-        let Some(action)=Pending::after_join(status,self.queued_audio.take()) else{return false;};
+        let pending=self.queued_audio.take();
+        let Some(action)=Pending::after_join(status,pending,self.stop_requested) else{return false;};
         let track=self.queue.as_mut().and_then(|q|match action{
             Pending::Previous=>q.previous(),_=>q.next(),
         });

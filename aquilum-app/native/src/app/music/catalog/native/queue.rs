@@ -14,8 +14,8 @@ impl Pending{
     pub(super) fn merge(old:Option<Self>,new:Self)->Self{
         if old==Some(Self::Audio(Command::Stop)){Self::Audio(Command::Stop)}else{new}
     }
-    pub(super) fn after_join(status:Status,pending:Option<Self>)->Option<Self>{
-        if !status.joined||status.phase!=Phase::Ended||pending==Some(Self::Audio(Command::Stop)){return None;}
+    pub(super) fn after_join(status:Status,pending:Option<Self>,stop_requested:bool)->Option<Self>{
+        if stop_requested||!status.joined||status.phase!=Phase::Ended||pending==Some(Self::Audio(Command::Stop)){return None;}
         Some(if pending==Some(Self::Previous){Self::Previous}else{Self::Next})
     }
 }
@@ -45,6 +45,7 @@ impl Queue{
         let track=self.player.current()?;
         Some(Selection{id:track.key().id().to_owned(),title:self.titles.get(track.key())?.clone(),duration_ms:track.duration_ms()})
     }
+    pub(super) fn next_id(&self)->Option<String>{self.player.upcoming(1).first().map(|t|t.key().id().to_owned())}
     pub(super) fn has_next(&self)->bool{!self.player.upcoming(1).is_empty()}
     pub(super) fn has_previous(&self)->bool{
         // All of this queue fits within MAX_UPCOMING, so the current
