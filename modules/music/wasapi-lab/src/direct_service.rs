@@ -7,9 +7,10 @@ use std::{io::{self,Read,Write},num::NonZeroU64,path::PathBuf,time::{Duration,In
 
 pub(crate) fn route<B:Backend>(input:&mut impl Read,output:&mut impl Write,open:impl FnOnce()->Result<B,Fault>)->io::Result<()>{
     let mut magic=[0;4];
-    match input.read_exact(&mut magic){
+    match input.read_exact(&mut magic[..1]){
         Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::UnexpectedEof=>return Ok(()),Err(e)=>return Err(e),
     }
+    input.read_exact(&mut magic[1..])?;
     if magic==direct_ipc::MAGIC{serve(input,output)}
     else{akula_music::external::worker::service::serve(&mut magic.as_slice().chain(input),output,open)}
 }
