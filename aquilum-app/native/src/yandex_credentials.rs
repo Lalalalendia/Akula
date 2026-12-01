@@ -116,7 +116,7 @@ pub fn remove(bucket: &str) -> Result<(), VaultError> {
 #[cfg(all(windows,feature="music-control-preview"))]
 mod music;
 #[cfg(all(windows,feature="music-control-preview"))]
-pub(crate) use music::{prompt_music_oauth,with_music_oauth_keys,prompt_music_stream,with_music_stream_key};
+pub(crate) use music::{prompt_music_oauth,with_music_oauth_keys,prompt_music_stream,with_music_stream_key,with_music_session,save_music_session,forget_music_session};
 
 #[cfg(target_os = "windows")]
 mod windows_vault;
