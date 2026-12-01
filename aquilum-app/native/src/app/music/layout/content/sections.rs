@@ -6,7 +6,7 @@ use crate::i18n::t;
 use masonry::widgets::Flex;
 
 pub(super) fn player(mut body:Flex,model:&Model,ids:&mut Ids)->Flex {
-    body=body.with_fixed(button(&t("musicNative.title"),Action::NativeCatalog,ids));
+    body=super::super::catalog::native_offer(body,model,ids);
     if model.selected.is_none() {
         body=body.with_fixed(label(&t("musicPreview.description")));
     }

@@ -33,6 +33,7 @@
     "cancel": "Cancel"
   },
   "musicNative": {
+    "stopRecordingFirst": "Stop recording external playback before opening the native player.",
     "configureStream": "Configure authorized audio access",
     "streamHelp": "Enter the same registered OAuth client ID and its authorized audio signing key. Never enter your Yandex password or another application's key.",
     "audioUnavailable": "Audio access is not available for this application or track.",

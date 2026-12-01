@@ -113,27 +113,10 @@ pub fn remove(bucket: &str) -> Result<(), VaultError> {
     }
 }
 
-// Fixed namespace for application credentials, distinct from every S3 bucket.
 #[cfg(all(windows,feature="music-control-preview"))]
-const MUSIC_OAUTH_TARGET:&str="Akula/YandexMusic/OAuth/v1";
+mod music;
 #[cfg(all(windows,feature="music-control-preview"))]
-const MUSIC_STREAM_TARGET:&str="Akula/YandexMusic/Stream/v1";
-#[cfg(all(windows,feature="music-control-preview"))]
-pub(crate) fn with_music_stream_key<R>(action:impl FnOnce(&str,&str)->R)->Result<R,VaultError>{
-    windows_vault::with_named_keys(MUSIC_STREAM_TARGET,action)
-}
-#[cfg(all(windows,feature="music-control-preview"))]
-pub(crate) fn prompt_music_stream(title:&str,instructions:&str)->Result<SaveOutcome,VaultError>{
-    windows_vault::prompt_named(MUSIC_STREAM_TARGET,title,instructions)
-}
-#[cfg(all(windows,feature="music-control-preview"))]
-pub(crate) fn with_music_oauth_keys<R>(action:impl FnOnce(&str,&str)->R)->Result<R,VaultError>{
-    windows_vault::with_named_keys(MUSIC_OAUTH_TARGET,action)
-}
-#[cfg(all(windows,feature="music-control-preview"))]
-pub(crate) fn prompt_music_oauth(title:&str,instructions:&str)->Result<SaveOutcome,VaultError>{
-    windows_vault::prompt_named(MUSIC_OAUTH_TARGET,title,instructions)
-}
+pub(crate) use music::{prompt_music_oauth,with_music_oauth_keys,prompt_music_stream,with_music_stream_key};
 
 #[cfg(target_os = "windows")]
 mod windows_vault;
