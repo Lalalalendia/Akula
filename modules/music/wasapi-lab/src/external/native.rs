@@ -1,5 +1,5 @@
 //! Synchronous diagnostic only. Run in a separate console process, not UI.
-use super::{Capabilities,Control,MAX_SESSIONS,ProbeError,Selection,seek_ticks}; mod artwork; mod status;
+use super::{Capabilities,Control,MAX_SESSIONS,ProbeError,Selection,seek_ticks}; mod artwork; mod status; mod modes;
 pub use super::MediaStatus;
 use std::{cell::RefCell,marker::PhantomData,rc::Rc};
 use windows::{
