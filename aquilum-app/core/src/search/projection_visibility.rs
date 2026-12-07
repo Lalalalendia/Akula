@@ -181,7 +181,16 @@ impl ProjectionVisibility {
              WHERE authority.epoch < ?4",
             params![w, d, &revision.0[..], i64::MAX],
         )?;
-        if n != 1 { return Err(VisibilityError::EpochExhausted); }
+        if n != 1 {
+            // Saturation is terminal for this registration: a failed
+            // revision transition must not leave the old projection active.
+            tx.execute(
+                "UPDATE authority SET allowed=0,active=NULL WHERE workspace=?1 AND document=?2",
+                params![w, d],
+            )?;
+            tx.commit()?;
+            return Err(VisibilityError::EpochExhausted);
+        }
         let epoch = tx.query_row(
             "SELECT epoch FROM authority WHERE workspace=?1 AND document=?2",
             params![w, d], |row| row.get(0),
@@ -196,8 +205,8 @@ impl ProjectionVisibility {
         let (w, d) = keys(key);
         let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let n = tx.execute(
-            "UPDATE authority SET epoch=epoch+1,allowed=0,active=NULL
-             WHERE workspace=?1 AND document=?2 AND epoch<?3",
+            "UPDATE authority SET epoch=CASE WHEN epoch<?3 THEN epoch+1 ELSE epoch END,
+             allowed=0,active=NULL WHERE workspace=?1 AND document=?2",
             params![w, d, i64::MAX],
         )?;
         if n != 1 { return Err(VisibilityError::Denied); }
@@ -261,7 +270,7 @@ impl ProjectionVisibility {
         Ok(true)
     }
 
-    /// Conservative startup recovery: discard inactive intents only.
+    /// Exclusive startup recovery (no live extraction jobs): discard inactive intents only.
     /// Existing stale Tantivy candidates must still pass the ledger gate.
     pub(crate) fn recover_inactive(&mut self) -> Result<usize> {
         let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -395,6 +404,27 @@ mod tests {
         assert!(db.activate_after_index(newer, |_| true).unwrap());
         assert!(!db.activate_after_index(c, |_| panic!("older generation")).unwrap());
         assert!(!db.deliver_if_current(c, || panic!("older active leaked")).unwrap());
+    }
+
+    #[test]
+    fn epoch_saturation_never_preserves_or_regrants_an_active_projection() {
+        let (_dir, mut db) = fixture();
+        let id = key();
+        let rev = revision(3, b"source");
+        let (w, d) = keys(id);
+        db.authorize_revision_for_host(id, rev).unwrap();
+        db.db.execute(
+            "UPDATE authority SET epoch=?3 WHERE workspace=?1 AND document=?2",
+            params![w, d, i64::MAX - 1],
+        ).unwrap();
+        let (lease, c) = active(&mut db, id, rev);
+        assert_eq!(lease.epoch, i64::MAX);
+        assert!(matches!(db.authorize_revision_for_host(id, rev), Err(VisibilityError::EpochExhausted)));
+        assert!(!db.deliver_if_current(c, || panic!("saturated revision leaked")).unwrap());
+        db.revoke_for_host(id).unwrap();
+        assert!(matches!(db.stage_verified(lease), Err(VisibilityError::Denied)));
+        assert!(matches!(db.authorize_revision_for_host(id, rev), Err(VisibilityError::EpochExhausted)));
+        assert!(!db.activate_after_index(c, |_| panic!("saturated lease activated")).unwrap());
     }
 
     #[test]
