@@ -1,0 +1,303 @@
+//! SHIVA-C1: test-only durable visibility contract using real SQLite/Tantivy.
+//! Mock authority and worker reply; NOT File Gate, production search, or an OS
+//! sandbox. No existing index/schema, source file, release, or UI is changed.
+//! A candidate can be returned only through the current authority+active row.
+//! A stale searcher must not grant access. Serial fixture: production needs a
+//! host-owned authority fence through result delivery, recovery and deletion.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use tantivy::collector::TopDocs;
+use tantivy::query::TermQuery;
+use tantivy::schema::{Field, IndexRecordOption, Schema, Value, STORED, STRING, TEXT};
+use tantivy::{doc, Index, IndexReader, ReloadPolicy, Searcher, TantivyDocument, Term};
+
+#[derive(Clone, Debug)]
+struct Snapshot {
+    source: String,
+    epoch: i64,
+    hash: String,
+}
+struct Reply {
+    source: String,
+    hash: String,
+    complete: bool,
+    text: String,
+}
+impl Reply {
+    fn complete(s: &Snapshot, text: &str) -> Self {
+        Self { source: s.source.clone(), hash: s.hash.clone(), complete: true, text: text.into() }
+    }
+}
+
+struct Lab {
+    db: Connection,
+    index: Index,
+    reader: IndexReader,
+    generation: Field,
+    body: Field,
+}
+impl Lab {
+    fn open(root: &std::path::Path) -> Self {
+        let db = Connection::open(root.join("projection.sqlite")).unwrap();
+        db.execute_batch(
+            "PRAGMA synchronous=FULL;
+             CREATE TABLE IF NOT EXISTS authority (
+               source TEXT PRIMARY KEY, epoch INTEGER NOT NULL,
+               hash TEXT NOT NULL, allowed INTEGER NOT NULL,
+               active INTEGER);
+             CREATE TABLE IF NOT EXISTS projection (
+               generation INTEGER PRIMARY KEY AUTOINCREMENT,
+               source TEXT NOT NULL, epoch INTEGER NOT NULL,
+               hash TEXT NOT NULL, text TEXT NOT NULL);"
+        ).unwrap();
+        let dir = root.join("tantivy");
+        std::fs::create_dir_all(&dir).unwrap();
+        let index = if dir.join("meta.json").exists() {
+            Index::open_in_dir(&dir).unwrap()
+        } else {
+            let mut b = Schema::builder();
+            b.add_text_field("generation", STRING | STORED);
+            b.add_text_field("body", TEXT);
+            Index::create_in_dir(&dir, b.build()).unwrap()
+        };
+        let schema = index.schema();
+        let generation = schema.get_field("generation").unwrap();
+        let body = schema.get_field("body").unwrap();
+        let reader = index.reader_builder().reload_policy(ReloadPolicy::Manual)
+            .try_into().unwrap();
+        Self { db, index, reader, generation, body }
+    }
+
+    fn set_authority(&self, source: &str, bytes: &[u8], allowed: bool) {
+        let hash = blake3::hash(bytes).to_hex().to_string();
+        // Any revoke, regrant or replacement creates a new authority epoch.
+        self.db.execute(
+            "INSERT INTO authority(source,epoch,hash,allowed,active)
+             VALUES(?1,1,?2,?3,NULL)
+             ON CONFLICT(source) DO UPDATE SET epoch=epoch+1,hash=excluded.hash,
+             allowed=excluded.allowed,active=NULL",
+            params![source, hash, allowed],
+        ).unwrap();
+    }
+
+    fn snapshot(&self, source: &str, bytes: &[u8]) -> Option<Snapshot> {
+        let hash = blake3::hash(bytes).to_hex().to_string();
+        self.db.query_row(
+            "SELECT epoch FROM authority WHERE source=?1 AND hash=?2 AND allowed=1",
+            params![source, hash], |r| r.get(0),
+        ).optional().unwrap().map(|epoch| Snapshot { source: source.into(), epoch, hash })
+    }
+
+    // Durable intent only. No Tantivy writer access here. The real host must
+    // verify framed output, extractor identity and bounds before this boundary.
+    fn stage(&self, snap: &Snapshot, reply: Reply) -> Option<i64> {
+        if !reply.complete || reply.source != snap.source || reply.hash != snap.hash
+            || reply.text.is_empty() || reply.text.len() > 2 * 1024 * 1024 {
+            return None;
+        }
+        let n = self.db.execute(
+            "INSERT INTO projection(source,epoch,hash,text)
+             SELECT source,epoch,hash,?4 FROM authority
+             WHERE source=?1 AND epoch=?2 AND hash=?3 AND allowed=1",
+            params![snap.source, snap.epoch, snap.hash, reply.text],
+        ).unwrap();
+        (n == 1).then(|| self.db.last_insert_rowid())
+    }
+
+    fn write_index(&self, generation: i64) {
+        let text: String = self.db.query_row(
+            "SELECT text FROM projection WHERE generation=?1",
+            [generation], |r| r.get(0),
+        ).unwrap();
+        let mut writer = self.index.writer(15_000_000).unwrap();
+        let key = generation.to_string();
+        // Replaying the same intent is idempotent.
+        writer.delete_term(Term::from_field_text(self.generation, &key));
+        writer.add_document(doc!(self.generation => key.as_str(), self.body => text.as_str())).unwrap();
+        writer.commit().unwrap();
+        self.reader.reload().unwrap();
+    }
+
+    fn candidates(&self, searcher: &Searcher, field: Field, term: &str) -> Vec<i64> {
+        let query = TermQuery::new(Term::from_field_text(field, term), IndexRecordOption::Basic);
+        searcher.search(&query, &TopDocs::with_limit(100).order_by_score()).unwrap()
+            .into_iter().map(|(_, address)| {
+                let d: TantivyDocument = searcher.doc(address).unwrap();
+                // Do not store or expose text in the Tantivy document store.
+                assert!(d.get_first(self.body).is_none());
+                d.get_first(self.generation).unwrap().as_str().unwrap().parse().unwrap()
+            }).collect()
+    }
+
+    fn publish(&self, generation: i64) -> bool {
+        if self.candidates(&self.reader.searcher(), self.generation, &generation.to_string()) != [generation] {
+            return false;
+        }
+        // Verify current authority at publication, and never roll back to an
+        // older generation if two extractions for one revision finish out of order.
+        self.db.execute(
+            "UPDATE authority SET active=?1 WHERE allowed=1
+             AND (active IS NULL OR active<=?1)
+             AND EXISTS (SELECT 1 FROM projection p WHERE p.generation=?1
+                 AND p.source=authority.source AND p.epoch=authority.epoch
+                 AND p.hash=authority.hash)",
+            [generation],
+        ).unwrap() == 1
+    }
+
+    fn deliver(&self, generation: i64) -> Option<String> {
+        // This is the only result-delivery path in the fixture. Even an old
+        // reader's candidate is checked against LIVE authority before text.
+        self.db.query_row(
+            "SELECT p.text FROM projection p JOIN authority a ON a.source=p.source
+             WHERE p.generation=?1 AND a.active=p.generation AND a.allowed=1
+             AND a.epoch=p.epoch AND a.hash=p.hash",
+            [generation], |r| r.get(0),
+        ).optional().unwrap()
+    }
+
+    fn search(&self, word: &str) -> Vec<String> {
+        self.candidates(&self.reader.searcher(), self.body, word)
+            .into_iter().filter_map(|g| self.deliver(g)).collect()
+    }
+
+    fn recover(&self) {
+        // Conservative recovery: discard every non-active intent, including
+        // those with already committed Tantivy candidates. Orphan candidates
+        // are invisible; physical index cleanup is a later production task.
+        self.db.execute(
+            "DELETE FROM projection WHERE NOT EXISTS (
+               SELECT 1 FROM authority a WHERE a.source=projection.source
+               AND a.active=projection.generation AND a.allowed=1
+               AND a.epoch=projection.epoch AND a.hash=projection.hash)",
+            [],
+        ).unwrap();
+    }
+}
+
+fn fixture() -> (tempfile::TempDir, Lab, Snapshot) {
+    let dir = tempfile::tempdir().unwrap();
+    let lab = Lab::open(dir.path());
+    lab.set_authority("source", b"original", true);
+    let snap = lab.snapshot("source", b"original").unwrap();
+    (dir, lab, snap)
+}
+fn prepare(lab: &Lab, snap: &Snapshot, text: &str) -> i64 {
+    lab.stage(snap, Reply::complete(snap, text)).unwrap()
+}
+
+#[test]
+fn intent_and_committed_index_are_invisible_until_publication() {
+    let (_dir, lab, snap) = fixture();
+    let g = prepare(&lab, &snap, "secret marker");
+    assert!(!lab.publish(g));
+    assert!(lab.search("marker").is_empty());
+    lab.write_index(g);
+    assert!(lab.search("marker").is_empty());
+    assert!(lab.publish(g));
+    assert_eq!(lab.search("marker"), ["secret marker"]);
+}
+
+#[test]
+fn revocation_before_index_commit_and_before_publish_denies_result() {
+    let (_dir, lab, snap) = fixture();
+    let g = prepare(&lab, &snap, "marker");
+    lab.set_authority("source", b"original", false);
+    lab.write_index(g);
+    assert!(!lab.publish(g));
+    assert!(lab.search("marker").is_empty());
+    assert!(lab.stage(&snap, Reply::complete(&snap, "marker")).is_none());
+}
+
+#[test]
+fn stale_searcher_candidate_does_not_authorize_delivery_after_revocation() {
+    let (_dir, lab, snap) = fixture();
+    let g = prepare(&lab, &snap, "secret marker");
+    lab.write_index(g);
+    assert!(lab.publish(g));
+    let old = lab.reader.searcher();
+    assert_eq!(lab.candidates(&old, lab.body, "marker"), [g]);
+    lab.set_authority("source", b"original", false);
+    assert_eq!(lab.candidates(&old, lab.body, "marker"), [g]);
+    assert!(lab.deliver(g).is_none());
+    assert!(lab.search("marker").is_empty());
+    lab.set_authority("source", b"original", true);
+    assert!(!lab.publish(g));
+    assert!(lab.deliver(g).is_none());
+}
+
+#[test]
+fn partial_mismatched_hash_and_other_source_cannot_stage() {
+    let (_dir, lab, snap) = fixture();
+    let mut reply = Reply::complete(&snap, "marker");
+    reply.complete = false;
+    assert!(lab.stage(&snap, reply).is_none());
+    let mut reply = Reply::complete(&snap, "marker");
+    reply.hash = "wrong".into();
+    assert!(lab.stage(&snap, reply).is_none());
+    let mut reply = Reply::complete(&snap, "marker");
+    reply.source = "other".into();
+    assert!(lab.stage(&snap, reply).is_none());
+    assert!(lab.search("marker").is_empty());
+}
+
+#[test]
+fn replacement_and_out_of_order_publication_do_not_reveal_old_revision() {
+    let (_dir, lab, snap) = fixture();
+    let old = prepare(&lab, &snap, "oldmarker");
+    lab.write_index(old);
+    assert!(lab.publish(old));
+    lab.set_authority("source", b"replaced", true);
+    assert!(lab.snapshot("source", b"original").is_none());
+    assert!(lab.search("oldmarker").is_empty());
+    let now = lab.snapshot("source", b"replaced").unwrap();
+    let a = prepare(&lab, &now, "older");
+    let b = prepare(&lab, &now, "newer");
+    lab.write_index(b);
+    assert!(lab.publish(b));
+    lab.write_index(a);
+    assert!(!lab.publish(a));
+    assert!(!lab.publish(old));
+    assert_eq!(lab.search("newer"), ["newer"]);
+    assert!(lab.search("older").is_empty());
+}
+
+#[test]
+fn restart_between_intent_index_commit_and_publication_is_fail_closed() {
+    for committed in [false, true] {
+        let (dir, lab, snap) = fixture();
+        let active = prepare(&lab, &snap, "published");
+        lab.write_index(active);
+        assert!(lab.publish(active));
+        let pending = prepare(&lab, &snap, "pending");
+        if committed { lab.write_index(pending); }
+        drop(lab);
+        let reopened = Lab::open(dir.path());
+        reopened.recover();
+        assert_eq!(reopened.search("published"), ["published"]);
+        assert!(reopened.search("pending").is_empty());
+        assert!(!reopened.publish(pending));
+    }
+}
+
+#[test]
+fn repeated_index_commit_is_idempotent() {
+    let (_dir, lab, snap) = fixture();
+    let g = prepare(&lab, &snap, "marker");
+    lab.write_index(g);
+    lab.write_index(g);
+    assert!(lab.publish(g));
+    assert_eq!(lab.search("marker"), ["marker"]);
+}
+
+#[test]
+fn distinct_sources_have_independent_authority() {
+    let (_dir, lab, snap) = fixture();
+    let a = prepare(&lab, &snap, "marker first");
+    lab.set_authority("other", b"other original", true);
+    let other = lab.snapshot("other", b"other original").unwrap();
+    let b = prepare(&lab, &other, "marker second");
+    for g in [a, b] { lab.write_index(g); assert!(lab.publish(g)); }
+    lab.set_authority("source", b"original", false);
+    assert_eq!(lab.search("marker"), ["marker second"]);
+}
