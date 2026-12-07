@@ -19,6 +19,8 @@ pub mod models;
 pub mod note_date;
 pub mod paths;
 pub mod progress;
+#[cfg(any(test, feature = "shiva-projection-lab"))]
+pub(crate) mod projection_visibility;
 pub mod query;
 pub mod schema;
 pub mod service;
@@ -28,13 +30,10 @@ pub mod tasks;
 pub mod wiki;
 pub mod worker;
 
-pub use analyzer::ANALYZER_VERSION;
+pub use self::{analyzer::ANALYZER_VERSION, models::IndexRevision, service::SearchService};
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-pub use models::IndexRevision;
-
-pub use service::SearchService;
 pub type ChangeNotifier = Arc<dyn Fn(Vec<PathBuf>) + Send + Sync>;
 pub type IndexNotifier = Arc<dyn Fn(IndexRevision) + Send + Sync>;
