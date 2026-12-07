@@ -301,3 +301,175 @@ fn distinct_sources_have_independent_authority() {
     lab.set_authority("source", b"original", false);
     assert_eq!(lab.search("marker"), ["marker second"]);
 }
+
+// SHIVA-C2: real registered/pinned reader + permission broker as a test-only
+// authority oracle for the C1 staging fixture. No plugin runtime, shipping
+// route, Shiva grant, or cross-process delivery fence is introduced.
+mod real_source {
+    use super::*;
+    use aquilum_core::{Core, CoreEvent};
+    use aquilum_core::files::gate;
+    use aquilum_core::plugins::{
+        AuthorizationLease, Capability, GrantScope, HostContext, HostPluginVaultReader,
+        NoteResource, PermissionBroker, PluginInstanceHandle, PluginManifest, Resource,
+        ScopedNoteHandle,
+    };
+    use std::{fs, sync::Arc};
+
+    const SOURCE: &str = "source.md";
+    const ORIGINAL: &[u8] = b"original marker";
+    const CHANGED: &[u8] = b"modified marker";
+    const LIMIT: u64 = 2 * 1024 * 1024;
+    const MANIFEST: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"), "/../../docs/plugins/fixtures/valid-v1.json"
+    ));
+
+    fn live_matches(
+        reader: &HostPluginVaultReader<'_>,
+        broker: &PermissionBroker,
+        instance: PluginInstanceHandle,
+        note: &ScopedNoteHandle,
+        lease: &AuthorizationLease,
+        snapshot: &Snapshot,
+    ) -> bool {
+        let context = || HostContext::from_host_state(
+            reader.host_vault_id(), Some(note.host_note_id()),
+        );
+        if broker.revalidate_lease(lease, context()).is_err()
+            || snapshot.source != note.host_note_id().as_uuid().to_string()
+        {
+            return false;
+        }
+        let Ok(current) = reader.read_note_bounded(instance, note, LIMIT, context) else {
+            return false;
+        };
+        current.content_hash == snapshot.hash
+            && broker.revalidate_lease(lease, context()).is_ok()
+    }
+
+    #[derive(Clone, Copy)]
+    enum Change {
+        RevokeBeforePublish,
+        RevokeAndRegrant,
+        SameLengthEdit,
+        SameBytesReplacement,
+        ForgetWorkspace,
+    }
+
+    fn exercise(change: Change) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("vault");
+        let appdata = temp.path().join("appdata");
+        let projection = temp.path().join("projection");
+        for dir in [&root, &appdata, &projection] { fs::create_dir(dir).unwrap(); }
+        let root = fs::canonicalize(root).unwrap();
+        let core = Core::open(&appdata, Arc::new(|_: CoreEvent| {}));
+        let workspace = core.ui_state.resolve_workspace(root.to_str().unwrap(), 1).unwrap();
+        let path = root.join(SOURCE);
+        gate::create_binary(&core, &path, ORIGINAL).unwrap();
+        let broker = PermissionBroker::new();
+        let reader = HostPluginVaultReader::open_registered(&core, &broker, &root).unwrap();
+        let note = reader.bind_host_note(SOURCE).unwrap();
+        let manifest = PluginManifest::parse_json(MANIFEST).unwrap();
+        let instance = broker.register_host_package(&manifest, [0x4a; 32], reader.host_vault_id()).unwrap();
+        let context = || HostContext::from_host_state(reader.host_vault_id(), Some(note.host_note_id()));
+        let resource = Resource::Note(NoteResource::from_host_index(
+            reader.host_vault_id(), note.host_note_id(), SOURCE,
+        ).unwrap());
+        assert!(reader.read_note_bounded(instance, &note, LIMIT, context).is_err());
+        let grant = || broker.grant_host_approved(
+            instance, Capability::NotesRead,
+            GrantScope::selected_notes([note.host_note_id()]).unwrap(),
+        ).unwrap();
+        grant();
+        let lease = broker.authorize(instance, context(), Capability::NotesRead, &resource).unwrap();
+        let bytes = reader.read_note_bounded(instance, &note, LIMIT, context).unwrap();
+        assert_eq!(bytes.bytes, ORIGINAL);
+        let source_id = note.host_note_id().as_uuid().to_string();
+        let lab = Lab::open(&projection);
+        lab.set_authority(&source_id, &bytes.bytes, true);
+        let snapshot = lab.snapshot(&source_id, &bytes.bytes).unwrap();
+        assert_eq!(snapshot.hash, bytes.content_hash);
+        // Mock worker receives bytes and opaque ID/hash, not a vault path.
+        let text = std::str::from_utf8(&bytes.bytes).unwrap();
+        let g = prepare(&lab, &snapshot, text);
+        lab.write_index(g);
+        let stale_searcher = lab.reader.searcher();
+        assert_eq!(lab.candidates(&stale_searcher, lab.body, "marker"), [g]);
+        assert!(live_matches(&reader, &broker, instance, &note, &lease, &snapshot));
+
+        let publish = || {
+            live_matches(&reader, &broker, instance, &note, &lease, &snapshot) && lab.publish(g)
+        };
+        let deliver = || -> Option<String> {
+            // Serial correctness witness only: production needs a fence
+            // across revalidation and result delivery, not a per-hit reread.
+            if !live_matches(&reader, &broker, instance, &note, &lease, &snapshot) {
+                return None;
+            }
+            let candidate = lab.deliver(g)?;
+            broker.revalidate_lease(&lease, context()).ok()?;
+            Some(candidate)
+        };
+
+        if matches!(change, Change::RevokeBeforePublish) {
+            broker.revoke_all_for_host(instance).unwrap();
+            assert!(!publish(), "revoked authority must not activate a committed candidate");
+            assert!(lab.deliver(g).is_none());
+        } else {
+            assert!(publish());
+            assert_eq!(deliver().as_deref(), Some("original marker"));
+            match change {
+                Change::RevokeAndRegrant => {
+                    broker.revoke_all_for_host(instance).unwrap();
+                    assert!(deliver().is_none());
+                    grant();
+                    // A fresh grant cannot resurrect a projection bound to
+                    // the previously revoked lease.
+                    assert!(reader.read_note_bounded(instance, &note, LIMIT, context).is_ok());
+                }
+                Change::SameLengthEdit => {
+                    assert_eq!(ORIGINAL.len(), CHANGED.len());
+                    fs::write(&path, CHANGED).unwrap();
+                }
+                Change::SameBytesReplacement => {
+                    fs::rename(&path, root.join("old.md")).unwrap();
+                    fs::write(&path, ORIGINAL).unwrap();
+                }
+                Change::ForgetWorkspace => core.ui_state.forget_workspace(workspace).unwrap(),
+                Change::RevokeBeforePublish => unreachable!(),
+            }
+            // The old candidate and active row remain present. Actual
+            // authority/revision revalidation denies before yielding text.
+            assert_eq!(lab.deliver(g).as_deref(), Some("original marker"));
+            assert!(deliver().is_none());
+            assert!(!publish());
+        }
+        assert_eq!(lab.candidates(&stale_searcher, lab.body, "marker"), [g]);
+        let expected = if matches!(change, Change::SameLengthEdit) { CHANGED } else { ORIGINAL };
+        assert_eq!(fs::read(&path).unwrap(), expected);
+        drop(reader);
+        core.shutdown();
+    }
+
+    #[test]
+    fn revoked_real_grant_cannot_publish_committed_candidate() {
+        exercise(Change::RevokeBeforePublish);
+    }
+    #[test]
+    fn revoke_regrant_cannot_resurrect_projection_bound_to_old_lease() {
+        exercise(Change::RevokeAndRegrant);
+    }
+    #[test]
+    fn real_same_length_content_change_denies_stale_projection() {
+        exercise(Change::SameLengthEdit);
+    }
+    #[test]
+    fn real_same_bytes_replacement_denies_old_file_identity() {
+        exercise(Change::SameBytesReplacement);
+    }
+    #[test]
+    fn forgotten_workspace_denies_active_projection() {
+        exercise(Change::ForgetWorkspace);
+    }
+}
