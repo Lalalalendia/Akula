@@ -174,3 +174,21 @@ fn settings_animation_approach_preserves_direction_and_clamps_to_goal() {
         assert_eq!(approach(value, goal, step), expected);
     }
 }
+
+
+#[test]
+fn data_settings_create_starter_templates_in_configured_folder() {
+    let mut h = Harness::new();
+    let mut config = h.config();
+    config.templates.folder = "settings-test-starters".into();
+    h.app.workspace.core.settings.update_config(config).unwrap();
+    let folder = h.vault.path().join("settings-test-starters");
+    assert!(!folder.exists());
+    h.app.open_settings(&mut h.root);
+    h.open_section(Section::Data);
+    let create = h.binding("create starter templates", |b| matches!(b, Binding::Button(Action::CreateTemplates)));
+    h.send(create, crate::ui::widgets::Pressed);
+    assert!(folder.is_dir());
+    assert!(std::fs::read_dir(&folder).unwrap().next().is_some());
+    assert_eq!(h.section(), Some(Section::Data));
+}
