@@ -75,3 +75,32 @@ fn single_line_input_never_expands_backticks_to_multiple_lines() {
     super::support::typing(&mut root, "```");
     assert!(!text(&root).contains('\n'), "single-line widgets must not insert newlines");
 }
+
+
+#[test]
+fn command_navigation_and_text_fallback_keep_selection_and_undo_behavior() {
+    let mut root = markdown_root("abc");
+    named(&mut root, NamedKey::End);
+    press(&mut root, Key::Named(NamedKey::ArrowLeft), Modifiers::SHIFT);
+    assert_eq!(super::support::selected(&root), "c");
+    command_key(&mut root, "x");
+    assert_eq!(text(&root), "ab");
+    command_key(&mut root, "z");
+    assert_eq!(text(&root), "abc");
+    named(&mut root, NamedKey::End);
+    named(&mut root, NamedKey::Backspace);
+    assert_eq!(text(&root), "ab");
+    super::support::typing(&mut root, "d");
+    assert_eq!(text(&root), "abd");
+}
+
+#[test]
+fn plain_text_shortcut_does_not_insert_markdown_or_fall_back_to_typing() {
+    let mut root = super::support::root("abc");
+    command_key(&mut root, "a");
+    command_key(&mut root, "b");
+    assert_eq!(text(&root), "abc");
+    assert_eq!(super::support::selected(&root), "abc");
+    super::support::typing(&mut root, "d");
+    assert_eq!(text(&root), "d");
+}

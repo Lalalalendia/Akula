@@ -2,6 +2,13 @@ use super::*;
 use crate::ui::editor::markdown::Mark;
 use crate::ui::keymap::{self, Command, Scope};
 
+#[derive(Clone, Copy)]
+enum KeyDispatch {
+    Unmatched,
+    Handled(bool),
+    Finished,
+}
+
 impl TextEditor {
     pub(super) fn keyboard(&mut self, ctx: &mut EventCtx<'_>, event: &masonry::core::keyboard::KeyboardEvent) {
         if event.state != KeyState::Down || self.compose.is_some() {
@@ -27,21 +34,44 @@ impl TextEditor {
         let command = keymap::command(&[Scope::Text, Scope::Editor, Scope::Navigation], &event.key, event.modifiers);
         let rich = !self.single_line && self.doc.markdown.is_some();
         let typing = matches!(&event.key, Key::Character(_) | Key::Named(NamedKey::Backspace | NamedKey::Delete)) && typed && command.is_none();
+        let mut result = self.keyboard_edit_command(ctx, command, rich);
+        if matches!(result, KeyDispatch::Unmatched) {
+            result = self.keyboard_move_or_scroll(ctx, event, command, shift);
+        }
+        if matches!(result, KeyDispatch::Unmatched) {
+            result = self.keyboard_text_entry(ctx, event, command, typed);
+        }
+        let KeyDispatch::Handled(edited) = result else { return };
+        ctx.set_handled();
+        if edited {
+            self.changed(ctx);
+        } else {
+            self.refresh(ctx);
+        }
+        if typing && edited {
+            self.update_suggest(ctx.widget_id());
+        } else {
+            self.close_suggest();
+        }
+    }
+
+    // Commands precede physical-key fallback, just as in the original match.
+    fn keyboard_edit_command(&mut self, ctx: &mut EventCtx<'_>, command: Option<Command>, rich: bool) -> KeyDispatch {
         let mut edited = false;
-        match (command, &event.key) {
-            (Some(Command::Cut), _) => {
+        match command {
+            Some(Command::Cut) => {
                 if let Some(text) = self.selected_text() {
                     self.insert("", Kind::Other);
                     ctx.set_clipboard(text);
                     edited = true;
                 }
             }
-            (Some(Command::Copy), _) => {
+            Some(Command::Copy) => {
                 if let Some(text) = self.selected_text() {
                     ctx.set_clipboard(text);
                 }
             }
-            (Some(Command::CopyCodeBlock), _) if rich => {
+            Some(Command::CopyCodeBlock) if rich => {
                 // The focused code body may be windowed far away from its
                 // opener. Its stable byte identity comes from the async
                 // Markdown checkpoints, not from the visible line index.
@@ -52,12 +82,12 @@ impl TextEditor {
                     ctx.request_render();
                 }
             }
-            (Some(Command::Undo | Command::Redo), _) => edited = self.undo(command == Some(Command::Redo)),
-            (Some(Command::SelectAll), _) => {
+            Some(Command::Undo | Command::Redo) => edited = self.undo(command == Some(Command::Redo)),
+            Some(Command::SelectAll) => {
                 self.anchor = 0;
                 self.focus = self.doc.len();
             }
-            (Some(Command::Bold | Command::Italic | Command::Strike | Command::Code), _) if rich => {
+            Some(Command::Bold | Command::Italic | Command::Strike | Command::Code) if rich => {
                 let mark = match command {
                     Some(Command::Bold) => Mark::Bold,
                     Some(Command::Italic) => Mark::Italic,
@@ -66,17 +96,25 @@ impl TextEditor {
                 };
                 edited = self.toggle_mark(mark);
             }
-            (Some(Command::Indent | Command::Outdent), _) if rich => edited = self.indent(command == Some(Command::Indent)),
+            Some(Command::Indent | Command::Outdent) if rich => edited = self.indent(command == Some(Command::Indent)),
+            _ => return KeyDispatch::Unmatched,
+        }
+        KeyDispatch::Handled(edited)
+    }
+
+    fn keyboard_move_or_scroll(&mut self, ctx: &mut EventCtx<'_>,
+        event: &masonry::core::keyboard::KeyboardEvent, command: Option<Command>, shift: bool) -> KeyDispatch {
+        match (command, &event.key) {
             (Some(Command::PageUp | Command::PageDown), _) if !self.single_line => {
                 ctx.submit_action::<TextAction>(TextAction::Page { down: command == Some(Command::PageDown), extend: shift });
                 ctx.set_handled();
                 self.close_suggest();
-                return;
+                return KeyDispatch::Finished;
             }
             (Some(Command::ScrollLineUp | Command::ScrollLineDown), _) if !self.single_line => {
                 ctx.submit_action::<TextAction>(TextAction::Line { down: command == Some(Command::ScrollLineDown) });
                 ctx.set_handled();
-                return;
+                return KeyDispatch::Finished;
             }
             (_, Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)) => {
                 let forward = matches!(event.key, Key::Named(NamedKey::ArrowRight));
@@ -104,6 +142,15 @@ impl TextEditor {
                 };
                 self.move_to(target, shift);
             }
+            _ => return KeyDispatch::Unmatched,
+        }
+        KeyDispatch::Handled(false)
+    }
+
+    fn keyboard_text_entry(&mut self, ctx: &mut EventCtx<'_>,
+        event: &masonry::core::keyboard::KeyboardEvent, command: Option<Command>, typed: bool) -> KeyDispatch {
+        let mut edited = false;
+        match (command, &event.key) {
             (_, Key::Named(NamedKey::Backspace)) => {
                 if !self.apply_multicursor_delete(false) && !self.handle_pair_backspace() {
                     self.delete(false, command == Some(Command::DeleteWord));
@@ -129,12 +176,12 @@ impl TextEditor {
                 if self.clear_extra_cursors() {
                     ctx.set_handled();
                     self.refresh(ctx);
-                    return;
+                    return KeyDispatch::Finished;
                 }
                 ctx.submit_action::<TextAction>(TextAction::Cancelled);
                 if self.single_line {
                     self.close_suggest();
-                    return;
+                    return KeyDispatch::Finished;
                 }
             }
             (_, Key::Character(text)) if typed => {
@@ -143,19 +190,9 @@ impl TextEditor {
                 }
                 edited = true;
             }
-            _ => return,
+            _ => return KeyDispatch::Unmatched,
         }
-        ctx.set_handled();
-        if edited {
-            self.changed(ctx);
-        } else {
-            self.refresh(ctx);
-        }
-        if typing && edited {
-            self.update_suggest(ctx.widget_id());
-        } else {
-            self.close_suggest();
-        }
+        KeyDispatch::Handled(edited)
     }
 
     pub(super) fn ime(&mut self, ctx: &mut EventCtx<'_>, ime: &Ime) {
