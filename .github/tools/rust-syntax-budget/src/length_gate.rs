@@ -1,6 +1,6 @@
-//! Physical function length ratchet, independent of complexity heuristics.
+//! Shared per-function syntax-metric ratchet.
 use std::collections::BTreeMap;
-use super::{Metric, LINE_CAP};
+use super::{Metric, LINE_CAP, CC_CAP};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Violation {
@@ -12,30 +12,40 @@ pub(super) struct Violation {
 }
 
 // A lexical function identity can have several cfg variants. Compare their
-// descending length multisets, not declaration order, to avoid blocking
+// descending metric multisets, not declaration order, to avoid blocking
 // reorder-only edits. This is a conservative budget pool for duplicates.
 pub(super) fn regressions(file: &str, head: &[Metric], base: &[Metric]) -> Vec<Violation> {
-    fn group(rows: &[Metric]) -> BTreeMap<&str, Vec<&Metric>> {
+    regressions_by(file, head, base, LINE_CAP, |r| r.lines)
+}
+
+pub(super) fn complexity_regressions(file: &str, head: &[Metric], base: &[Metric]) -> Vec<Violation> {
+    regressions_by(file, head, base, CC_CAP, |r| r.complexity)
+}
+
+fn regressions_by(file: &str, head: &[Metric], base: &[Metric], cap: usize,
+    value: fn(&Metric) -> usize) -> Vec<Violation> {
+    fn group(rows: &[Metric], value: fn(&Metric) -> usize) -> BTreeMap<&str, Vec<&Metric>> {
         let mut map: BTreeMap<&str, Vec<&Metric>> = BTreeMap::new();
         for row in rows {
             map.entry(&row.name).or_default().push(row);
         }
         for group in map.values_mut() {
-            group.sort_by_key(|r| (std::cmp::Reverse(r.lines), r.line));
+            group.sort_by_key(|r| (std::cmp::Reverse(value(r)), r.line));
         }
         map
     }
 
-    let previous = group(base);
+    let previous = group(base, value);
     let mut violations = Vec::new();
-    for (name, rows) in group(head) {
+    for (name, rows) in group(head, value) {
         let old = previous.get(name);
         for (i, row) in rows.iter().enumerate() {
-            let before = old.and_then(|g| g.get(i)).map(|r| r.lines);
-            if row.lines > LINE_CAP && before.is_none_or(|n| row.lines > n) {
+            let before = old.and_then(|g| g.get(i)).map(|r| value(r));
+            let after = value(row);
+            if after > cap && before.is_none_or(|n| after > n) {
                 violations.push(Violation {
                     file: file.into(), name: name.into(), line: row.line,
-                    before, after: row.lines,
+                    before, after,
                 });
             }
         }
@@ -86,5 +96,28 @@ mod tests {
         assert_eq!(found, [Violation {
             file:"source.rs".into(), name:"b::f".into(), line:20, before:None, after:101,
         }]);
+    }
+
+    fn cc(name: &str, complexity: usize, line: usize) -> Metric {
+        Metric { name: name.into(), line, lines: 5, complexity, macros: 0 }
+    }
+
+    #[test]
+    fn complexity_uses_its_own_cap_and_debt_pool() {
+        let count = |head: &[Metric], base: &[Metric]| complexity_regressions("x.rs", head, base).len();
+        assert_eq!(count(&[cc("a", 20, 1)], &[]), 0);
+        assert_eq!(count(&[cc("a", 21, 1)], &[]), 1);
+        assert_eq!(count(&[cc("a", 21, 1)], &[cc("a", 20, 1)]), 1);
+        assert_eq!(count(&[cc("a", 40, 1)], &[cc("a", 40, 1)]), 0);
+        assert_eq!(count(&[cc("a", 39, 1)], &[cc("a", 40, 1)]), 0);
+        assert_eq!(count(&[cc("a", 41, 1)], &[cc("a", 40, 1)]), 1);
+        assert_eq!(regressions("x.rs", &[cc("a", 99, 1)], &[]).len(), 0);
+    }
+
+    #[test]
+    fn cfg_variants_reorder_without_spurious_complexity_growth() {
+        let base = [cc("a", 33, 1), cc("a", 22, 100)];
+        assert!(complexity_regressions("x.rs", &[cc("a", 22, 1), cc("a", 33, 100)], &base).is_empty());
+        assert_eq!(complexity_regressions("x.rs", &[cc("a", 23, 1), cc("a", 33, 100)], &base).len(), 1);
     }
 }
