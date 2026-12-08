@@ -171,6 +171,7 @@ fn collect_ast(ast: &syn::File) -> Vec<Metric> {
     collector.rows
 }
 
+#[cfg(test)]
 fn collect(src: &str) -> syn::Result<Vec<Metric>> {
     Ok(collect_ast(&syn::parse_file(src)?))
 }
@@ -209,6 +210,7 @@ struct Report {
     gaps: Vec<String>,
     candidates: Vec<Candidate>,
     length_regressions: Vec<length_gate::Violation>,
+    complexity_regressions: Vec<length_gate::Violation>,
 }
 
 struct Candidate {
@@ -232,6 +234,7 @@ impl Report {
     fn add(&mut self, file: &str, rows: Vec<Metric>, baseline: Option<Vec<Metric>>) {
         if let Some(before) = &baseline {
             self.length_regressions.extend(length_gate::regressions(file, &rows, before));
+            self.complexity_regressions.extend(length_gate::complexity_regressions(file, &rows, before));
         }
         // None means the baseline could not be parsed, not that every
         // function is new. Count head metrics but do not claim a delta.
@@ -260,12 +263,12 @@ impl Report {
     }
 
     fn blocked(&self, inventory: bool) -> bool {
-        !inventory && (!self.length_regressions.is_empty() || !self.gaps.is_empty())
+        !inventory && (!self.length_regressions.is_empty() || !self.complexity_regressions.is_empty() || !self.gaps.is_empty())
     }
 
     fn print(mut self, files: usize, inventory: bool) -> bool {
         let blocked = self.blocked(inventory);
-        println!("## Rust function syntax budget (length ratchet; complexity advisory)");
+        println!("## Rust function syntax budget (length and syntactic complexity ratchets)");
         println!("\nMode: {}.", if inventory { "full production inventory" } else { "changed production files" });
         println!("Parsed head files: {}/{}; functions: {}; opaque macro invocations: {}.",
             self.parsed, files, self.functions, self.macros);
@@ -301,22 +304,28 @@ impl Report {
         if inventory {
             println!("\nInventory is observational: existing function debt does not block this scan.");
         } else {
-            println!("\n### Function length gate: {}", if blocked { "HOLD" } else { "PASS" });
-            println!("{} new or worsening over-100-line functions; {} comparison gaps.",
-                self.length_regressions.len(), self.gaps.len());
-            for v in self.length_regressions.iter().take(40) {
-                let before = v.before.map_or_else(|| "new".into(), |n| n.to_string());
-                println!("- {}:{} | {} | {} -> {} lines", clean(&v.file), v.line, clean(&v.name), before, v.after);
-            }
-            if self.length_regressions.len() > 40 {
-                println!("- {} additional violations", self.length_regressions.len() - 40);
+            for (name, unit, cap, violations) in [
+                ("length", "lines", LINE_CAP, &self.length_regressions),
+                ("complexity", "syntactic complexity", CC_CAP, &self.complexity_regressions),
+            ] {
+                let hold = !violations.is_empty() || !self.gaps.is_empty();
+                println!("\n### Function {name} gate: {}", if hold { "HOLD" } else { "PASS" });
+                println!("{} new or worsening functions above {cap} {unit}; {} comparison gaps.",
+                    violations.len(), self.gaps.len());
+                for v in violations.iter().take(40) {
+                    let before = v.before.map_or_else(|| "new".into(), |n| n.to_string());
+                    println!("- {}:{} | {} | {} -> {} {unit}", clean(&v.file), v.line, clean(&v.name), before, v.after);
+                }
+                if violations.len() > 40 {
+                    println!("- {} additional violations", violations.len() - 40);
+                }
             }
         }
         println!("\nUnexpanded macros and conditional compilation are not a semantic CFG. \
             The metric counts one plus if/loop branches, match alternatives/guards, \
             short-circuit boolean operators and question-mark exits. \
             Length is physical lines from the fn token to the closing brace. \
-            Complexity and coupling remain advisory; only new or worsening over-cap function length and delta parse gaps block.");
+            New or worsening over-cap function length or syntactic complexity and delta parse gaps block. Root-level coupling groups remain advisory.");
         !blocked
     }
 }
@@ -335,6 +344,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let mut report = Report::default();
     let mut graph = inventory.then(graph::Inventory::default);
+    let mut delta = (!inventory).then(graph::Delta::default);
     for pair in paths.chunks_exact(2) {
         let (old, new) = (pair[0], pair[1]);
         let current = show(&args[1], new)?;
@@ -347,23 +357,34 @@ fn main() -> Result<(), Box<dyn Error>> {
         };
         if let Some(graph) = &mut graph { graph.observe(new, &ast); }
         let rows = collect_ast(&ast);
-        let baseline = if inventory || old.is_empty() {
-            Some(Vec::new())
+        let baseline_ast = if inventory || old.is_empty() {
+            None
         } else {
-            match collect(&show(&args[0], old)?) {
-                Ok(rows) => Some(rows),
+            match syn::parse_file(&show(&args[0], old)?) {
+                Ok(ast) => Some(ast),
                 Err(e) => {
                     report.gaps.push(format!("base {old}: {e}"));
                     None
                 }
             }
         };
+        let baseline = if inventory || old.is_empty() {
+            Some(Vec::new())
+        } else {
+            baseline_ast.as_ref().map(collect_ast)
+        };
+        if let Some(delta) = &mut delta {
+            if baseline.is_some() {
+                delta.observe(&args[0], &args[1], old, new, baseline_ast.as_ref(), &ast);
+            }
+        }
         report.add(new, rows, baseline);
     }
     let passed = report.print(paths.len() / 2, inventory);
     if let Some(graph) = graph { graph.print(); }
-    if !passed {
-        return Err("Function length ratchet failed (see report above)".into());
+    let coupling_passed = delta.is_none_or(graph::Delta::print);
+    if !passed || !coupling_passed {
+        return Err("Rust syntax ratchet failed (see report above)".into());
     }
     Ok(())
 }
@@ -438,12 +459,17 @@ mod tests {
     }
 
     #[test]
-    fn length_blocks_delta_but_complexity_and_inventory_do_not() {
+    fn length_and_complexity_block_delta_but_not_inventory() {
         let mut report = Report::default();
-        report.add("f.rs", vec![metric(100, 99)], Some(Vec::new()));
+        report.add("f.rs", vec![metric(100, 20)], Some(Vec::new()));
         assert!(!report.blocked(false));
-        report.add("g.rs", vec![metric(101, 1)], Some(Vec::new()));
+        report.add("g.rs", vec![metric(100, 21)], Some(Vec::new()));
         assert!(report.blocked(false));
+        assert!(report.length_regressions.is_empty());
         assert!(!report.blocked(true));
+        let mut report = Report::default();
+        report.add("h.rs", vec![metric(101, 1)], Some(Vec::new()));
+        assert!(report.blocked(false));
+        assert!(report.complexity_regressions.is_empty());
     }
 }

@@ -5,6 +5,8 @@ use syn::{visit::{self, Visit}, UseTree};
 type Names = BTreeSet<String>;
 type Refs = BTreeMap<String, usize>;
 type Edges = BTreeMap<String, BTreeMap<String, String>>;
+mod delta;
+pub(super) use delta::Delta;
 
 fn name(id: &syn::Ident) -> String {
     id.to_string().trim_start_matches("r#").to_owned()
