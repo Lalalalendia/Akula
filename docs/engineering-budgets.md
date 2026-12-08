@@ -50,7 +50,13 @@ Function length counts physical lines from the `fn` token through the closing br
 
 Both are **advisory during calibration**. New or worsening above-threshold functions are candidates in delta mode; unchanged existing debt is not a new violation. Matching uses lexical scope/function name plus occurrence order for duplicates; rename pairs retain their base when detected by Git. Full inventory reports existing debt, and parse failures explicitly reduce coverage rather than counting as clean. The report lists up to 40 candidates and 25 parse gaps. A failed analyzer build or execution still fails the existing policy step. Do not enforce function metrics until real inventory and runtime cost have been reviewed.
 
-Fan-in, resolved inter-module fan-out and dependency cycles remain a separate task: syntactic `use` or `crate::` references are not an accurate Rust name-resolution graph.
+## Explicit root-module coupling (CI-ARCH-03 calibration)
+
+The complete inventory also reports a Core/Native root-module graph from the parsed syntax. Root declarations are taken from the crate entry points and literal top-level include fragments; conventional source paths and exact literal path attributes map source files to owners. Ambiguous/unmapped files, missing includes, unknown targets and excluded root wiring are counted. The graph counts distinct cross-root references from crate-qualified paths and grouped crate-qualified imports, deduplicates edges, reports incoming/outgoing counts, finds strongly connected groups and records a source witness for edges inside them. File-level review thresholds are >5 and >8 distinct other root modules; all findings remain advisory.
+
+This is not a compiler-resolved dependency or call graph: aliases, relative paths, macro expansion, inline root wiring, custom nested module layout and conditional compilation are not completely resolved. Feature/OS branches are unioned. A strongly connected group indicates explicit source coupling, not an illegal Cargo cycle. Ordinary changed-file PRs do not trigger a complete graph scan. Full inventory runs when the analyzer changes or with the existing manual --all command. No extra workflows, dependencies or application changes.
+
+First function inventory (PR #1270, Actions run 48138177004, 8 December 2026): 1,719/1,719 parsed files, 9,193 functions, 929 review candidates, 232 above candidate caps, 0 parse gaps, 2,552 opaque macro invocations. Function length >60/>100: 230/58; syntactic complexity >10/>20: 906/224. Do not equate exceeding a threshold with a defect or enforce all existing debt at once.
 
 ## Weekly Actions budget audit
 

@@ -1,3 +1,5 @@
+mod graph;
+
 use quote::ToTokens;
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
@@ -162,11 +164,14 @@ impl<'ast> Visit<'ast> for Collector {
     }
 }
 
-fn collect(src: &str) -> syn::Result<Vec<Metric>> {
-    let ast = syn::parse_file(src)?;
+fn collect_ast(ast: &syn::File) -> Vec<Metric> {
     let mut collector = Collector::default();
-    collector.visit_file(&ast);
-    Ok(collector.rows)
+    collector.visit_file(ast);
+    collector.rows
+}
+
+fn collect(src: &str) -> syn::Result<Vec<Metric>> {
+    Ok(collect_ast(&syn::parse_file(src)?))
 }
 
 fn changed_risk(now: &Metric, before: Option<&Metric>) -> (bool, bool) {
@@ -304,16 +309,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("Invalid path pairs".into());
     }
     let mut report = Report::default();
+    let mut graph = inventory.then(graph::Inventory::default);
     for pair in paths.chunks_exact(2) {
         let (old, new) = (pair[0], pair[1]);
         let current = show(&args[1], new)?;
-        let rows = match collect(&current) {
-            Ok(rows) => rows,
+        let ast = match syn::parse_file(&current) {
+            Ok(ast) => ast,
             Err(e) => {
                 report.gaps.push(format!("head {new}: {e}"));
                 continue;
             }
         };
+        if let Some(graph) = &mut graph { graph.observe(new, &ast); }
+        let rows = collect_ast(&ast);
         let baseline = if inventory || old.is_empty() {
             Some(Vec::new())
         } else {
@@ -328,6 +336,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         report.add(new, rows, baseline);
     }
     report.print(paths.len() / 2, inventory);
+    if let Some(graph) = graph { graph.print(); }
     Ok(())
 }
 
