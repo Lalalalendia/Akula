@@ -7,6 +7,23 @@ const g=(cwd,...args)=>cp.execFileSync('git',args,{cwd,encoding:'utf8',maxBuffer
 const show=(cwd,ref,p)=>{try{return g(cwd,'show',ref+':'+p)}catch(e){if(e.status===128)return null;throw e}};
 const ls=(cwd,ref)=>g(cwd,'ls-tree','-r','--name-only',ref).split('\n').filter(Boolean);
 const source=p=>own(p)||(p.startsWith('modules/')&&p.includes('/src/')&&p.endsWith('.rs')&&!/\/(?:tests|test|vendor|generated)\//.test(p));
+// File-size coverage is separate from the existing workflow-consumer scope.
+const SIZE_LIMITS=Object.freeze({
+ production:Object.freeze({warn:400,max:600}),
+ test:Object.freeze({warn:800,max:1000})
+});
+function sizeKind(p){
+ if(!p.endsWith('.rs')||!(/^(?:aquilum-app\/[^/]+|modules\/.+)\/(?:src|tests|test)\//.test(p)))return null;
+ if(/(^|\/)(?:vendor|generated|fixtures|probes)\//.test(p)||
+    /(^|\/)(?:generated|.*_generated)\.rs$/.test(p))return null;
+ return /(^|\/)(?:tests?|test_[^/]+|[^/]+_tests?)\b(?:\/|\.rs$)/.test(p)?'test':'production';
+}
+function sizeDecision(kind,before,after){
+ const {warn,max}=SIZE_LIMITS[kind];
+ // Debt above the hard cap is grandfathered only while it does not grow.
+ const grows=before===null||after>before;
+ return {blocked:grows&&after>max,warned:grows&&after>warn,max,warn};
+}
 const wf=p=>p.startsWith('.github/workflows/')&&/\.ya?ml$/.test(p);
 function parse(s){
  if(s==null)return {t:'none',p:[]};
@@ -96,7 +113,7 @@ function approvedNativeConsumerTransfer(prior,extra,verified){
    prior.some(p=>NATIVE_LANG_REMOVED.includes(p));
 }
 function audit(cwd,base,head){
- const bs=ls(cwd,base),hs=ls(cwd,head),old=new Set(bs),now=new Set(hs),errors=[];
+ const bs=ls(cwd,base),hs=ls(cwd,head),old=new Set(bs),now=new Set(hs),errors=[],warnings=[];
  const diff=g(cwd,'diff','--name-status','-z','--find-renames',base,head).split('\0').filter(Boolean);
  const ch=[];
  for(let i=0;i<diff.length;){const op=diff[i++],from=diff[i++];const to=/^[RC]/.test(op)?diff[i++]:op==='D'?null:from;ch.push({op,from:op==='A'?null:from,to})}
@@ -104,13 +121,20 @@ function audit(cwd,base,head){
  const cache=new Map();
  const policy=(ref,p)=>{const key=ref+'::'+p;if(!cache.has(key))cache.set(key,parse(show(cwd,ref,p)));return cache.get(key)};
  const count=(ref,files,p)=>files.filter(f=>matches(policy(ref,f),p)).length;
+ for(const d of ch)if(d.to&&sizeKind(d.to)){
+   const kind=sizeKind(d.to);
+   const after=show(cwd,head,d.to);
+   const before=d.from&&sizeKind(d.from)===kind?show(cwd,base,d.from):null;
+   if(after===null)throw Error('missing source');
+   const n=metrics(after).lines,b=before===null?null:metrics(before).lines;
+   const decision=sizeDecision(kind,b,n);
+   if(decision.blocked)errors.push((b===null?'NEW SOURCE ':'SOURCE SIZE ')+d.to+' '+(b===null?'':b+' -> ')+n+' >'+decision.max+' ('+kind+')');
+   else if(decision.warned)warnings.push('SOURCE SIZE WARNING '+d.to+' '+(b===null?'new':b)+' -> '+n+' >'+decision.warn+' ('+kind+')');
+ }
+ // Preserve the original fan-out scope and checks independently of size policy.
  for(const d of ch)if(d.to&&source(d.to)){
-   const after=show(cwd,head,d.to);const before=d.from&&source(d.from)?show(cwd,base,d.from):null;
-   if(after==null)throw Error('missing source');
-   const n=metrics(after).lines,b=before==null?null:metrics(before).lines;
-   if(b!==null&&n>b)errors.push('SOURCE SIZE '+d.to+' '+b+' -> '+n);
-   if(b===null&&n>800)errors.push('NEW SOURCE '+d.to+' '+n+' >800');
-   if(b===null&&count(head,newwf,d.to)>6)errors.push('NEW FANOUT '+d.to+' >6');
+   const before=d.from&&source(d.from)?show(cwd,base,d.from):null;
+   if(before===null&&count(head,newwf,d.to)>6)errors.push('NEW FANOUT '+d.to+' >6');
    if(d.from&&d.from!==d.to&&source(d.from)&&count(head,newwf,d.to)>count(base,oldwf,d.from))errors.push('RENAMED FANOUT '+d.to);
  }
  const workflowChanges=ch.filter(d=>[d.from,d.to].some(x=>x&&wf(x)));
@@ -133,16 +157,16 @@ function audit(cwd,base,head){
    }
    if(errors.length>60)break;
  }
- return {errors,workflowChanges:workflowChanges.length,changed:ch.length};
+ return {errors,warnings,workflowChanges:workflowChanges.length,changed:ch.length};
 }
 if(require.main===module){
  try{
    const args=Object.fromEntries(process.argv.slice(2).map(x=>x.replace(/^--/,'').split('=')));
    const r=audit(process.cwd(),args.base,args.head);
-   const summary='CI no-growth: '+r.changed+' changed files, '+r.workflowChanges+' workflow edits; '+r.errors.length+' violation(s)\n'+r.errors.join('\n');
+   const summary='CI size/fan-out budget: '+r.changed+' changed files, '+r.workflowChanges+' workflow edits; '+r.errors.length+' violation(s), '+r.warnings.length+' warning(s)\n'+[...r.errors,...r.warnings].join('\n');
    process.stdout.write(summary+'\n');
    if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary+'\n');
    if(r.errors.length)process.exitCode=1;
  }catch(e){console.error(e.message);process.exitCode=1}
 }
-module.exports={parse,matches,audit,source,approvedNativeConsumerTransfer};
+module.exports={parse,matches,audit,source,sizeKind,sizeDecision,approvedNativeConsumerTransfer};

@@ -1,6 +1,6 @@
 # Akula architecture and CI budgets
 
-Status: **advisory rollout** (17 October 2026). None of these numerical budgets is an additional required status check.
+Status: **size and workflow fan-out limits enforced; architecture and runtime metrics advisory** (8 December 2026). All checks reuse existing CI lanes; no new required status check.
 
 ## Verified initial observations
 
@@ -8,19 +8,34 @@ The initial audit inspected 19 GitHub Actions workflow files and the available f
 
 The Git tree had 892 own Rust files under core/native (non-vendor) plus 315 vendored Rust files. Vendored dependencies, generated files, test files, fixtures and intentionally isolated performance harnesses must not count toward production module-size drift warnings.
 
+## Fast PR gate: enforced file size and workflow fan-out
+
+The existing `ci-file-ratchet.cjs` check in Application checks compares the PR base with the tested HEAD. Limits count physical lines in owned Rust files, not bytes or functions.
+
+| Rust source class | Review warning on growth/new file | Hard cap |
+| --- | ---: | ---: |
+| Production | >400 | >600 |
+| Test | >800 | >1000 |
+
+Files within the cap may grow up to it. An existing over-cap file may remain the same size or shrink, but may not grow while above its cap; a new file must meet the cap. Git-detected renames preserve the debt baseline for the same source class, and moves between test and production use the destination limit as for a new file. Coverage includes Rust source and tests in `aquilum-app/<crate>/{src,tests,test}` and `modules/**/{src,tests,test}`, including named test files and test directories; excludes vendor, generated, fixtures and probes. Inline test blocks count with their containing file.
+
+Workflow fan-out protections retain the previous scope and behavior: no new global PR workflow, no increased existing source subscription count, no silent replacement workflow consumer except the separately verified native-language consolidation, no increased rename fan-out, and at most six path-filtered PR workflow subscriptions for a new owned production source. Existing global workflows and the required Main PR gate remain intact.
+
+No extra workflow or runner is introduced.
+
 ## Fast PR gate: architecture delta
 
 `.github/scripts/architecture-budget.cjs` is run from the existing `Main PR gate`. It compares Git objects at the PR base and merge HEAD, and reports changed own-production Rust modules: source lines, reference breadth to root `crate::` modules, public re-exports, new child modules and new direct dependencies in core/native Cargo.toml. The output appears in the GitHub Actions step summary.
 
 Initial review thresholds (all **non-blocking**):
 
-- A new production Rust source file with more than 600 lines, or an existing >800-line file growing by at least 150 lines.
-- An increase of at least 2 distinct root-module references beyond 8, or at least 3 new re-exports beyond 12, or at least 3 child modules beyond 20.
+- Increasing distinct root-module references beyond 5; beyond 8 is a priority review warning, not a merge block. A real dependency analysis must precede hard architectural fan-out enforcement.
+- At least 3 new re-exports beyond 12, or at least 3 child modules beyond 20.
 - Net PR growth over 500 production Rust lines, more than 10 new production modules, or more than 2 added direct dependencies.
 
 Metrics are intentionally heuristic. Parsing Rust source with regular expressions is **not** a real compiler dependency graph, and it does not measure inbound fan-in, runtime call fan-out, cyclic dependencies, or compilation impact. Treat warnings as prompts to review; large necessary changes are permissible.
 
-Tests for this logic run on every PR in the stable `Main PR gate`. A malfunction in the check implementation can fail CI, but exceeding the advisory budgets cannot.
+Tests for this logic run on every PR in the stable `Main PR gate`. A malfunction in the check implementation can fail CI, but exceeding these advisory architecture budgets cannot. File-size and workflow fan-out violations are enforced by the separate ratchet above.
 
 ## Weekly Actions budget audit
 
@@ -39,6 +54,6 @@ No new workflow file or required branch status check is introduced for this moni
 
 ## After observation
 
-Collect at least 1-2 weeks of data, identify the slowest job steps and redundant builds, then decide which budgets (if any) deserve hard enforcement. Prefer structural rules about forbidden dependencies/cycles and lossless behavior, not arbitrary LOC caps. Do not claim reduced real-world runner cost until after-versus-before data is available.
+Collect at least 1-2 weeks of data, identify the slowest job steps and redundant builds, then decide which remaining advisory budgets deserve hard enforcement. Evaluate Rust syntax/semantic analysis for function size, cyclomatic complexity, fan-in, dependency fan-out and cycles; do not make heuristic text matching a blocking dependency-graph check. Do not claim reduced real-world runner cost until after-versus-before data is available.
 
 The existing `Branch hygiene` push-on-main path filter also executes the read-only telemetry step after changes to the analyzer or hygiene workflow, to smoke-test authenticated GitHub Actions API access immediately after merge. No extra workflow is created.
