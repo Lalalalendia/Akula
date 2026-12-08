@@ -67,3 +67,43 @@ fn unicode_keyword_inputs_keep_byte_exact_ranges() {
     assert!(got.contains(&("\"книга\"", Token::String)));
     assert!(!got.iter().any(|(word, token)| ["Название", "İ", "Key", "κόσμος"].contains(word) && *token == Token::Keyword));
 }
+
+
+#[test]
+fn mixed_rust_tokens_keep_order_and_utf8_boundaries() {
+    let line = r#"let x = "тест\""; /* коммент */ Thing::call(42);"#;
+    assert_eq!(kinds(line, Lang::Rust), [
+        ("let", Token::Keyword),
+        (r#""тест\"""#, Token::String),
+        ("/* коммент */", Token::Comment),
+        ("Thing", Token::Type),
+        ("call", Token::Function),
+        ("42", Token::Number),
+    ]);
+}
+
+#[test]
+fn markup_and_json_keep_property_and_comment_precedence() {
+    let markup = r#"<a data-id="1">Привет</a><!-- x -->"#;
+    assert_eq!(kinds(markup, Lang::Markup), [
+        ("a", Token::Keyword), ("data-id", Token::Property),
+        (r#""1""#, Token::String), ("a", Token::Keyword),
+        ("<!-- x -->", Token::Comment),
+    ]);
+    let json = r#"{"ключ": "https://example.test//path", "n": 42}"#;
+    assert_eq!(kinds(json, Lang::Json), [
+        (r#""ключ""#, Token::Property),
+        (r#""https://example.test//path""#, Token::String),
+        (r#""n""#, Token::Property), ("42", Token::Number),
+    ]);
+}
+
+#[test]
+fn unterminated_quote_and_comment_consume_the_remaining_bytes() {
+    assert_eq!(kinds("let x = \"тест\\", Lang::Rust), [
+        ("let", Token::Keyword), ("\"тест\\", Token::String),
+    ]);
+    assert_eq!(kinds("x /* незакрытый", Lang::Rust), [
+        ("/* незакрытый", Token::Comment),
+    ]);
+}
