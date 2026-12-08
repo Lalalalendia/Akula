@@ -37,6 +37,21 @@ Metrics are intentionally heuristic. Parsing Rust source with regular expression
 
 Tests for this logic run on every PR in the stable `Main PR gate`. A malfunction in the check implementation can fail CI, but exceeding these advisory architecture budgets cannot. File-size and workflow fan-out violations are enforced by the separate ratchet above.
 
+## Rust function syntax audit (CI-ARCH-02 calibration)
+
+The isolated lock-pinned `syn` parser in `.github/tools/rust-syntax-budget` uses four crate versions already present in the application lockfile. It is not linked into Akula and does not change application dependencies. The existing architecture-budget CI summary invokes `rust-syntax-budget.cjs`; unrelated changes skip the Rust parser, ordinary production changes compare only changed Git objects, and parser-tool changes run the parser unit tests and a full owned production inventory. Run a manual inventory with `node .github/scripts/rust-syntax-budget.cjs --base=HEAD --head=HEAD --all`. No new workflow or runner.
+
+Function length counts physical lines from the `fn` token through the closing brace. Syntactic cyclomatic complexity counts one plus if/for/while/loop decisions, match alternatives and guards, short-circuit boolean operators, and question-mark exits. Named nested functions are independent; closure and async-block decisions count in their enclosing function. Free functions, inherent/trait implementations and trait default bodies are inspected. Separate test files, exact cfg(test) items and test-attributed functions are excluded. Inline macros are opaque and reported; conditional branches are not evaluated. This is a source syntax metric, not an expanded compiler CFG.
+
+| Metric | Review | Candidate hard cap |
+| --- | ---: | ---: |
+| Function length | >60 | >100 |
+| Syntactic complexity | >10 | >20 |
+
+Both are **advisory during calibration**. New or worsening above-threshold functions are candidates in delta mode; unchanged existing debt is not a new violation. Matching uses lexical scope/function name plus occurrence order for duplicates; rename pairs retain their base when detected by Git. Full inventory reports existing debt, and parse failures explicitly reduce coverage rather than counting as clean. The report lists up to 40 candidates and 25 parse gaps. A failed analyzer build or execution still fails the existing policy step. Do not enforce function metrics until real inventory and runtime cost have been reviewed.
+
+Fan-in, resolved inter-module fan-out and dependency cycles remain a separate task: syntactic `use` or `crate::` references are not an accurate Rust name-resolution graph.
+
 ## Weekly Actions budget audit
 
 `.github/scripts/ci-run-budget.cjs` runs only during the existing Monday `Branch hygiene` scheduled audit or manual `audit` dispatch. It fetches GitHub Actions metadata newest-first until the seven-day boundary (up to 12 pages / 1,200 runs), explicitly warning if the cap prevents full coverage. Completed skipped workflow events count as triggered, but not as non-skipped CI workload. Output goes to the workflow's step summary. Its step is explicitly `continue-on-error`; a metrics API outage must not block branch hygiene.

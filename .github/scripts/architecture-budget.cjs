@@ -99,5 +99,9 @@ if(require.main===module) {
   }));
   if(!args.base||!args.head) throw Error('Missing --base or --head');
   run(args.base,args.head,args.summary);
+  // The existing CI invocation supplies a step summary. Keep local fixture
+  // runs of this cheap heuristic independent of the standalone Rust parser.
+  if(args.summary)execFileSync(process.execPath,[require('node:path').join(__dirname,'rust-syntax-budget.cjs'),
+    '--base='+args.base,'--head='+args.head,'--summary='+args.summary],{stdio:'inherit'});
 }
 module.exports={own,metrics,dependencies,compare,assess,report,run};

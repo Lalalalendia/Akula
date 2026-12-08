@@ -67,3 +67,22 @@ test('CLI compares base and head of a real minimal git repository',()=>{
     assert.match(stdout,/1 -> 2/);
   } finally {fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test('syntax analysis routes production diffs, renames and new files without scanning unrelated sources',()=>{
+  const {parseDiff,plan}=require('./rust-syntax-budget.cjs');
+  const rows=parseDiff('M\0aquilum-app/core/src/a.rs\0R100\0modules/a/src/old.rs\0modules/a/src/new.rs\0A\0modules/a/src/extra.rs\0D\0modules/a/src/deleted.rs\0M\0aquilum-app/native/src/app/tests/ui.rs\0M\0docs/readme.md\0');
+  assert.deepEqual(plan(rows,[]),{inventory:false,changedTool:false,pairs:[
+    ['aquilum-app/core/src/a.rs','aquilum-app/core/src/a.rs'],
+    ['modules/a/src/old.rs','modules/a/src/new.rs'],
+    ['','modules/a/src/extra.rs']
+  ]});
+  assert.deepEqual(plan(parseDiff('M\0docs/readme.md\0'),[]).pairs,[]);
+});
+test('syntax analyzer changes trigger inventory; manual inventory and copy semantics are explicit',()=>{
+  const {parseDiff,plan}=require('./rust-syntax-budget.cjs');
+  const tree=['aquilum-app/core/src/a.rs','modules/a/src/b.rs','modules/a/tests/t.rs','modules/a/src/vendor/x.rs'];
+  const rows=parseDiff('A\0.github/tools/rust-syntax-budget/src/main.rs\0');
+  assert.deepEqual(plan(rows,tree),{inventory:true,changedTool:true,pairs:[['',tree[0]],['',tree[1]]]});
+  assert.equal(plan([],tree,true).inventory,true);
+  assert.deepEqual(plan(parseDiff('C100\0modules/a/src/a.rs\0modules/a/src/c.rs\0'),[]).pairs,[['','modules/a/src/c.rs']]);
+});
