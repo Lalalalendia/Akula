@@ -2,9 +2,69 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process');
 const ratchet=require('./ci-file-ratchet.cjs');
 function fixture(fn){const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'akula-ratchet-'));const git=(...a)=>cp.execFileSync('git',a,{cwd,encoding:'utf8'}).trim();const write=(p,s)=>{const file=path.join(cwd,p);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,s)};const commit=()=>{git('add','-A');git('commit','-qm','test');return git('rev-parse','HEAD')};try{git('init','-q');git('config','user.name','CI');git('config','user.email','ci@example.invalid');write('aquilum-app/core/src/old.rs','fn a(){}\n'.repeat(3));const base=commit();fn({cwd,git,write,commit,base})}finally{fs.rmSync(cwd,{recursive:true,force:true})}}
-test('existing source size cannot grow even by one line',()=>fixture(x=>{x.write('aquilum-app/core/src/old.rs','fn a(){}\n'.repeat(4));assert.match(ratchet.audit(x.cwd,x.base,x.commit()).errors.join(' '),/SOURCE SIZE/)}));
-test('shrinking file tightens next baseline',()=>fixture(x=>{x.write('aquilum-app/core/src/old.rs','fn a(){}\n'.repeat(2));const low=x.commit();assert.equal(ratchet.audit(x.cwd,x.base,low).errors.length,0);x.write('aquilum-app/core/src/old.rs','fn a(){}\n'.repeat(3));assert.match(ratchet.audit(x.cwd,low,x.commit()).errors.join(' '),/SOURCE SIZE/)}));
-test('new source >800 lines is refused',()=>fixture(x=>{x.write('aquilum-app/core/src/new.rs','fn a(){}\n'.repeat(801));assert.match(ratchet.audit(x.cwd,x.base,x.commit()).errors.join(' '),/NEW SOURCE/)}));
+test('existing small production file can grow up to 600 lines; 401 warns',()=>fixture(x=>{
+ const p='aquilum-app/core/src/old.rs';
+ x.write(p,'fn a(){}\n'.repeat(400));const h400=x.commit();
+ assert.deepEqual(ratchet.audit(x.cwd,x.base,h400).warnings,[]);
+ x.write(p,'fn a(){}\n'.repeat(401));const h401=x.commit();
+ const w=ratchet.audit(x.cwd,h400,h401);
+ assert.equal(w.errors.length,0);assert.match(w.warnings.join(' '),/>400/);
+ x.write(p,'fn a(){}\n'.repeat(600));const h600=x.commit();
+ assert.equal(ratchet.audit(x.cwd,h401,h600).errors.length,0);
+ x.write(p,'fn a(){}\n'.repeat(601));
+ assert.match(ratchet.audit(x.cwd,h600,x.commit()).errors.join(' '),/SOURCE SIZE.*>600/);
+}));
+test('over-limit debt cannot grow and shrinking tightens only above the cap',()=>fixture(x=>{
+ const p='aquilum-app/core/src/old.rs';
+ x.write(p,'fn a(){}\n'.repeat(850));const large=x.commit();
+ x.write(p,'fn a(){}\n'.repeat(810));const low=x.commit();
+ assert.equal(ratchet.audit(x.cwd,large,low).errors.length,0);
+ x.write(p,'fn b(){}\n'.repeat(810));const same=x.commit();
+ assert.equal(ratchet.audit(x.cwd,low,same).errors.length,0);
+ x.write(p,'fn b(){}\n'.repeat(811));const grow=x.commit();
+ assert.match(ratchet.audit(x.cwd,same,grow).errors.join(' '),/SOURCE SIZE/);
+ x.write(p,'fn b(){}\n'.repeat(500));const recovered=x.commit();
+ assert.equal(ratchet.audit(x.cwd,grow,recovered).errors.length,0);
+ x.write(p,'fn b(){}\n'.repeat(550));
+ assert.equal(ratchet.audit(x.cwd,recovered,x.commit()).errors.length,0);
+}));
+test('new production modules obey 400 warning and 600 hard cap',()=>fixture(x=>{
+ x.write('aquilum-app/core/src/new.rs','fn a(){}\n'.repeat(600));
+ const h=x.commit(),a=ratchet.audit(x.cwd,x.base,h);
+ assert.equal(a.errors.length,0);assert.match(a.warnings.join(' '),/>400/);
+ x.write('modules/c/src/new.rs','fn a(){}\n'.repeat(601));
+ assert.match(ratchet.audit(x.cwd,h,x.commit()).errors.join(' '),/NEW SOURCE.*>600/);
+}));
+test('test size warning starts at 801 and hard cap at 1001',()=>fixture(x=>{
+ const p='aquilum-app/core/tests/regression.rs';
+ x.write(p,'fn run(){}\n'.repeat(800));const h800=x.commit();
+ assert.deepEqual(ratchet.audit(x.cwd,x.base,h800).warnings,[]);
+ x.write(p,'fn run(){}\n'.repeat(801));const h801=x.commit();
+ const w=ratchet.audit(x.cwd,h800,h801);
+ assert.equal(w.errors.length,0);assert.match(w.warnings.join(' '),/>800/);
+ x.write(p,'fn run(){}\n'.repeat(1000));const h1000=x.commit();
+ assert.equal(ratchet.audit(x.cwd,h801,h1000).errors.length,0);
+ x.write(p,'fn run(){}\n'.repeat(1001));
+ assert.match(ratchet.audit(x.cwd,h1000,x.commit()).errors.join(' '),/SOURCE SIZE.*>1000/);
+}));
+test('test debt is grandfathered only while non-growing',()=>fixture(x=>{
+ const p='modules/c/src/regression_tests.rs';
+ x.write(p,'fn run(){}\n'.repeat(1200));const b=x.commit();
+ x.write(p,'fn run(){}\n'.repeat(1199));const s=x.commit();
+ assert.equal(ratchet.audit(x.cwd,b,s).errors.length,0);
+ x.write(p,'fn run(){}\n'.repeat(1200));
+ assert.match(ratchet.audit(x.cwd,s,x.commit()).errors.join(' '),/SOURCE SIZE.*>1000/);
+}));
+test('size coverage includes owned app and nested module crates, not generated fixtures',()=>{
+ for(const p of ['aquilum-app/core/src/a.rs','aquilum-app/host-broker-lab/src/main.rs',
+   'modules/music/wasapi-lab/src/lib.rs'])assert.equal(ratchet.sizeKind(p),'production',p);
+ for(const p of ['aquilum-app/native/src/app/tests/perf/worker_router.rs',
+   'aquilum-app/core/src/sync/fault_tests.rs','modules/music/storage-lab/tests/external.rs',
+   'modules/a/src/test_contract.rs','modules/a/src/tests.rs'])assert.equal(ratchet.sizeKind(p),'test',p);
+ for(const p of ['aquilum-app/native/src/vendor/x.rs','modules/a/src/generated/x.rs',
+   'modules/a/src/fixtures/x.rs','modules/a/src/probes/x.rs','modules/a/src/x_generated.rs',
+   'other/src/lib.rs'])assert.equal(ratchet.sizeKind(p),null,p);
+});
 test('new broad workflow subscription refused',()=>fixture(x=>{x.write('.github/workflows/new.yml',"on:\n  pull_request:\n    paths:\n      - 'aquilum-app/core/src/**'\n");assert.match(ratchet.audit(x.cwd,x.base,x.commit()).errors.join(' '),/FANOUT GROWTH/)}));
 test('new global PR workflow refused',()=>fixture(x=>{x.write('.github/workflows/global.yml','on:\n  pull_request:\n');assert.match(ratchet.audit(x.cwd,x.base,x.commit()).errors.join(' '),/NEW GLOBAL/)}));
 test('negative ordered path rule removes ownership',()=>{const p=ratchet.parse("on:\n  pull_request:\n    paths:\n      - 'src/**'\n      - '!src/skip.rs'\n");assert.equal(ratchet.matches(p,'src/foo.rs'),true);assert.equal(ratchet.matches(p,'src/skip.rs'),false)});
@@ -44,14 +104,28 @@ test('replacement workflow cannot silently acquire previous consumer',()=>fixtur
  const head=x.commit();
  assert.match(ratchet.audit(x.cwd,baseline,head).errors.join(' '),/NEW WORKFLOW CONSUMER/);
 }));
-test('renamed Rust file may not increase its line count',()=>fixture(x=>{
+test('renamed over-cap Rust file may not increase its line count',()=>fixture(x=>{
+ const before='aquilum-app/core/src/old.rs',after='aquilum-app/core/src/moved.rs';
+ x.write(before,'fn a(){}\n'.repeat(850));const base=x.commit();
+ fs.renameSync(path.join(x.cwd,before),path.join(x.cwd,after));
+ x.write(after,'fn a(){}\n'.repeat(851));
+ assert.match(ratchet.audit(x.cwd,base,x.commit()).errors.join(' '),/SOURCE SIZE/);
+}));
+test('small renamed Rust file may grow within cap',()=>fixture(x=>{
  const before='aquilum-app/core/src/old.rs',after='aquilum-app/core/src/moved.rs';
  fs.renameSync(path.join(x.cwd,before),path.join(x.cwd,after));
  x.write(after,'fn a(){}\n'.repeat(4));
- assert.match(ratchet.audit(x.cwd,x.base,x.commit()).errors.join(' '),/SOURCE SIZE/);
+ assert.equal(ratchet.audit(x.cwd,x.base,x.commit()).errors.length,0);
 }));
-test('test-only Rust fixture is excluded',()=>fixture(x=>{
- x.write('aquilum-app/core/tests/regression.rs','fn run(){}\n'.repeat(900));
+test('moving an oversized test into production cannot inherit the test allowance',()=>fixture(x=>{
+ const before='aquilum-app/core/tests/old.rs',after='aquilum-app/core/src/moved.rs';
+ x.write(before,'fn a(){}\n'.repeat(900));const base=x.commit();
+ fs.renameSync(path.join(x.cwd,before),path.join(x.cwd,after));
+ assert.match(ratchet.audit(x.cwd,base,x.commit()).errors.join(' '),/NEW SOURCE.*>600/);
+}));
+test('generated or fixture Rust files remain exempt from size budgets',()=>fixture(x=>{
+ x.write('modules/a/src/generated/large.rs','fn run(){}\n'.repeat(1100));
+ x.write('aquilum-app/core/src/fixtures/large.rs','fn run(){}\n'.repeat(1100));
  assert.equal(ratchet.audit(x.cwd,x.base,x.commit()).errors.length,0);
 }));
 

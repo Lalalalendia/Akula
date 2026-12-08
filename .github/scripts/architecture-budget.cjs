@@ -40,9 +40,9 @@ function compare(path,before,after) {
   const now=after===null?null:metrics(after);
   const notes=[];
   if(now) {
-    if(old===null && now.lines>600) notes.push('New production module >600 lines');
-    if(old && now.lines>800 && now.lines-old.lines>=150) notes.push('Large module grew >=150 lines');
-    if(now.fanout>8 && now.fanout-(old?.fanout||0)>=2) notes.push('Outbound root-module breadth increased by >=2 above 8');
+    // Size warnings and hard caps belong to ci-file-ratchet.cjs.
+    if(now.fanout>5 && now.fanout>(old?.fanout||0))
+      notes.push('Outbound root-module breadth grew above 5'+(now.fanout>8?' (above 8: prioritize review)':''));
     if(now.exports>12 && now.exports-(old?.exports||0)>=3) notes.push('Public reexports increased by >=3 above 12');
     if(now.children>20 && now.children-(old?.children||0)>=3) notes.push('Child modules increased by >=3 above 20');
   }
@@ -73,7 +73,7 @@ function report(result) {
   lines.push('','### Review suggestions (non-blocking)');
   if(!result.notes.length) lines.push('No budget growth warnings.');
   else for(const note of result.notes.slice(0,30)) lines.push('- '+note.replace(/[\r\n]/g,' '));
-  lines.push('','Only own production code is counted. Tests/vendor/generated code is excluded. Root-module breadth is a heuristic from crate:: references, not a compiler dependency or call graph; no change fails CI due to its size.','');
+  lines.push('','Only own production code is counted. Tests/vendor/generated code is excluded. Root-module breadth is a heuristic from crate:: references, not a compiler dependency or call graph. These diagnostics are advisory; the separate CI file ratchet enforces size and workflow-consumer limits.','');
   return lines.join('\n');
 }
 function run(base,head,summary) {

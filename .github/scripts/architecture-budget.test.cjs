@@ -19,16 +19,19 @@ test('measures distinct outbound modules and reexports',()=>{
   assert.equal(m.children,1);
   assert.equal(m.lines,5);
 });
-test('preserves existing large files without warning',()=>{
+test('size diagnostics are delegated to the separate file ratchet',()=>{
   const base='fn a() {}\n'.repeat(850);
   assert.deepEqual(compare('a.rs',base,base).notes,[]);
-  assert.equal(compare('a.rs',base,base+'fn b() {}\n'.repeat(151)).notes.length,1);
-  assert.equal(compare('a.rs',null,'fn b() {}\n'.repeat(601)).notes.length,1);
+  assert.deepEqual(compare('a.rs',base,base+'fn b() {}\n'.repeat(151)).notes,[]);
+  assert.deepEqual(compare('a.rs',null,'fn b() {}\n'.repeat(601)).notes,[]);
 });
 test('warns on fanout growth, not fanout alone',()=>{
   const src=n=>Array.from({length:n},(_,i)=>'use crate::mod'+i+'::A;').join('\n');
   assert.equal(compare('a.rs',src(9),src(9)).notes.length,0);
-  assert.equal(compare('a.rs',src(8),src(10)).notes.length,1);
+  assert.equal(compare('a.rs',src(4),src(5)).notes.length,0);
+  assert.match(compare('a.rs',src(5),src(6)).notes[0],/above 5/);
+  assert.match(compare('a.rs',src(8),src(9)).notes[0],/above 8/);
+  assert.equal(compare('a.rs',src(9),src(8)).notes.length,0);
 });
 test('Cargo dependency counts exclude dev dependencies and deduplicate target sections',()=>{
   const s='[dependencies]\nserde=\"1\"\n[dev-dependencies]\ntempfile=\"3\"\n[target.\x27cfg(unix)\x27.dependencies]\nrustix=\"0.38\"\n';
