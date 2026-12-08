@@ -86,3 +86,28 @@ test('syntax analyzer changes trigger inventory; manual inventory and copy seman
   assert.equal(plan([],tree,true).inventory,true);
   assert.deepEqual(plan(parseDiff('C100\0modules/a/src/a.rs\0modules/a/src/c.rs\0'),[]).pairs,[['','modules/a/src/c.rs']]);
 });
+
+test('mixed analyzer and production edits cannot bypass delta length enforcement',()=>{
+  const {parseDiff,executionPlan}=require('./rust-syntax-budget.cjs');
+  const p='aquilum-app/core/src/a.rs',q='modules/a/src/b.rs';
+  const rows=parseDiff('M\0.github/tools/rust-syntax-budget/src/main.rs\0M\0'+p+'\0');
+  assert.deepEqual(executionPlan(rows,[p,q]),{changedTool:true,scans:[
+    {mode:'inventory',pairs:[['',p],['',q]]},
+    {mode:'delta',pairs:[[p,p]]}
+  ]});
+  assert.deepEqual(executionPlan(parseDiff('M\0'+p+'\0'),[]),{
+    changedTool:false,scans:[{mode:'delta',pairs:[[p,p]]}]
+  });
+  assert.deepEqual(executionPlan([],[],false).scans,[]);
+});
+test('failed analyzer writes diagnostic summary before propagating failure',()=>{
+  const {publishReport}=require('./rust-syntax-budget.cjs');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'akula-syntax-summary-'));
+  const summary=path.join(root,'summary.md');
+  try {
+    assert.throws(()=>publishReport({stdout:'Function length gate: HOLD\n',status:1},summary),/exit 1/);
+    assert.match(fs.readFileSync(summary,'utf8'),/Function length gate: HOLD/);
+    assert.doesNotThrow(()=>publishReport({stdout:'Function length gate: PASS\n',status:0},summary));
+    assert.match(fs.readFileSync(summary,'utf8'),/Function length gate: PASS/);
+  } finally {fs.rmSync(root,{recursive:true,force:true});}
+});

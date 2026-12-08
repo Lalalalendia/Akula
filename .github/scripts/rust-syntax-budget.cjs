@@ -1,5 +1,5 @@
 'use strict';
-const {execFileSync}=require('node:child_process');
+const {execFileSync,spawnSync}=require('node:child_process');
 const fs=require('node:fs');
 const path=require('node:path');
 const {sizeKind}=require('./ci-file-ratchet.cjs');
@@ -34,25 +34,45 @@ function plan(rows,tree,forceInventory=false){
  return {inventory,changedTool,pairs};
 }
 
+function executionPlan(rows,tree,forceInventory=false){
+ const selected=plan(rows,tree,forceInventory);
+ const scans=[];
+ if(selected.inventory&&selected.pairs.length)scans.push({mode:'inventory',pairs:selected.pairs});
+ // Tool+production changes must still pass the normal length comparison.
+ const delta=rows.filter(r=>r.to&&sizeKind(r.to)==='production')
+  .map(r=>[r.from&&sizeKind(r.from)==='production'?r.from:'',r.to]);
+ if(delta.length)scans.push({mode:'delta',pairs:delta});
+ return {changedTool:selected.changedTool,scans};
+}
+
+function publishReport(result,summary){
+ const report=result.stdout||'';
+ process.stdout.write(report);
+ if(summary)fs.appendFileSync(summary,'\n'+report+'\n');
+ if(result.error)throw result.error;
+ if(result.status!==0)throw Error('Rust syntax budget '+(result.signal||'exit '+result.status));
+}
+
 function run(base,head,summary,forceInventory=false){
  const rows=parseDiff(git('diff','--name-status','-z','--find-renames',base,head));
  const inventory=forceInventory||rows.some(r=>isTool(r.from)||isTool(r.to));
  const tree=inventory?git('ls-tree','-r','--name-only','-z',head).split('\0').filter(Boolean):[];
- const selected=plan(rows,tree,forceInventory);
- if(!selected.pairs.length){
+ const selected=executionPlan(rows,tree,forceInventory);
+ // Only the four lock-pinned parser crates; not the application workspace.
+ // Hosted Linux runners already have the stable Rust toolchain.
+ if(selected.changedTool)execFileSync('cargo',['+stable','test','--locked','--manifest-path',MANIFEST],{stdio:'inherit'});
+ if(!selected.scans.length){
   const message='Rust syntax budget: no owned production Rust paths changed.\n';
   process.stdout.write(message);
   if(summary)fs.appendFileSync(summary,message);
   return;
  }
- // Only the four lock-pinned parser crates; not the application workspace.
- // Hosted Linux runners already have the stable Rust toolchain.
- if(selected.changedTool)execFileSync('cargo',['+stable','test','--locked','--manifest-path',MANIFEST],{stdio:'inherit'});
- const input=selected.pairs.flatMap(x=>x).join('\0')+'\0';
- const report=execFileSync('cargo',['+stable','run','--quiet','--locked','--manifest-path',MANIFEST,
-  '--',base,head,selected.inventory?'inventory':'delta'],{input,encoding:'utf8',maxBuffer:8*1024*1024});
- process.stdout.write(report);
- if(summary)fs.appendFileSync(summary,'\n'+report+'\n');
+ for(const scan of selected.scans){
+  const input=scan.pairs.flatMap(x=>x).join('\0')+'\0';
+  const result=spawnSync('cargo',['+stable','run','--quiet','--locked','--manifest-path',MANIFEST,
+   '--',base,head,scan.mode],{input,encoding:'utf8',stdio:['pipe','pipe','inherit'],maxBuffer:8*1024*1024});
+  publishReport(result,summary);
+ }
 }
 if(require.main===module){
  const opts=Object.fromEntries(process.argv.slice(2).map(s=>{
@@ -64,4 +84,4 @@ if(require.main===module){
  if(!opts.base||!opts.head)throw Error('Missing --base or --head');
  run(opts.base,opts.head,opts.summary,opts.all);
 }
-module.exports={parseDiff,plan};
+module.exports={parseDiff,plan,executionPlan,publishReport};
