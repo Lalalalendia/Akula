@@ -85,34 +85,43 @@ impl App {
 
     fn on_preview_menu_choice(&mut self, root: &mut RenderRoot, choice: &MenuChoice,
         targets_len: usize, clicked: &Path, tab: Option<Uuid>) -> Option<Outcome> {
+        #[cfg(feature = "dicom-preview")]
+        if let Some(outcome) = self.on_dicom_menu_choice(root, choice, targets_len, clicked, tab) {
+            return Some(outcome);
+        }
         match choice {
-        #[cfg(feature = "dicom-preview")]
-        MenuChoice::Item(MENU_DICOM_OPEN) if tab.is_none() && targets_len == 1 && clicked.is_dir() => {
-            if self.open_dicom_external(root, clicked.to_path_buf()) {
-                return Some(Outcome { title: true, ..Outcome::default() });
+            MenuChoice::Item(MENU_PDF_PICK) if tab.is_none() && clicked.is_dir() => {
+                self.pick_pdf_file();
             }
-        }
-        #[cfg(feature = "dicom-preview")]
-        MenuChoice::Item(MENU_DICOM_PICK_FOLDER) if tab.is_none() && clicked.is_dir() => {
-            self.pick_dicom_source(true);
-        }
-        #[cfg(feature = "dicom-preview")]
-        MenuChoice::Item(MENU_DICOM_PICK_FILE) if tab.is_none() && clicked.is_dir() => {
-            self.pick_dicom_source(false);
-        }
-        #[cfg(feature = "dicom-preview")]
-        MenuChoice::Item(MENU_DICOM_FILE) if tab.is_none() && !clicked.is_dir() && crate::dicom::is_candidate(clicked) => {
-            if self.open_dicom_external(root, clicked.to_path_buf()) {
-                return Some(Outcome { title: true, ..Outcome::default() });
+            MenuChoice::Item(MENU_PDF_PREVIEW) if tab.is_none()
+                && targets_len == 1 && pdf_preview::is_pdf_path(clicked) => {
+                self.prompt_pdf_preview(root, clicked.to_path_buf());
             }
+            _ => return None,
         }
-        MenuChoice::Item(MENU_PDF_PICK) if tab.is_none() && clicked.is_dir() => {
-            self.pick_pdf_file();
-        }
-        MenuChoice::Item(MENU_PDF_PREVIEW) if tab.is_none()
-            && targets_len == 1 && pdf_preview::is_pdf_path(clicked) => {
-            self.prompt_pdf_preview(root, clicked.to_path_buf());
-        }
+        Some(Outcome::default())
+    }
+
+    #[cfg(feature = "dicom-preview")]
+    fn on_dicom_menu_choice(&mut self, root: &mut RenderRoot, choice: &MenuChoice,
+        targets_len: usize, clicked: &Path, tab: Option<Uuid>) -> Option<Outcome> {
+        match choice {
+            MenuChoice::Item(MENU_DICOM_OPEN) if tab.is_none() && targets_len == 1 && clicked.is_dir() => {
+                if self.open_dicom_external(root, clicked.to_path_buf()) {
+                    return Some(Outcome { title: true, ..Outcome::default() });
+                }
+            }
+            MenuChoice::Item(MENU_DICOM_PICK_FOLDER) if tab.is_none() && clicked.is_dir() => {
+                self.pick_dicom_source(true);
+            }
+            MenuChoice::Item(MENU_DICOM_PICK_FILE) if tab.is_none() && clicked.is_dir() => {
+                self.pick_dicom_source(false);
+            }
+            MenuChoice::Item(MENU_DICOM_FILE) if tab.is_none() && !clicked.is_dir() && crate::dicom::is_candidate(clicked) => {
+                if self.open_dicom_external(root, clicked.to_path_buf()) {
+                    return Some(Outcome { title: true, ..Outcome::default() });
+                }
+            }
             _ => return None,
         }
         Some(Outcome::default())
