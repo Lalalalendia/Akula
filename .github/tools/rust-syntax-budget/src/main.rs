@@ -1,4 +1,5 @@
 mod graph;
+mod length_gate;
 
 use quote::ToTokens;
 use std::collections::{BTreeMap, VecDeque};
@@ -207,6 +208,7 @@ struct Report {
     macros: usize,
     gaps: Vec<String>,
     candidates: Vec<Candidate>,
+    length_regressions: Vec<length_gate::Violation>,
 }
 
 struct Candidate {
@@ -228,6 +230,9 @@ impl Report {
     }
 
     fn add(&mut self, file: &str, rows: Vec<Metric>, baseline: Option<Vec<Metric>>) {
+        if let Some(before) = &baseline {
+            self.length_regressions.extend(length_gate::regressions(file, &rows, before));
+        }
         // None means the baseline could not be parsed, not that every
         // function is new. Count head metrics but do not claim a delta.
         let mut previous: Option<BTreeMap<String, VecDeque<Metric>>> =
@@ -254,8 +259,13 @@ impl Report {
         }
     }
 
-    fn print(mut self, files: usize, inventory: bool) {
-        println!("## Rust function syntax budget (advisory)");
+    fn blocked(&self, inventory: bool) -> bool {
+        !inventory && (!self.length_regressions.is_empty() || !self.gaps.is_empty())
+    }
+
+    fn print(mut self, files: usize, inventory: bool) -> bool {
+        let blocked = self.blocked(inventory);
+        println!("## Rust function syntax budget (length ratchet; complexity advisory)");
         println!("\nMode: {}.", if inventory { "full production inventory" } else { "changed production files" });
         println!("Parsed head files: {}/{}; functions: {}; opaque macro invocations: {}.",
             self.parsed, files, self.functions, self.macros);
@@ -288,11 +298,26 @@ impl Report {
                 println!("- {}", clean(gap));
             }
         }
+        if inventory {
+            println!("\nInventory is observational: existing function debt does not block this scan.");
+        } else {
+            println!("\n### Function length gate: {}", if blocked { "HOLD" } else { "PASS" });
+            println!("{} new or worsening over-100-line functions; {} comparison gaps.",
+                self.length_regressions.len(), self.gaps.len());
+            for v in self.length_regressions.iter().take(40) {
+                let before = v.before.map_or_else(|| "new".into(), |n| n.to_string());
+                println!("- {}:{} | {} | {} -> {} lines", clean(&v.file), v.line, clean(&v.name), before, v.after);
+            }
+            if self.length_regressions.len() > 40 {
+                println!("- {} additional violations", self.length_regressions.len() - 40);
+            }
+        }
         println!("\nUnexpanded macros and conditional compilation are not a semantic CFG. \
             The metric counts one plus if/loop branches, match alternatives/guards, \
             short-circuit boolean operators and question-mark exits. \
             Length is physical lines from the fn token to the closing brace. \
-            No numeric function budget blocks merging in this calibration phase.");
+            Complexity and coupling remain advisory; only new or worsening over-cap function length and delta parse gaps block.");
+        !blocked
     }
 }
 
@@ -335,8 +360,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         };
         report.add(new, rows, baseline);
     }
-    report.print(paths.len() / 2, inventory);
+    let passed = report.print(paths.len() / 2, inventory);
     if let Some(graph) = graph { graph.print(); }
+    if !passed {
+        return Err("Function length ratchet failed (see report above)".into());
+    }
     Ok(())
 }
 
@@ -403,5 +431,19 @@ mod tests {
         report.add("f.rs", vec![metric(150, 40)], None);
         assert_eq!(report.length_cap, 1);
         assert!(report.candidates.is_empty());
+        assert!(!report.blocked(false));
+        report.gaps.push("missing baseline".into());
+        assert!(report.blocked(false));
+        assert!(!report.blocked(true));
+    }
+
+    #[test]
+    fn length_blocks_delta_but_complexity_and_inventory_do_not() {
+        let mut report = Report::default();
+        report.add("f.rs", vec![metric(100, 99)], Some(Vec::new()));
+        assert!(!report.blocked(false));
+        report.add("g.rs", vec![metric(101, 1)], Some(Vec::new()));
+        assert!(report.blocked(false));
+        assert!(!report.blocked(true));
     }
 }

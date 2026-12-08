@@ -1,6 +1,6 @@
 # Akula architecture and CI budgets
 
-Status: **size and workflow fan-out limits enforced; architecture and runtime metrics advisory** (8 December 2026). All checks reuse existing CI lanes; no new required status check.
+Status: **file size, function length and workflow fan-out ratchets enforced; complexity, coupling and runtime metrics advisory** (9 December 2026). All checks reuse existing CI lanes; no new required status check.
 
 ## Verified initial observations
 
@@ -37,18 +37,18 @@ Metrics are intentionally heuristic. Parsing Rust source with regular expression
 
 Tests for this logic run on every PR in the stable `Main PR gate`. A malfunction in the check implementation can fail CI, but exceeding these advisory architecture budgets cannot. File-size and workflow fan-out violations are enforced by the separate ratchet above.
 
-## Rust function syntax audit (CI-ARCH-02 calibration)
+## Rust function syntax audit (CI-ARCH-02 / CI-ARCH-04 length ratchet)
 
 The isolated lock-pinned `syn` parser in `.github/tools/rust-syntax-budget` uses four crate versions already present in the application lockfile. It is not linked into Akula and does not change application dependencies. The existing architecture-budget CI summary invokes `rust-syntax-budget.cjs`; unrelated changes skip the Rust parser, ordinary production changes compare only changed Git objects, and parser-tool changes run the parser unit tests and a full owned production inventory. Run a manual inventory with `node .github/scripts/rust-syntax-budget.cjs --base=HEAD --head=HEAD --all`. No new workflow or runner.
 
 Function length counts physical lines from the `fn` token through the closing brace. Syntactic cyclomatic complexity counts one plus if/for/while/loop decisions, match alternatives and guards, short-circuit boolean operators, and question-mark exits. Named nested functions are independent; closure and async-block decisions count in their enclosing function. Free functions, inherent/trait implementations and trait default bodies are inspected. Separate test files, exact cfg(test) items and test-attributed functions are excluded. Inline macros are opaque and reported; conditional branches are not evaluated. This is a source syntax metric, not an expanded compiler CFG.
 
-| Metric | Review | Candidate hard cap |
+| Metric | Review | Hard limit for new/worsening debt |
 | --- | ---: | ---: |
 | Function length | >60 | >100 |
-| Syntactic complexity | >10 | >20 |
+| Syntactic complexity | >10 | None (>20 priority review) |
 
-Both are **advisory during calibration**. New or worsening above-threshold functions are candidates in delta mode; unchanged existing debt is not a new violation. Matching uses lexical scope/function name plus occurrence order for duplicates; rename pairs retain their base when detected by Git. Full inventory reports existing debt, and parse failures explicitly reduce coverage rather than counting as clean. The report lists up to 40 candidates and 25 parse gaps. A failed analyzer build or execution still fails the existing policy step. Do not enforce function metrics until real inventory and runtime cost have been reviewed.
+Function length is enforced in delta mode: new functions must be <=100 lines; an existing function above 100 may remain the same size or shrink but cannot grow while above the cap. Lexical scope/function name is the identity within a file; Git-detected file renames preserve the base. Duplicate lexical identities (e.g. cfg variants) compare descending length multisets so reordering alone does not block. This is a conservative shared pool; moving a function to another file or changing its lexical identity is treated as new. Complexity remains advisory and uses the original occurrence-based comparison. A changed head or base parse gap blocks delta validation; inventory is observational. Tool+production changes run both inventory and delta, so inventory cannot bypass the ratchet. The report is published before propagating a failed analyzer status. No waiver or runtime behavior change is introduced.
 
 ## Explicit root-module coupling (CI-ARCH-03 calibration)
 
@@ -75,6 +75,6 @@ No new workflow file or required branch status check is introduced for this moni
 
 ## After observation
 
-Collect at least 1-2 weeks of data, identify the slowest job steps and redundant builds, then decide which remaining advisory budgets deserve hard enforcement. Evaluate Rust syntax/semantic analysis for function size, cyclomatic complexity, fan-in, dependency fan-out and cycles; do not make heuristic text matching a blocking dependency-graph check. Do not claim reduced real-world runner cost until after-versus-before data is available.
+Collect at least 1-2 weeks of data, identify the slowest job steps and redundant builds, then decide which remaining advisory budgets deserve hard enforcement. Evaluate Rust syntax/semantic analysis for cyclomatic complexity, fan-in, dependency fan-out and cycles; do not make heuristic text matching a blocking dependency-graph check. Do not claim reduced real-world runner cost until after-versus-before data is available.
 
 The existing `Branch hygiene` push-on-main path filter also executes the read-only telemetry step after changes to the analyzer or hygiene workflow, to smoke-test authenticated GitHub Actions API access immediately after merge. No extra workflow is created.
