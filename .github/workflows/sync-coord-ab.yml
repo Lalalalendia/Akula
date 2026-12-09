@@ -8,6 +8,7 @@ on:
       - 'aquilum-app/core/src/sync/s3_transport/pack_probe.rs'
       - 'aquilum-app/core/src/sync/s3_transport/multipart.rs'
       - 'aquilum-app/core/src/sync/s3_transport/selective_snapshot.rs'
+      - 'aquilum-app/core/src/sync/s3_transport/selective_snapshot/**'
       - 'aquilum-app/core/src/sync/s3_manifest.rs'
       - 'aquilum-app/core/src/sync/s3_manifest_delta.rs'
       - 'docs/sync/coord-01-experiment.md'

@@ -192,6 +192,67 @@ impl AwsS3ProbeClient {
         max_generations: usize,
         preverified_history: Option<S3DeltaWalkPreview>,
     ) -> Result<S3CoordSelectivePacksPreview, S3CoordOfflineChainError> {
+        self.validate_selective_pack_request(scope, letters_oldest_first, max_generations)?;
+        let ns = self.bound_keyspace();
+        let anchor = journal.load(scope)
+            .map_err(S3CoordSidecarReadError::from)?
+            .ok_or(S3CoordSidecarReadError::MissingPreviousAnchor)?;
+        let old_head = anchor.pointer();
+        let (mut previous_manifest, mut prior_refs, mut known) = prepare_selective_cache(ns, &anchor, previous_pinned, previous_metadata)?;
+
+        let history = self.read_selective_history(scope, journal, &anchor, max_generations, preverified_history).await?;
+        let generations = selective_generation_count(&history, letters_oldest_first.len())?;
+        let mut dag = build_selective_dag(previous_metadata, prior_refs.len())?;
+
+        let mut previous_head = old_head.clone();
+        let mut total_new = Vec::new();
+        let mut packs = 0usize;
+        let mut pack_bytes = 0_u64;
+        let mut letter_bytes = 0_u64;
+        let mut downloaded_shards = 0usize;
+        let mut reused_shards = 0usize;
+        let mut checked_shard_bytes = 0_u64;
+        for (frame, digest) in history.verified_manifest_frames
+            .iter().rev().zip(letters_oldest_first)
+        {
+            let (current_head, manifest) = decode_selective_generation(ns, frame, &previous_head, &previous_manifest)?;
+            let new_refs = self.coord_selective_inventory(
+                &manifest, &mut known,
+                &mut downloaded_shards, &mut reused_shards,
+                &mut checked_shard_bytes,
+            ).await?;
+
+            let letter = self.read_budgeted_selective_letter(ns, digest, &mut letter_bytes).await?;
+            let coverage = letter.verify_shard_inventory_advisory(
+                ns, &previous_head, &previous_manifest, &prior_refs,
+                &current_head, &manifest, &new_refs,
+            ).map_err(S3CoordSidecarReadError::from)?;
+
+            let (verified, received) = self.verify_budgeted_selective_packs(&letter, &coverage.added_revision_ids, &mut dag, new_refs.len(), pack_bytes).await?;
+            pack_bytes += received;
+            packs += verified;
+            total_new.extend(coverage.added_revision_ids);
+            previous_head = current_head;
+            previous_manifest = manifest;
+            prior_refs = new_refs;
+        }
+        self.recheck_selective_chain_head(ns, &previous_head, &history).await?;
+        Ok(S3CoordSelectivePacksPreview {
+            from_generation: old_head.generation(),
+            to_generation: previous_head.generation(),
+            verified_generations: generations,
+            total_revisions: prior_refs.len(),
+            new_revision_ids: total_new,
+            verified_packs: packs,
+            checked_pack_bytes: pack_bytes,
+            downloaded_shards,
+            reused_shards,
+            checked_shard_bytes,
+            requires_full_apply_gate: true,
+        })
+    }
+
+    fn validate_selective_pack_request(&self, scope: &S3RemoteAnchorScope, letters_oldest_first: &[String], max_generations: usize) -> Result<(), S3CoordOfflineChainError> {
         if max_generations == 0
             || max_generations > S3ManifestDeltaLimits::default().max_frames
         {
@@ -214,32 +275,12 @@ impl AwsS3ProbeClient {
                 return Err(S3CoordOfflineChainError::InvalidChain);
             }
         }
-        let anchor = journal.load(scope)
-            .map_err(S3CoordSidecarReadError::from)?
-            .ok_or(S3CoordSidecarReadError::MissingPreviousAnchor)?;
-        let old_head = anchor.pointer();
-        let old_id = format!(
-            "{}:{}", old_head.manifest_id(), old_head.manifest_blake3(),
-        );
-        if previous_pinned.snapshot_id != old_id
-            || !previous_metadata.is_verified_for(ns.vault_id(), &old_id)
-            || blake3::hash(anchor.manifest_bytes()).to_hex().as_str()
-                != old_head.manifest_blake3()
-        {
-            return Err(S3CoordSidecarReadError::PreviousCacheNotPinned.into());
-        }
-        let mut previous_manifest = S3ManifestV1::decode(
-            ns, old_head.manifest_id(), anchor.manifest_bytes(),
-        ).map_err(S3CoordSidecarReadError::from)?;
-        let mut prior_refs = previous_pinned.references_for_coord_v2().to_vec();
-        let mut cache_refs: Vec<_> = previous_metadata.verified_entries()
-            .map(|(reference, _)| reference.clone()).collect();
-        cache_refs.sort_by_key(|reference| reference.revision_id);
-        if cache_refs != prior_refs {
-            return Err(S3CoordSidecarReadError::PreviousCacheNotPinned.into());
-        }
-        let mut known = old_verified_shards(ns, &previous_manifest, &prior_refs)?;
+        Ok(())
+    }
 
+    async fn read_selective_history(&self, scope: &S3RemoteAnchorScope, journal: &S3RemoteAnchorJournal, anchor: &crate::sync::S3RemoteAnchor, max_generations: usize, preverified_history: Option<S3DeltaWalkPreview>) -> Result<S3DeltaWalkPreview, S3CoordOfflineChainError> {
+        let ns = self.bound_keyspace();
+        let old_head = anchor.pointer();
         // Verify *all* immutable V1 predecessors and one stable final root,
         // before attempting to trust any letter or changed shard.
         let limits = S3ManifestDeltaLimits {
@@ -265,107 +306,50 @@ impl AwsS3ProbeClient {
             // independent bounded S3 ancestry walk.
             walk_s3_delta_from_saved_anchor(self, scope, journal, limits).await?
         };
-        let generations = match &history.outcome {
-            S3ManifestDeltaOutcome::Complete {
-                generations_traversed,
-                base: S3ManifestDeltaBase::VerifiedCheckpoint,
-                ..
-            } => *generations_traversed,
-            _ => return Err(S3CoordOfflineChainError::InvalidChain),
-        };
-        if generations != letters_oldest_first.len()
-            || history.verified_manifest_frames.len() != generations
-        {
-            return Err(S3CoordOfflineChainError::InvalidChain);
-        }
+        Ok(history)
+    }
 
-        let mut dag = RevisionDag::new();
-        for (_, json) in previous_metadata.verified_entries() {
-            let record: RevisionRecord = serde_json::from_slice(json)
-                .map_err(|_| S3CoordSidecarReadError::InvalidHistory)?;
-            dag.ingest(record)
-                .map_err(|_| S3CoordSidecarReadError::InvalidHistory)?;
+    async fn read_budgeted_selective_letter(&self, ns: &S3Keyspace, digest: &str, letter_bytes: &mut u64) -> Result<S3DeltaEnvelopeV2, S3CoordOfflineChainError> {
+        let key = ns.immutable_blob_key(digest)
+            .map_err(S3CoordSidecarReadError::from)?;
+        let raw = self.get_bounded(
+            &key, MAX_DELTA_ENVELOPE_BYTES as u64,
+        ).await.map_err(S3CoordSidecarReadError::from)?;
+        *letter_bytes = letter_bytes
+            .checked_add(raw.bytes.len() as u64)
+            .filter(|value| *value <= MAX_LONG_OFFLINE_LETTER_BYTES)
+            .ok_or(S3CoordOfflineChainError::ExceededOfflineBudget)?;
+        if raw.blake3 != digest {
+            return Err(S3CoordSidecarReadError::InvalidEnvelopeDigest.into());
         }
-        if dag.pending_len() != 0 || dag.active_len() != prior_refs.len() {
+        let letter = S3DeltaEnvelopeV2::decode(ns, &raw.bytes)
+            .map_err(S3CoordSidecarReadError::from)?;
+        Ok(letter)
+    }
+
+    async fn verify_budgeted_selective_packs(&self, letter: &S3DeltaEnvelopeV2, added_ids: &[RevisionId], dag: &mut RevisionDag, expected_count: usize, pack_bytes: u64) -> Result<(usize,u64), S3CoordOfflineChainError> {
+        let declared: u64 = letter.packs().iter()
+            .map(|pack| u64::from(pack.byte_length)).sum();
+        if pack_bytes.checked_add(declared)
+            .is_none_or(|sum| sum > MAX_OFFLINE_PACK_BYTES)
+        {
+            return Err(S3CoordOfflineChainError::ExceededOfflineBudget);
+        }
+        let expected: BTreeSet<_> = added_ids.iter()
+            .copied().collect();
+        let (verified, received) = self.verify_letter_packs(
+            letter, &expected, dag,
+        ).await.map_err(S3CoordOfflineChainError::from)?;
+        if received != declared || dag.pending_len() != 0
+            || dag.active_len() != expected_count
+        {
             return Err(S3CoordSidecarReadError::InvalidHistory.into());
         }
+        Ok((verified, received))
+    }
 
-        let mut previous_head = old_head.clone();
-        let mut total_new = Vec::new();
-        let mut packs = 0usize;
-        let mut pack_bytes = 0_u64;
-        let mut letter_bytes = 0_u64;
-        let mut downloaded_shards = 0usize;
-        let mut reused_shards = 0usize;
-        let mut checked_shard_bytes = 0_u64;
-        for (frame, digest) in history.verified_manifest_frames
-            .iter().rev().zip(letters_oldest_first)
-        {
-            let preliminary: S3ManifestV1 = serde_json::from_slice(frame)
-                .map_err(|_| S3CoordOfflineChainError::InvalidChain)?;
-            let manifest = S3ManifestV1::decode(
-                ns, preliminary.manifest_id, frame,
-            ).map_err(S3CoordSidecarReadError::from)?;
-            if !manifest.is_successor_of(
-                &previous_manifest, previous_head.manifest_blake3(),
-            ) {
-                return Err(S3CoordOfflineChainError::InvalidChain);
-            }
-            let manifest_hash = blake3::hash(frame).to_hex().to_string();
-            let current_head = S3HeadPointerV1::new(
-                ns, manifest.generation, manifest.manifest_id,
-                &manifest_hash, manifest.previous_manifest_id,
-            ).map_err(S3CoordSidecarReadError::from)?;
-            let new_refs = self.coord_selective_inventory(
-                &manifest, &mut known,
-                &mut downloaded_shards, &mut reused_shards,
-                &mut checked_shard_bytes,
-            ).await?;
-
-            let key = ns.immutable_blob_key(digest)
-                .map_err(S3CoordSidecarReadError::from)?;
-            let raw = self.get_bounded(
-                &key, MAX_DELTA_ENVELOPE_BYTES as u64,
-            ).await.map_err(S3CoordSidecarReadError::from)?;
-            letter_bytes = letter_bytes
-                .checked_add(raw.bytes.len() as u64)
-                .filter(|value| *value <= MAX_LONG_OFFLINE_LETTER_BYTES)
-                .ok_or(S3CoordOfflineChainError::ExceededOfflineBudget)?;
-            if raw.blake3 != *digest {
-                return Err(S3CoordSidecarReadError::InvalidEnvelopeDigest.into());
-            }
-            let letter = S3DeltaEnvelopeV2::decode(ns, &raw.bytes)
-                .map_err(S3CoordSidecarReadError::from)?;
-            let coverage = letter.verify_shard_inventory_advisory(
-                ns, &previous_head, &previous_manifest, &prior_refs,
-                &current_head, &manifest, &new_refs,
-            ).map_err(S3CoordSidecarReadError::from)?;
-
-            let declared: u64 = letter.packs().iter()
-                .map(|pack| u64::from(pack.byte_length)).sum();
-            if pack_bytes.checked_add(declared)
-                .is_none_or(|sum| sum > MAX_OFFLINE_PACK_BYTES)
-            {
-                return Err(S3CoordOfflineChainError::ExceededOfflineBudget);
-            }
-            let expected: BTreeSet<_> = coverage.added_revision_ids.iter()
-                .copied().collect();
-            let (verified, received) = self.verify_letter_packs(
-                &letter, &expected, &mut dag,
-            ).await.map_err(S3CoordOfflineChainError::from)?;
-            if received != declared || dag.pending_len() != 0
-                || dag.active_len() != new_refs.len()
-            {
-                return Err(S3CoordSidecarReadError::InvalidHistory.into());
-            }
-            pack_bytes += received;
-            packs += verified;
-            total_new.extend(coverage.added_revision_ids);
-            previous_head = current_head;
-            previous_manifest = manifest;
-            prior_refs = new_refs;
-        }
-        if previous_head != *history.observed_head.pointer() {
+    async fn recheck_selective_chain_head(&self, ns: &S3Keyspace, previous_head: &S3HeadPointerV1, history: &S3DeltaWalkPreview) -> Result<(), S3CoordOfflineChainError> {
+        if previous_head != history.observed_head.pointer() {
             return Err(S3CoordOfflineChainError::InvalidChain);
         }
         let after = self.get_bounded(
@@ -373,25 +357,89 @@ impl AwsS3ProbeClient {
         ).await.map_err(S3CoordSidecarReadError::from)?;
         let final_head = S3HeadPointerV1::decode(&after.bytes, ns)
             .map_err(S3CoordSidecarReadError::from)?;
-        if final_head != previous_head
+        if &final_head != previous_head
             || after.object.etag != history.observed_head.etag()
         {
             return Err(S3CoordOfflineChainError::HeadChangedDuringRead);
         }
-        Ok(S3CoordSelectivePacksPreview {
-            from_generation: old_head.generation(),
-            to_generation: previous_head.generation(),
-            verified_generations: generations,
-            total_revisions: prior_refs.len(),
-            new_revision_ids: total_new,
-            verified_packs: packs,
-            checked_pack_bytes: pack_bytes,
-            downloaded_shards,
-            reused_shards,
-            checked_shard_bytes,
-            requires_full_apply_gate: true,
-        })
+        Ok(())
     }
+}
+
+fn prepare_selective_cache(ns: &S3Keyspace, anchor: &crate::sync::S3RemoteAnchor, previous_pinned: &S3PinnedRevisionSnapshot, previous_metadata: &S3VerifiedRevisionMetadataStore) -> Result<(S3ManifestV1, Vec<S3RevisionRefV1>, KnownShards), S3CoordOfflineChainError> {
+    let old_head = anchor.pointer();
+    let old_id = format!(
+        "{}:{}", old_head.manifest_id(), old_head.manifest_blake3(),
+    );
+    if previous_pinned.snapshot_id != old_id
+        || !previous_metadata.is_verified_for(ns.vault_id(), &old_id)
+        || blake3::hash(anchor.manifest_bytes()).to_hex().as_str()
+            != old_head.manifest_blake3()
+    {
+        return Err(S3CoordSidecarReadError::PreviousCacheNotPinned.into());
+    }
+    let previous_manifest = S3ManifestV1::decode(
+        ns, old_head.manifest_id(), anchor.manifest_bytes(),
+    ).map_err(S3CoordSidecarReadError::from)?;
+    let prior_refs = previous_pinned.references_for_coord_v2().to_vec();
+    let mut cache_refs: Vec<_> = previous_metadata.verified_entries()
+        .map(|(reference, _)| reference.clone()).collect();
+    cache_refs.sort_by_key(|reference| reference.revision_id);
+    if cache_refs != prior_refs {
+        return Err(S3CoordSidecarReadError::PreviousCacheNotPinned.into());
+    }
+    let known = old_verified_shards(ns, &previous_manifest, &prior_refs)?;
+    Ok((previous_manifest, prior_refs, known))
+}
+
+fn selective_generation_count(history: &S3DeltaWalkPreview, letters: usize) -> Result<usize, S3CoordOfflineChainError> {
+    let generations = match &history.outcome {
+        S3ManifestDeltaOutcome::Complete {
+            generations_traversed,
+            base: S3ManifestDeltaBase::VerifiedCheckpoint,
+            ..
+        } => *generations_traversed,
+        _ => return Err(S3CoordOfflineChainError::InvalidChain),
+    };
+    if generations != letters
+        || history.verified_manifest_frames.len() != generations
+    {
+        return Err(S3CoordOfflineChainError::InvalidChain);
+    }
+    Ok(generations)
+}
+
+fn build_selective_dag(previous_metadata: &S3VerifiedRevisionMetadataStore, count: usize) -> Result<RevisionDag, S3CoordOfflineChainError> {
+    let mut dag = RevisionDag::new();
+    for (_, json) in previous_metadata.verified_entries() {
+        let record: RevisionRecord = serde_json::from_slice(json)
+            .map_err(|_| S3CoordSidecarReadError::InvalidHistory)?;
+        dag.ingest(record)
+            .map_err(|_| S3CoordSidecarReadError::InvalidHistory)?;
+    }
+    if dag.pending_len() != 0 || dag.active_len() != count {
+        return Err(S3CoordSidecarReadError::InvalidHistory.into());
+    }
+    Ok(dag)
+}
+
+fn decode_selective_generation(ns: &S3Keyspace, frame: &[u8], previous_head: &S3HeadPointerV1, previous_manifest: &S3ManifestV1) -> Result<(S3HeadPointerV1, S3ManifestV1), S3CoordOfflineChainError> {
+    let preliminary: S3ManifestV1 = serde_json::from_slice(frame)
+        .map_err(|_| S3CoordOfflineChainError::InvalidChain)?;
+    let manifest = S3ManifestV1::decode(
+        ns, preliminary.manifest_id, frame,
+    ).map_err(S3CoordSidecarReadError::from)?;
+    if !manifest.is_successor_of(
+        previous_manifest, previous_head.manifest_blake3(),
+    ) {
+        return Err(S3CoordOfflineChainError::InvalidChain);
+    }
+    let manifest_hash = blake3::hash(frame).to_hex().to_string();
+    let current_head = S3HeadPointerV1::new(
+        ns, manifest.generation, manifest.manifest_id,
+        &manifest_hash, manifest.previous_manifest_id,
+    ).map_err(S3CoordSidecarReadError::from)?;
+    Ok((current_head, manifest))
 }
 
 #[cfg(test)]

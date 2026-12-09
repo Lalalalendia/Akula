@@ -14,6 +14,8 @@
 //! fallback so an intermediate sibling/tombstone can never disappear unseen.
 //! No S3 ListObjectsV2, PUT, DELETE, GC or local filesystem mutation.
 
+mod verification;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
@@ -170,24 +172,7 @@ impl AwsS3ProbeClient {
         max_metadata_bytes: usize,
         limits: S3ManifestDeltaLimits,
     ) -> Result<S3SelectiveRevisionPreview, S3SelectiveReadError> {
-        // No network access until actual SDK transport matches scope and the
-        // cache is demonstrably from the previously persisted S3 root.
-        if !scope.matches_connection(self.bound_profile(), self.bound_keyspace()) {
-            return Err(S3SelectiveReadError::CacheDoesNotMatchDurableAnchor);
-        }
-        let anchor = journal.load(scope)?
-            .ok_or(S3SelectiveReadError::CacheDoesNotMatchDurableAnchor)?;
-        if !previously_pinned.is_verified_for(
-            self.keyspace.vault_id(), &snapshot_id(anchor.pointer()),
-        ) {
-            return Err(S3SelectiveReadError::CacheDoesNotMatchDurableAnchor);
-        }
-        if max_metadata_bytes == 0
-            || max_metadata_bytes > MAX_S3_REVISION_METADATA_CACHE_BYTES
-            || previously_pinned.total_bytes() > max_metadata_bytes
-        {
-            return Err(S3SelectiveReadError::Head(S3HeadError::SnapshotBudgetExceeded));
-        }
+        let anchor = self.validate_selective_anchor(scope, journal, previously_pinned, max_metadata_bytes)?;
 
         let delta = walk_s3_delta_from_saved_anchor(self, scope, journal, limits).await?;
         let remote = delta.observed_head.pointer();
@@ -214,30 +199,7 @@ impl AwsS3ProbeClient {
             _ => return Err(S3SelectiveReadError::VerifiedFullHistoryRequired),
         };
 
-        // The walker already checked stable root and exact parent chain.
-        // Pin the latest immutable root again and recheck it against the
-        // walker's head; the final root read after selective I/O catches races.
-        let raw = self.get_bounded(
-            &self.keyspace.immutable_manifest_key(remote.manifest_id()),
-            MAX_MANIFEST_BYTES as u64,
-        ).await?;
-        if raw.blake3 != remote.manifest_blake3() {
-            return Err(S3SelectiveReadError::Head(S3HeadError::IntegrityMismatch));
-        }
-        let manifest = S3ManifestV1::decode(
-            &self.keyspace, remote.manifest_id(), &raw.bytes,
-        ).map_err(S3HeadError::from)?;
-        if manifest.generation != remote.generation()
-            || (generations == 1
-                && (manifest.previous_manifest_id != Some(anchor.pointer().manifest_id())
-                    || manifest.previous_manifest_blake3.as_deref()
-                        != Some(anchor.pointer().manifest_blake3())))
-            || (generations > 1
-                && delta.verified_manifest_frames.first().map(|f| f.as_slice())
-                    != Some(raw.bytes.as_slice()))
-        {
-            return Err(S3SelectiveReadError::Head(S3HeadError::InvalidManifest));
-        }
+        let manifest = self.read_selective_manifest(remote, anchor.pointer(), generations, &delta.verified_manifest_frames).await?;
         let prior = S3ManifestV1::decode(
             &self.keyspace, anchor.pointer().manifest_id(), anchor.manifest_bytes(),
         ).map_err(S3HeadError::from)?;
@@ -256,138 +218,24 @@ impl AwsS3ProbeClient {
         let old_shards: BTreeMap<_,_> =
             prior.shards.iter().map(|r| (r.shard_id, r)).collect();
 
-        // Entire old cache previously passed canonical pin_revision_snapshot.
-        // Never re-fetch immutable unchanged blobs here; but do NOT produce
-        // a new "fully current/pinned" RemoteStore or File Gate authorization.
-        let mut known_blobs = old_blobs(previously_pinned)?;
-        let mut next = S3VerifiedRevisionMetadataStore::new(
-            self.keyspace.vault_id(), remote_id.clone(), max_metadata_bytes,
-        )?;
-        let mut seen = BTreeSet::new();
-        let mut reused_shards = 0;
-        let mut checked_new_shards = 0;
-        let mut reused_revisions = 0;
-        let mut fetched_revisions = 0;
-        let mut checked_blobs = 0;
-        let mut new_revision_ids = Vec::new();
+        let mut progress = verification::SelectiveProgress::new(previously_pinned, self.keyspace.vault_id(), remote_id.clone(), max_metadata_bytes)?;
 
         for shard_ref in &manifest.shards {
             let stable = old_shards.get(&shard_ref.shard_id)
                 .is_some_and(|old| *old == shard_ref);
             if stable {
-                let entries: Vec<_> = previously_pinned.verified_entries()
-                    .filter(|(reference, _)| {
-                        reference.revision_id >= shard_ref.first_revision
-                            && reference.revision_id <= shard_ref.last_revision
-                    })
-                    .collect();
-                if entries.len() != shard_ref.count as usize
-                    || entries.first().map(|(r,_)|r.revision_id)
-                        != Some(shard_ref.first_revision)
-                    || entries.last().map(|(r,_)|r.revision_id)
-                        != Some(shard_ref.last_revision)
-                {
-                    return Err(S3SelectiveReadError::Head(S3HeadError::InvalidManifest));
-                }
-                for (reference, json) in entries {
-                    next.accept(reference.clone(), json.to_vec())?;
-                    if !seen.insert(reference.revision_id) {
-                        return Err(S3SelectiveReadError::Head(S3HeadError::InvalidRevision));
-                    }
-                    reused_revisions += 1;
-                }
-                reused_shards += 1;
+                progress.reuse_shard(previously_pinned, shard_ref)?;
                 continue;
             }
 
-            // Rebuilt shards can contain old revisions and tombstones.
-            // Reuse old revision JSON only after matching its exact immutable
-            // reference, not by file path, timestamp or blob size.
-            checked_new_shards += 1;
-            let payload = self.get_bounded(
-                &self.keyspace.immutable_manifest_key(shard_ref.shard_id),
-                MAX_SHARD_BYTES as u64,
-            ).await?;
-            if payload.blake3 != shard_ref.shard_blake3 {
-                return Err(S3SelectiveReadError::Head(S3HeadError::IntegrityMismatch));
-            }
-            let shard = S3ManifestShardV1::decode(
-                &self.keyspace, shard_ref.shard_id, &payload.bytes,
-            ).map_err(S3HeadError::from)?;
-            check_shard_ref(&shard, shard_ref)?;
-            for reference in shard.revisions {
-                if !seen.insert(reference.revision_id) {
-                    return Err(S3SelectiveReadError::Head(S3HeadError::InvalidRevision));
-                }
-                if let Some(cached) = cached_or_new(previously_pinned, &reference)? {
-                    next.accept(reference, cached)?;
-                    reused_revisions += 1;
-                    continue;
-                }
-                let raw = self.get_bounded(
-                    &self.keyspace.immutable_revision_key(reference.revision_id),
-                    MAX_REVISION_BYTES,
-                ).await?;
-                if raw.blake3 != reference.revision_blake3 {
-                    return Err(S3SelectiveReadError::Head(S3HeadError::IntegrityMismatch));
-                }
-                next.accept(reference.clone(), raw.bytes.clone())?;
-
-                if let Some((hash, length)) = expected_blob(&reference, &raw.bytes)? {
-                    if let Some(old) = known_blobs.get(&hash) {
-                        if *old != length {
-                            return Err(S3SelectiveReadError::InconsistentContentLength);
-                        }
-                    } else {
-                        let key = self.keyspace.immutable_blob_key(&hash)
-                            .map_err(|_| S3SelectiveReadError::Head(S3HeadError::InvalidRevision))?;
-                        let checked = self.digest_stream_bounded(&key, length).await?;
-                        if checked.blake3 != hash || checked.object.byte_length != length {
-                            return Err(S3SelectiveReadError::Head(S3HeadError::IntegrityMismatch));
-                        }
-                        known_blobs.insert(hash, length);
-                        checked_blobs += 1;
-                    }
-                }
-                new_revision_ids.push(reference.revision_id);
-                fetched_revisions += 1;
-            }
+            progress.read_changed_shard(self, previously_pinned, shard_ref).await?;
         }
 
-        if next.len() != manifest.total_revisions as usize
-            || next.len() > MAX_REVISIONS
-        {
-            return Err(S3SelectiveReadError::Head(S3HeadError::InvalidManifest));
-        }
-        // Publication is append-only. Not just identical shard refs: every
-        // old revision, tombstone and both offline sibling heads MUST survive
-        // any changed/resharded representation, with exact immutable metadata.
-        for (reference, _) in previously_pinned.verified_entries() {
-            if !seen.contains(&reference.revision_id) {
-                return Err(S3SelectiveReadError::MissingPreviouslyVerifiedRevision);
-            }
-        }
-        next.validate_complete_dag()?;
+        progress.validate_complete(&manifest, previously_pinned)?;
 
-        let after = self.get_bounded(&self.keyspace.current_head_key(), 4096).await?;
-        let current = S3HeadPointerV1::decode(&after.bytes, &self.keyspace)
-            .map_err(|_| S3SelectiveReadError::Head(S3HeadError::InvalidManifest))?;
-        if current != *remote || after.object.etag != delta.observed_head.etag() {
-            return Err(S3SelectiveReadError::HeadChangedDuringVerification);
-        }
+        self.recheck_selective_snapshot_head(remote, delta.observed_head.etag()).await?;
 
-        new_revision_ids.sort_unstable();
-        Ok(S3SelectiveRevisionPreview {
-            remote_snapshot_id: remote_id,
-            total_revisions: next.len(),
-            reused_shards,
-            checked_new_shards,
-            reused_revision_json: reused_revisions,
-            downloaded_revision_json: fetched_revisions,
-            newly_verified_blobs: checked_blobs,
-            new_revision_ids,
-            requires_full_apply_gate: true,
-        })
+        Ok(progress.into_preview(remote_id))
     }
 }
 
