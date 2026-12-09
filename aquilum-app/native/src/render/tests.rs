@@ -304,3 +304,22 @@ fn benchmark_avx2_vs_sse4() {
         bench_simd_frames("rgba_image", &image, 800, 600, sse, avx, threads);
     }
 }
+
+
+#[test]
+fn unchanged_frame_skips_raster_and_full_repaint_keeps_pixels() {
+    let (layers, _) = root("Unicode and unchanged frame", 1.0).redraw();
+    let mut renderer = Renderer::new_fixed_for_test(0);
+    renderer.draw_frame(&layers, W, H, 1.0, BG, true).unwrap();
+    let first = renderer.frame_pixels().to_vec();
+    assert_eq!(renderer.last_stages.raster_pixels, u64::from(W) * u64::from(H));
+
+    renderer.draw_frame(&layers, W, H, 1.0, BG, false).unwrap();
+    assert_eq!(renderer.last_stages.raster_pixels, 0);
+    assert_eq!(renderer.last_stages.shifted_pixels, 0);
+    assert_eq!(renderer.frame_pixels(), first.as_slice());
+
+    renderer.draw_frame(&layers, W, H, 1.0, BG, true).unwrap();
+    assert_eq!(renderer.last_stages.raster_pixels, u64::from(W) * u64::from(H));
+    assert_eq!(renderer.frame_pixels(), first.as_slice());
+}

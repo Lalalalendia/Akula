@@ -43,22 +43,9 @@ impl Host {
                 return;
             }
             WindowEvent::RedrawRequested => self.expose_redraw(),
-            WindowEvent::DragEntered { id, .. } => {
-                use winit::data_transfer::TypeHint;
-                use winit::event_loop::DndAction;
-                let files = event_loop.data_transfer(id).is_ok_and(|data| data.has_type(&TypeHint::UriList));
-                let _ = event_loop.set_valid_dnd_actions(id, if files { &[DndAction::Copy] } else { &[] });
-            }
-            WindowEvent::DragPosition { position, .. } => self.drop_at = position.to_logical::<f64>(self.scale()),
-            WindowEvent::DragDropped { id, .. } => {
-                let _ = event_loop.fetch_data_transfer(id, &winit::data_transfer::TypeHint::UriList);
-            }
-            WindowEvent::DataTransferReceived { value, .. } => {
-                if let (Ok(paths), Some(root)) = (value.try_as_file_paths(), &mut self.root) {
-                    self.app.drop_files(root, &paths, masonry::kurbo::Point::new(self.drop_at.x, self.drop_at.y));
-                }
-                self.handle_signals(event_loop);
-            }
+            event @ (WindowEvent::DragEntered { .. } | WindowEvent::DragPosition { .. }
+                | WindowEvent::DragDropped { .. } | WindowEvent::DataTransferReceived { .. }) =>
+                self.on_drag_window_event(event_loop, event),
             WindowEvent::Occluded(occluded) => {
                 self.occluded = occluded;
                 if !occluded {
@@ -75,10 +62,48 @@ impl Host {
                 }
             }
             WindowEvent::Focused(focused) => self.expose_focus(focused),
+            event @ (WindowEvent::ModifiersChanged(_) | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::Ime(_) | WindowEvent::PointerEntered { .. } | WindowEvent::PointerLeft { .. }
+                | WindowEvent::PointerMoved { .. } | WindowEvent::PointerButton { .. }
+                | WindowEvent::PinchGesture { .. } | WindowEvent::MouseWheel { .. }) => {
+                if !self.on_input_window_event(&*window, event) {
+                    return;
+                }
+            }
+            _ => {}
+        }
+        self.handle_signals(event_loop);
+    }
+
+    fn on_drag_window_event(&mut self, event_loop: &dyn ActiveEventLoop, event: WindowEvent) {
+        match event {
+            WindowEvent::DragEntered { id, .. } => {
+                use winit::data_transfer::TypeHint;
+                use winit::event_loop::DndAction;
+                let files = event_loop.data_transfer(id).is_ok_and(|data| data.has_type(&TypeHint::UriList));
+                let _ = event_loop.set_valid_dnd_actions(id, if files { &[DndAction::Copy] } else { &[] });
+            }
+            WindowEvent::DragPosition { position, .. } => self.drop_at = position.to_logical::<f64>(self.scale()),
+            WindowEvent::DragDropped { id, .. } => {
+                let _ = event_loop.fetch_data_transfer(id, &winit::data_transfer::TypeHint::UriList);
+            }
+            WindowEvent::DataTransferReceived { value, .. } => {
+                if let (Ok(paths), Some(root)) = (value.try_as_file_paths(), &mut self.root) {
+                    self.app.drop_files(root, &paths, masonry::kurbo::Point::new(self.drop_at.x, self.drop_at.y));
+                }
+                self.handle_signals(event_loop);
+            }
+            _ => {}
+        }
+    }
+
+    // False preserves the original early exits which skip handle_signals.
+    fn on_input_window_event(&mut self, window: &dyn Window, event: WindowEvent) -> bool {
+        match event {
             WindowEvent::ModifiersChanged(m) => self.modifiers = masonry_modifiers(m.state()),
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => self.keyboard(event),
             WindowEvent::Ime(ime) => {
-                let Some(ime) = masonry_ime(ime) else { return };
+                let Some(ime) = masonry_ime(ime) else { return false };
                 self.text_event(TextEvent::Ime(ime));
             }
             WindowEvent::PointerEntered { .. } => self.pointer_event(PointerEvent::Enter(PRIMARY_MOUSE)),
@@ -90,23 +115,23 @@ impl Host {
                     && let Some(edge) = self.resize_edge
                 {
                     let _ = window.drag_resize_window(edge);
-                    return;
+                    return false;
                 }
                 self.pointer_button(state, position, button);
             }
             WindowEvent::PinchGesture { delta, .. } => self.pinch(delta),
             WindowEvent::MouseWheel { delta, .. } if (self.modifiers.ctrl() || self.modifiers.meta()) && !self.app.graph_shown() => {
-                let Some(up) = wheel_up(delta) else { return };
+                let Some(up) = wheel_up(delta) else { return false };
                 self.wheel_zoom(up);
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let Some(delta) = self.wheel_delta(delta) else { return };
+                let Some(delta) = self.wheel_delta(delta) else { return false };
                 let state = self.pointer_state();
                 self.pointer_event(PointerEvent::Scroll(PointerScrollEvent { pointer: PRIMARY_MOUSE, delta, state }));
             }
             _ => {}
         }
-        self.handle_signals(event_loop);
+        true
     }
 
     fn surface_resized(&mut self, window: &dyn Window, size: winit::dpi::PhysicalSize<u32>) {
