@@ -109,12 +109,7 @@ pub(super) fn stage_from_admin_fds(
     admin: &File,
     now_unix: u64,
 ) -> Result<(), FirstStageError> {
-    if rustix::process::geteuid().as_raw() != 0 {
-        return Err(RootEnrollmentError::NotRoot.into());
-    }
-    if !root_dir_ok(&trust.metadata()?, 0o700) || !root_dir_ok(&admin.metadata()?, 0o700) {
-        return Err(FirstStageError::UntrustedSource);
-    }
+    require_stage_admin_roots(trust, admin)?;
     flock(trust, FlockOperation::LockExclusive).map_err(syscall)?;
     let result = (|| {
         let policy = RootEnrolledV3::from_trust_fd(trust)?;
@@ -262,6 +257,16 @@ pub fn admin_stage_first_b1a_fixed_root_once() -> Result<(), FirstStageError> {
 
 #[cfg(test)]
 mod tests;
+
+fn require_stage_admin_roots(trust: &File, admin: &File) -> Result<(), FirstStageError> {
+    if rustix::process::geteuid().as_raw() != 0 {
+        return Err(RootEnrollmentError::NotRoot.into());
+    }
+    if !root_dir_ok(&trust.metadata()?, 0o700) || !root_dir_ok(&admin.metadata()?, 0o700) {
+        return Err(FirstStageError::UntrustedSource);
+    }
+    Ok(())
+}
 
 fn verify_and_publish_pending_stage(
     trust: &File,
