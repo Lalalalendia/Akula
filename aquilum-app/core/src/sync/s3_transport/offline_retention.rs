@@ -124,17 +124,7 @@ pub(super) async fn verify_offline_retention<R: BoundedReader>(
     let mut total_shard_refs = 0usize;
 
     for bytes in frames_newest_first.iter().rev() {
-        let raw: S3ManifestV1 = serde_json::from_slice(bytes)
-            .map_err(|_| invalid_manifest())?;
-        let next = S3ManifestV1::decode(ns, raw.manifest_id, bytes)
-            .map_err(S3HeadError::from)?;
-        if next.previous_manifest_id != Some(previous_root_id)
-            || next.previous_manifest_blake3.as_deref()
-                != Some(previous_root_hash.as_str())
-            || generation.checked_add(1) != Some(next.generation)
-        {
-            return Err(invalid_manifest());
-        }
+        let next = decode_retention_successor(ns, bytes, previous_root_id, &previous_root_hash, generation)?;
         total_shard_refs = total_shard_refs
             .checked_add(next.shards.len())
             .ok_or(S3SelectiveReadError::VerifiedFullHistoryRequired)?;
@@ -142,73 +132,7 @@ pub(super) async fn verify_offline_retention<R: BoundedReader>(
             return Err(S3SelectiveReadError::VerifiedFullHistoryRequired);
         }
 
-        let mut current_shards = BTreeMap::new();
-        let mut current_entries = BTreeMap::new();
-        for reference in &next.shards {
-            if let Some(earlier) = known_descriptors.get(&reference.shard_id) {
-                if earlier != reference {
-                    return Err(S3SelectiveReadError::ImmutableShardRewritten);
-                }
-            } else {
-                known_descriptors.insert(reference.shard_id, reference.clone());
-            }
-            let revisions = if let Some((prev_descriptor, refs)) =
-                previous_shards.get(&reference.shard_id)
-            {
-                if prev_descriptor != reference {
-                    return Err(S3SelectiveReadError::ImmutableShardRewritten);
-                }
-                refs.clone()
-            } else {
-                let key = ns.immutable_manifest_key(reference.shard_id);
-                let payload = reader.read_bounded(&key, MAX_SHARD_BYTES as u64).await
-                    .map_err(S3SelectiveReadError::Transport)?;
-                check_readback(&payload, MAX_SHARD_BYTES as u64)
-                    .map_err(|_| invalid_manifest())?;
-                if payload.blake3 != reference.shard_blake3 {
-                    return Err(S3SelectiveReadError::Head(S3HeadError::IntegrityMismatch));
-                }
-                downloaded_shard_bytes = downloaded_shard_bytes
-                    .checked_add(payload.bytes.len())
-                    .ok_or(S3SelectiveReadError::VerifiedFullHistoryRequired)?;
-                if downloaded_shard_bytes > MAX_ADDITIONAL_HISTORY_SHARD_BYTES {
-                    return Err(S3SelectiveReadError::VerifiedFullHistoryRequired);
-                }
-                let shard = S3ManifestShardV1::decode(
-                    ns, reference.shard_id, &payload.bytes,
-                ).map_err(S3HeadError::from)?;
-                verify_descriptor(&shard, reference)?;
-                shard.revisions
-            };
-            if revisions.len() != reference.count as usize
-                || revisions.first().map(|r|r.revision_id) != Some(reference.first_revision)
-                || revisions.last().map(|r|r.revision_id) != Some(reference.last_revision)
-            {
-                return Err(invalid_manifest());
-            }
-            for revision in &revisions {
-                if current_entries.insert(revision.revision_id, revision.clone()).is_some() {
-                    return Err(invalid_manifest());
-                }
-            }
-            if current_shards.insert(
-                reference.shard_id, (reference.clone(), revisions),
-            ).is_some() {
-                return Err(invalid_manifest());
-            }
-        }
-        if current_entries.len() != next.total_revisions as usize {
-            return Err(invalid_manifest());
-        }
-        for (id, old) in &previous_entries {
-            match current_entries.get(id) {
-                None => return Err(S3SelectiveReadError::MissingPreviouslyVerifiedRevision),
-                Some(new) if new != old => {
-                    return Err(S3SelectiveReadError::ImmutableRevisionRewritten);
-                }
-                _ => {}
-            }
-        }
+        let (current_shards, current_entries) = read_retention_generation(reader, ns, &next, &previous_shards, &previous_entries, &mut known_descriptors, &mut downloaded_shard_bytes).await?;
         previous_entries = current_entries;
         previous_shards = current_shards;
         generation = next.generation;
@@ -435,4 +359,103 @@ mod tests {
             &frames,S3ManifestDeltaLimits::default(),
         ).await.is_err());
     }
+}
+
+type RetentionShards = BTreeMap<OperationId, (S3ManifestShardRefV1, Vec<S3RevisionRefV1>)>;
+type RetentionEntries = BTreeMap<RevisionId, S3RevisionRefV1>;
+
+fn decode_retention_successor(ns: &S3Keyspace, bytes: &[u8], previous_root_id: OperationId, previous_root_hash: &str, generation: u64) -> Result<S3ManifestV1, S3SelectiveReadError> {
+    let raw: S3ManifestV1 = serde_json::from_slice(bytes)
+        .map_err(|_| invalid_manifest())?;
+    let next = S3ManifestV1::decode(ns, raw.manifest_id, bytes)
+        .map_err(S3HeadError::from)?;
+    if next.previous_manifest_id != Some(previous_root_id)
+        || next.previous_manifest_blake3.as_deref()
+            != Some(previous_root_hash)
+        || generation.checked_add(1) != Some(next.generation)
+    {
+        return Err(invalid_manifest());
+    }
+    Ok(next)
+}
+
+async fn read_retention_generation<R: BoundedReader>(reader: &R, ns: &S3Keyspace, next: &S3ManifestV1, previous_shards: &RetentionShards, previous_entries: &RetentionEntries, known_descriptors: &mut BTreeMap<OperationId, S3ManifestShardRefV1>, downloaded_shard_bytes: &mut usize) -> Result<(RetentionShards, RetentionEntries), S3SelectiveReadError> {
+    let mut current_shards = BTreeMap::new();
+    let mut current_entries = BTreeMap::new();
+    for reference in &next.shards {
+        if let Some(earlier) = known_descriptors.get(&reference.shard_id) {
+            if earlier != reference {
+                return Err(S3SelectiveReadError::ImmutableShardRewritten);
+            }
+        } else {
+            known_descriptors.insert(reference.shard_id, reference.clone());
+        }
+        let revisions = read_retention_shard(reader, ns, reference, previous_shards, downloaded_shard_bytes).await?;
+        if revisions.len() != reference.count as usize
+            || revisions.first().map(|r|r.revision_id) != Some(reference.first_revision)
+            || revisions.last().map(|r|r.revision_id) != Some(reference.last_revision)
+        {
+            return Err(invalid_manifest());
+        }
+        for revision in &revisions {
+            if current_entries.insert(revision.revision_id, revision.clone()).is_some() {
+                return Err(invalid_manifest());
+            }
+        }
+        if current_shards.insert(
+            reference.shard_id, (reference.clone(), revisions),
+        ).is_some() {
+            return Err(invalid_manifest());
+        }
+    }
+    verify_retained_entries(next, &current_entries, previous_entries)?;
+    Ok((current_shards, current_entries))
+}
+
+async fn read_retention_shard<R: BoundedReader>(reader: &R, ns: &S3Keyspace, reference: &S3ManifestShardRefV1, previous_shards: &RetentionShards, downloaded_shard_bytes: &mut usize) -> Result<Vec<S3RevisionRefV1>, S3SelectiveReadError> {
+    let revisions = if let Some((prev_descriptor, refs)) =
+        previous_shards.get(&reference.shard_id)
+    {
+        if prev_descriptor != reference {
+            return Err(S3SelectiveReadError::ImmutableShardRewritten);
+        }
+        refs.clone()
+    } else {
+        let key = ns.immutable_manifest_key(reference.shard_id);
+        let payload = reader.read_bounded(&key, MAX_SHARD_BYTES as u64).await
+            .map_err(S3SelectiveReadError::Transport)?;
+        check_readback(&payload, MAX_SHARD_BYTES as u64)
+            .map_err(|_| invalid_manifest())?;
+        if payload.blake3 != reference.shard_blake3 {
+            return Err(S3SelectiveReadError::Head(S3HeadError::IntegrityMismatch));
+        }
+        *downloaded_shard_bytes = (*downloaded_shard_bytes)
+            .checked_add(payload.bytes.len())
+            .ok_or(S3SelectiveReadError::VerifiedFullHistoryRequired)?;
+        if *downloaded_shard_bytes > MAX_ADDITIONAL_HISTORY_SHARD_BYTES {
+            return Err(S3SelectiveReadError::VerifiedFullHistoryRequired);
+        }
+        let shard = S3ManifestShardV1::decode(
+            ns, reference.shard_id, &payload.bytes,
+        ).map_err(S3HeadError::from)?;
+        verify_descriptor(&shard, reference)?;
+        shard.revisions
+    };
+    Ok(revisions)
+}
+
+fn verify_retained_entries(next: &S3ManifestV1, current_entries: &RetentionEntries, previous_entries: &RetentionEntries) -> Result<(), S3SelectiveReadError> {
+    if current_entries.len() != next.total_revisions as usize {
+        return Err(invalid_manifest());
+    }
+    for (id, old) in previous_entries {
+        match current_entries.get(id) {
+            None => return Err(S3SelectiveReadError::MissingPreviouslyVerifiedRevision),
+            Some(new) if new != old => {
+                return Err(S3SelectiveReadError::ImmutableRevisionRewritten);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }

@@ -62,6 +62,32 @@ mod unix {
                 std::io::Error::last_os_error().to_string()))}
         }
     }
+    fn write_verified_probe_stage(parent: &File, name: &str, updated: &[u8]) -> Result<(File,PinnedFileIdentity),ProbeError> {
+        let mut stage:File=openat(parent,name,OFlags::RDWR|OFlags::CREATE
+            |OFlags::EXCL|OFlags::NOFOLLOW|OFlags::CLOEXEC,
+            Mode::RUSR|Mode::WUSR)
+            .map(File::from).map_err(|e|ProbeError::Os(e.to_string()))?;
+        stage.write_all(updated).map_err(|e|ProbeError::Os(e.to_string()))?;
+        stage.sync_all().map_err(|e|ProbeError::Os(e.to_string()))?;
+        let new_id=file_id(&stage)?;
+        stage.rewind().map_err(|e|ProbeError::Os(e.to_string()))?;
+        let mut check=Vec::new();
+        (&mut stage).take(updated.len() as u64+1).read_to_end(&mut check)
+            .map_err(|e|ProbeError::Os(e.to_string()))?;
+        if check!=updated{return Err(ProbeError::Invalid);}
+        Ok((stage, new_id))
+    }
+
+    fn verify_probe_exchange(parent: &File, leaf: &str, name: &str, expected_id: PinnedFileIdentity, new_id: PinnedFileIdentity, parent_before: PinnedFileIdentity, original: &[u8], updated: &[u8]) -> Result<(),ProbeError> {
+        if read_child(parent,leaf,updated.len())
+              .map_err(|_|ProbeError::Ambiguous)?!=(new_id,updated.to_vec())
+            ||read_child(parent,name,original.len())
+              .map_err(|_|ProbeError::Ambiguous)?!=(expected_id,original.to_vec())
+            ||dir_id(parent).map_err(|_|ProbeError::Ambiguous)?!=parent_before
+        {return Err(ProbeError::Ambiguous);}
+        Ok(())
+    }
+
     pub(super) fn run(parent:&File,leaf:&str,op:OperationId,
         expected_id:PinnedFileIdentity,original:&[u8],updated:&[u8],
         before:impl FnOnce(),after:impl FnOnce())
@@ -74,18 +100,7 @@ mod unix {
             return Err(ProbeError::Invalid);
         }
         let name=format!(".akula-sync-test-swap-{op}");
-        let mut stage:File=openat(parent,name.as_str(),OFlags::RDWR|OFlags::CREATE
-            |OFlags::EXCL|OFlags::NOFOLLOW|OFlags::CLOEXEC,
-            Mode::RUSR|Mode::WUSR)
-            .map(File::from).map_err(|e|ProbeError::Os(e.to_string()))?;
-        stage.write_all(updated).map_err(|e|ProbeError::Os(e.to_string()))?;
-        stage.sync_all().map_err(|e|ProbeError::Os(e.to_string()))?;
-        let new_id=file_id(&stage)?;
-        stage.rewind().map_err(|e|ProbeError::Os(e.to_string()))?;
-        let mut check=Vec::new();
-        (&mut stage).take(updated.len() as u64+1).read_to_end(&mut check)
-            .map_err(|e|ProbeError::Os(e.to_string()))?;
-        if check!=updated{return Err(ProbeError::Invalid);}
+        let (_stage, new_id) = write_verified_probe_stage(parent, &name, updated)?;
         before();
         if dir_id(parent)?!=parent_before
             ||read_child(parent,leaf,original.len())?!=(expected_id,original.to_vec())
@@ -97,12 +112,7 @@ mod unix {
         // Even a syscall error is uncertain once the operation was attempted.
         swap(parent,&name,leaf).map_err(|_|ProbeError::Ambiguous)?;
         after(); // Hook for distinct panic/unwind AND real process-kill tests.
-        if read_child(parent,leaf,updated.len())
-              .map_err(|_|ProbeError::Ambiguous)?!=(new_id,updated.to_vec())
-            ||read_child(parent,&name,original.len())
-              .map_err(|_|ProbeError::Ambiguous)?!=(expected_id,original.to_vec())
-            ||dir_id(parent).map_err(|_|ProbeError::Ambiguous)?!=parent_before
-        {return Err(ProbeError::Ambiguous);}
+        verify_probe_exchange(parent, leaf, &name, expected_id, new_id, parent_before, original, updated)?;
         parent.sync_all().map_err(|_|ProbeError::Ambiguous)?;
         Ok(name) // informational only, no native receipt or baseline
     }

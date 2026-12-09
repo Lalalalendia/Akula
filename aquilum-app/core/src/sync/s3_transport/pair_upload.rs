@@ -97,27 +97,7 @@ impl AwsS3ProbeClient {
         let verified = self.materialize_verified_revision_metadata_store(
             MAX_REVISION_METADATA,
         ).await?.ok_or(S3PairUploadError::ForeignScope)?;
-        let mut references = Vec::new();
-        let mut previously_published = false;
-        for (reference, json) in verified.verified_entries() {
-            let known: RevisionRecord = serde_json::from_slice(json)
-                .map_err(|_| S3PairUploadError::Serialization)?;
-            if touches_path(&known, &relative) {
-                // Existing exact content is idempotent. A case alias,
-                // conflicting revision, tombstone, rename or edited content
-                // must HOLD rather than silently claim the file was sent.
-                let same = matches!(&known.operation,
-                    RevisionOperation::Content { path, blob_hash }
-                        if path == &relative && blob_hash == &first.content_hash
-                            && known.parents.is_empty());
-                if previously_published || !same {
-                    return Err(S3PairUploadError::ExistingPath);
-                }
-                previously_published = true;
-                continue;
-            }
-            references.push(reference.clone());
-        }
+        let (mut references, previously_published) = collect_pair_upload_references(&verified, &relative, &first.content_hash)?;
         if previously_published {
             let second = admission.read_closed_preflight(&relative, MAX_NEW_FILE_BYTES)?;
             if second.bytes != first.bytes || second.content_hash != first.content_hash {
@@ -125,24 +105,8 @@ impl AwsS3ProbeClient {
             }
             return Err(S3PairUploadError::AlreadyPublishedSame);
         }
-        // Every remote immutable blob name is a SHA-256-style-looking BLAKE3
-        // content address with exact readback, never a user-controlled path.
         let hash = first.content_hash.clone();
-        let blob_key = expected_keyspace.immutable_blob_key(&hash)
-            .map_err(|_| S3PairUploadError::DataMismatch)?;
-        let blob_write = self.put_conditionally(
-            &blob_key, &first.bytes, S3PutCondition::IfAbsent,
-        ).await;
-        match blob_write {
-            Ok(_) | Err(S3TransportError::CommitUncertain)
-                | Err(S3TransportError::PreconditionFailed) => {}
-            Err(error) => return Err(error.into()),
-        }
-        let published_blob = self.get_bounded(&blob_key, MAX_NEW_FILE_BYTES).await?;
-        if published_blob.bytes != first.bytes || published_blob.blake3 != hash {
-            return Err(S3PairUploadError::DataMismatch);
-        }
-
+        self.store_new_pair_blob(expected_keyspace, &hash, &first.bytes).await?;
         let record = RevisionRecord {
             id: RevisionId::new(),
             document_id: DocumentId::new(),
@@ -152,20 +116,7 @@ impl AwsS3ProbeClient {
                 blob_hash: hash.clone(),
             },
         };
-        let revision_json = serde_json::to_vec(&record)
-            .map_err(|_| S3PairUploadError::Serialization)?;
-        let revision_key = expected_keyspace.immutable_revision_key(record.id);
-        match self.put_conditionally(
-            &revision_key, &revision_json, S3PutCondition::IfAbsent,
-        ).await {
-            Ok(_) | Err(S3TransportError::CommitUncertain)
-                | Err(S3TransportError::PreconditionFailed) => {}
-            Err(error) => return Err(error.into()),
-        }
-        let stored = self.get_bounded(&revision_key, 64 * 1024).await?;
-        if stored.bytes != revision_json {
-            return Err(S3PairUploadError::DataMismatch);
-        }
+        let revision_json = self.store_new_pair_revision(expected_keyspace, &record).await?;
         references.push(S3RevisionRefV1 {
             revision_id: record.id,
             document_id: record.document_id,
@@ -177,27 +128,7 @@ impl AwsS3ProbeClient {
             return Err(S3PairUploadError::DataMismatch);
         }
 
-        let mut shards = Vec::new();
-        for chunk in references.chunks(128) {
-            let shard_id = OperationId::new();
-            let shard = S3ManifestShardV1::new(
-                expected_keyspace, shard_id, chunk.to_vec(),
-            )?;
-            self.store_manifest_object(shard_id, &shard.encode(expected_keyspace)?)
-                .await?;
-            shards.push(shard.reference(expected_keyspace)?);
-        }
-        let manifest_id = OperationId::new();
-        let old_digest = current.manifest.digest(expected_keyspace)?;
-        let generation = current.manifest.generation.checked_add(1)
-            .ok_or(S3PairUploadError::DataMismatch)?;
-        let manifest = S3ManifestV1::new(
-            expected_keyspace, manifest_id, generation,
-            Some((current.manifest.manifest_id, old_digest)), shards,
-        )?;
-        let manifest_hash = self.store_manifest_object(
-            manifest_id, &manifest.encode(expected_keyspace)?,
-        ).await?;
+        let (manifest_id, generation, manifest_hash) = self.store_new_pair_manifest(expected_keyspace, &current.manifest, &references).await?;
 
         // A locally changed source cannot be advertised as a stable version.
         // This second preflight is conservative (not a cross-process lease).
@@ -240,5 +171,97 @@ mod tests {
             },
         };
         assert!(touches_path(&record, &wanted));
+    }
+}
+
+fn collect_pair_upload_references(verified: &super::S3VerifiedRevisionMetadataStore, relative: &SyncRelativePath, content_hash: &str) -> Result<(Vec<S3RevisionRefV1>,bool), S3PairUploadError> {
+    let mut references = Vec::new();
+    let mut previously_published = false;
+    for (reference, json) in verified.verified_entries() {
+        let known: RevisionRecord = serde_json::from_slice(json)
+            .map_err(|_| S3PairUploadError::Serialization)?;
+        if touches_path(&known, relative) {
+            // Existing exact content is idempotent. A case alias,
+            // conflicting revision, tombstone, rename or edited content
+            // must HOLD rather than silently claim the file was sent.
+            let same = matches!(&known.operation,
+                RevisionOperation::Content { path, blob_hash }
+                    if path == relative && blob_hash == content_hash
+                        && known.parents.is_empty());
+            if previously_published || !same {
+                return Err(S3PairUploadError::ExistingPath);
+            }
+            previously_published = true;
+            continue;
+        }
+        references.push(reference.clone());
+    }
+    Ok((references, previously_published))
+}
+
+impl AwsS3ProbeClient {
+    async fn store_new_pair_blob(&self, expected_keyspace: &S3Keyspace, hash: &str, bytes: &[u8]) -> Result<(), S3PairUploadError> {
+        // Every remote immutable blob name is a SHA-256-style-looking BLAKE3
+        // content address with exact readback, never a user-controlled path.
+        let blob_key = expected_keyspace.immutable_blob_key(hash)
+            .map_err(|_| S3PairUploadError::DataMismatch)?;
+        let blob_write = self.put_conditionally(
+            &blob_key, bytes, S3PutCondition::IfAbsent,
+        ).await;
+        match blob_write {
+            Ok(_) | Err(S3TransportError::CommitUncertain)
+                | Err(S3TransportError::PreconditionFailed) => {}
+            Err(error) => return Err(error.into()),
+        }
+        let published_blob = self.get_bounded(&blob_key, MAX_NEW_FILE_BYTES).await?;
+        if published_blob.bytes != bytes || published_blob.blake3 != hash {
+            return Err(S3PairUploadError::DataMismatch);
+        }
+
+        Ok(())
+    }
+
+    async fn store_new_pair_revision(&self, expected_keyspace: &S3Keyspace, record: &RevisionRecord) -> Result<Vec<u8>, S3PairUploadError> {
+        let revision_json = serde_json::to_vec(record)
+            .map_err(|_| S3PairUploadError::Serialization)?;
+        let revision_key = expected_keyspace.immutable_revision_key(record.id);
+        match self.put_conditionally(
+            &revision_key, &revision_json, S3PutCondition::IfAbsent,
+        ).await {
+            Ok(_) | Err(S3TransportError::CommitUncertain)
+                | Err(S3TransportError::PreconditionFailed) => {}
+            Err(error) => return Err(error.into()),
+        }
+        let stored = self.get_bounded(&revision_key, 64 * 1024).await?;
+        if stored.bytes != revision_json {
+            return Err(S3PairUploadError::DataMismatch);
+        }
+        Ok(revision_json)
+    }
+
+    async fn store_new_pair_manifest(&self, expected_keyspace: &S3Keyspace, previous: &S3ManifestV1, references: &[S3RevisionRefV1]) -> Result<(OperationId,u64,String), S3PairUploadError> {
+        let mut shards = Vec::new();
+        for chunk in references.chunks(128) {
+            let shard_id = OperationId::new();
+            let shard = S3ManifestShardV1::new(
+                expected_keyspace, shard_id, chunk.to_vec(),
+            )?;
+            self.store_manifest_object(shard_id, &shard.encode(expected_keyspace)?)
+                .await?;
+            shards.push(shard.reference(expected_keyspace)?);
+        }
+        let manifest_id = OperationId::new();
+        let old_digest = previous.digest(expected_keyspace)?;
+        let generation = previous.generation.checked_add(1)
+            .ok_or(S3PairUploadError::DataMismatch)?;
+        let manifest = S3ManifestV1::new(
+            expected_keyspace, manifest_id, generation,
+            Some((previous.manifest_id, old_digest)), shards,
+        )?;
+        let manifest_hash = self.store_manifest_object(
+            manifest_id, &manifest.encode(expected_keyspace)?,
+        ).await?;
+
+        Ok((manifest_id, generation, manifest_hash))
     }
 }
