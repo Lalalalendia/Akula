@@ -83,20 +83,7 @@ pub fn plan_verified_s3_revision_replay(
         union.ingest(record.clone())?;
     }
     for revision_id in &remote_inventory.revisions {
-        let key = format!("revisions/{revision_id}");
-        let metadata = remote.head(&key)?;
-        let json = remote.read_bounded(&key, MAX_REVISION_JSON)?;
-        let digest = blake3::hash(&json).to_hex().to_string();
-        if metadata.id != key
-            || metadata.content_hash.as_deref() != Some(digest.as_str())
-            || metadata.revision != digest
-            || metadata.byte_length != json.len() as u64
-        { return Err(S3ReplanError::InvalidRemoteRevision); }
-        let record: RevisionRecord = serde_json::from_slice(&json)
-            .map_err(|_| S3ReplanError::InvalidRemoteRevision)?;
-        if record.id != *revision_id {
-            return Err(S3ReplanError::InvalidRemoteRevision);
-        }
+        let record = read_verified_revision(remote, *revision_id)?;
         documents.insert(record.document_id);
         union.ingest(record)?;
     }
@@ -119,6 +106,24 @@ pub fn plan_verified_s3_revision_replay(
         exchange,
         conflicting_heads,
     })
+}
+
+fn read_verified_revision(remote: &S3VerifiedRevisionMetadataStore, revision_id: RevisionId) -> Result<RevisionRecord, S3ReplanError> {
+    let key = format!("revisions/{revision_id}");
+    let metadata = remote.head(&key)?;
+    let json = remote.read_bounded(&key, MAX_REVISION_JSON)?;
+    let digest = blake3::hash(&json).to_hex().to_string();
+    if metadata.id != key
+        || metadata.content_hash.as_deref() != Some(digest.as_str())
+        || metadata.revision != digest
+        || metadata.byte_length != json.len() as u64
+    { return Err(S3ReplanError::InvalidRemoteRevision); }
+    let record: RevisionRecord = serde_json::from_slice(&json)
+        .map_err(|_| S3ReplanError::InvalidRemoteRevision)?;
+    if record.id != revision_id {
+        return Err(S3ReplanError::InvalidRemoteRevision);
+    }
+    Ok(record)
 }
 
 /// A caller-supplied S3VerifiedHead is not sufficient evidence unless its

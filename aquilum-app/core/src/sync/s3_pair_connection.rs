@@ -50,6 +50,11 @@ impl S3ConnectionProfile {
         {
             return Err(S3TransportError::InvalidProfile);
         }
+        self.validate_endpoint()?;
+        Ok(())
+    }
+
+    fn validate_endpoint(&self) -> Result<(), S3TransportError> {
         if let Some(endpoint) = &self.endpoint {
             let url = url::Url::parse(endpoint).map_err(|_| S3TransportError::UnsafeEndpoint)?;
             if url.host_str().is_none()

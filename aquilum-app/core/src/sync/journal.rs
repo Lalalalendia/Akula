@@ -307,15 +307,26 @@ fn read_operation(connection: &Connection, id: OperationId)
         return Err(JournalError::CorruptedRecord);
     }
     let phase = JournalPhase::parse(phase)?;
+    validate_phase_hashes(&intent, &phase, staged_hash.as_deref(), readback_hash.as_deref(), provider_revision.as_deref())?;
+    Ok(Some(JournalRecord { intent, phase, staged_hash, readback_hash, provider_revision }))
+}
+
+fn validate_phase_hashes(
+    intent: &OperationIntent,
+    phase: &JournalPhase,
+    staged_hash: Option<&str>,
+    readback_hash: Option<&str>,
+    provider_revision: Option<&str>,
+) -> JournalResult<()> {
     if (phase.db() >= JournalPhase::Staged.db()
-            && staged_hash.as_deref() != Some(intent.expected_content_hash.as_str()))
+            && staged_hash != Some(intent.expected_content_hash.as_str()))
         || (phase.db() >= JournalPhase::Verified.db()
-            && (readback_hash.as_deref() != Some(intent.expected_content_hash.as_str())
-                || provider_revision.as_deref().is_none_or(str::is_empty)))
+            && (readback_hash != Some(intent.expected_content_hash.as_str())
+                || provider_revision.is_none_or(str::is_empty)))
     {
         return Err(JournalError::CorruptedRecord);
     }
-    Ok(Some(JournalRecord { intent, phase, staged_hash, readback_hash, provider_revision }))
+    Ok(())
 }
 
 fn load_baseline(connection: &Connection, vault: VaultId, document: DocumentId)
