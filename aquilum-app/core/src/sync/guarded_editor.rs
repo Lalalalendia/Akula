@@ -4,6 +4,8 @@
 //! capability or sync overwrite/delete authorization. Other File Gate and
 //! direct HistoryService mutation routes are still outside this first slice.
 
+mod activation;
+
 use super::filegate_custody_identity::SqliteCustodyIdentityStore;
 use super::guarded_note_write::{save_existing_note_under_custody, GuardedNoteWriteError};
 use super::profile_binding::{RegisteredS3Binding, SqliteRegisteredS3Bindings};
@@ -121,16 +123,7 @@ pub(crate) fn activate_registered_s3_editor(
         .map_err(|error| refused(format!("invalid custody database: {error:?}")))?;
     let verified = custody.verify_registered_s3(&admission, &profiles, custody_scope)
         .map_err(|error| refused(format!("custody identity mismatch: {error:?}")))?;
-    if verified.workspace_id != binding.workspace_id || verified.vault_id != binding.vault_id {
-        return Err(refused("cooperative editor VaultId is not consistent"));
-    }
-    let config = ActiveEditorGuard {
-        root: admission.registered_root_path().to_path_buf(),
-        profile_db,
-        custody_db,
-        scope: fs::canonicalize(custody_scope)?,
-        binding,
-    };
+    let config = activation::verified_editor_config(&admission, profile_db, custody_db, custody_scope, binding, &verified)?;
     // DocumentHub writers hold sessions while waiting for File Gate. Arming
     // under PROCESS_FILE_MUTATIONS would invert that order and deadlock.
     // First reject existing buffers and install the fail-closed *prewrite*
@@ -148,18 +141,7 @@ pub(crate) fn activate_registered_s3_editor(
     let _file_gate_fence = core.file_mutation_guard()?;
     let mut registry = core.guarded_editors.lock()
         .map_err(|_| refused("cooperative editor registry poisoned"))?;
-    let mut already_active = false;
-    for previous in registry.iter() {
-        if previous.root.starts_with(&config.root) || config.root.starts_with(&previous.root) {
-            // Never switch an armed root to a different custody config in
-            // memory. Even an identical reactivation must re-prove the
-            // shared host enrollment, not return early on a cached flag.
-            if previous != &config {
-                return Err(refused("ambiguous or conflicting cooperative editor root"));
-            }
-            already_active = true;
-        }
-    }
+    let already_active = activation::check_editor_overlap(&registry, &config)?;
     // This must succeed BEFORE any guarded File Gate route becomes reachable.
     // In particular, it refuses activation with open CRDT editor sessions
     // or an unreadable v2 SQLite write-intent journal.
@@ -168,36 +150,7 @@ pub(crate) fn activate_registered_s3_editor(
         // use the SAME SQLite BEGIN IMMEDIATE epoch. Register globally FIRST
         // so another appdata cannot continue to view this root as unenrolled.
         // A subsequent failed local marker leaves global HOLD intact.
-        if core.requires_installed_host_epoch() {
-            use super::host_custody_registry::{HostCustodyRecord, PhysicalObjectId};
-            let record = HostCustodyRecord {
-                root_path: fs::canonicalize(&config.root)?
-                    .to_str().ok_or_else(|| refused("non-UTF8 shared host root"))?
-                    .to_owned(),
-                root_identity: PhysicalObjectId {
-                    device: verified.registered_root_volume,
-                    file: verified.registered_root_file,
-                },
-                vault_id: config.binding.vault_id,
-                profile_id: config.binding.profile_id.clone(),
-                custody_scope_path: fs::canonicalize(&config.scope)?
-                    .to_str().ok_or_else(|| refused("non-UTF8 shared custody scope"))?
-                    .to_owned(),
-                lock_identity: PhysicalObjectId {
-                    device: verified.lock_volume,
-                    file: verified.lock_file,
-                },
-            };
-            // The verified appdata binding already checked the OS lock and
-            // registered root; the durable host record must agree with it.
-            if record.root_identity.device != config.binding.local_root_device
-                || record.root_identity.file != config.binding.local_root_file
-                || record.vault_id != verified.vault_id
-            {
-                return Err(refused("host and S3 physical identity mismatch"));
-            }
-            core.enroll_installed_host_s3_participant(&record)?;
-        }
+        activation::enroll_host_editor(core, &config, &verified)?;
         // Holding both local barriers prevents in-flight primary/history
         // writes from crossing the local participant transition.
         core.documents.enroll_guarded_participant(

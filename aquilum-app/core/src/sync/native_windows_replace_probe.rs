@@ -6,6 +6,8 @@
 //! Uncertain results retain all names for operator inspection.
 #![cfg(all(test, windows))]
 
+mod steps;
+
 use super::{pinned_windows, OperationId, PinnedFileIdentity};
 use std::ffi::c_void;
 use std::fs::{self, File};
@@ -126,38 +128,12 @@ fn run(
 
     let stage_leaf = stage_name(op);
     let backup_leaf = backup_name(op);
-    // Do not overwrite an existing backup, even in a throwaway test directory.
-    if pinned_windows::open_optional_child(&root, &backup_leaf)
-        .map_err(io)?
-        .is_some()
-    {
-        return Err(ProbeError::Invalid);
-    }
-    let mut stage =
-        pinned_windows::create_stage_child(&root, &stage_leaf).map_err(io)?;
-    stage.write_all(updated).map_err(io)?;
-    stage.sync_all().map_err(io)?;
-    let staged_id = identity(&stage)?;
-    drop(stage);
+    let staged_id = steps::write_stage(&root, &stage_leaf, &backup_leaf, updated)?;
 
     // Controlled racing-writer injection. In production this gap cannot be
     // authorized by a pathname precheck alone.
     before();
-    let observed_root =
-        pinned_windows::open_root(root_path).map_err(io)?;
-    if pinned_windows::file_identity(&root).map_err(io)? != root_id
-        || pinned_windows::file_identity(&observed_root).map_err(io)? != root_id
-        || read_child(&root, leaf, original.len())?
-            != (expected_id, original.to_vec())
-        || read_child(&root, &stage_leaf, updated.len())?
-            != (staged_id, updated.to_vec())
-        || pinned_windows::open_optional_child(&root, &backup_leaf)
-            .map_err(io)?
-            .is_some()
-    {
-        return Err(ProbeError::Invalid);
-    }
-    drop(observed_root);
+    steps::verify_before_replace(root_path, &root, root_id, leaf, &stage_leaf, &backup_leaf, expected_id, staged_id, original, updated)?;
 
     let dest_path = root_path.join(leaf);
     let stage_path = root_path.join(&stage_leaf);
@@ -188,23 +164,7 @@ fn run(
     }
 
     after(); // Panic/lost-ACK test hook; not a power-cut or persisted receipt.
-    let dest = read_child(&root, leaf, updated.len())
-        .map_err(|e| ProbeError::Ambiguous(format!("new-name audit: {e:?}")))?;
-    let backup = read_child(&root, &backup_leaf, original.len())
-        .map_err(|e| ProbeError::Ambiguous(format!("backup audit: {e:?}")))?;
-    if dest != (staged_id, updated.to_vec())
-        || backup != (expected_id, original.to_vec())
-        || pinned_windows::open_optional_child(&root, &stage_leaf)
-            .map_err(|e| ProbeError::Ambiguous(format!("stage audit: {e:?}")))?
-            .is_some()
-        || pinned_windows::file_identity(&root)
-            .map_err(|e| ProbeError::Ambiguous(format!("root audit: {e:?}")))?
-            != root_id
-    {
-        return Err(ProbeError::Ambiguous(
-            "postflight identity or byte mismatch".into(),
-        ));
-    }
+    steps::verify_after_replace(&root, root_id, leaf, &stage_leaf, &backup_leaf, expected_id, staged_id, original, updated)?;
 
     // Stage had File::sync_all before publication. Windows offers no proven
     // portable parent-directory fsync here. Do NOT mint a native receipt.
