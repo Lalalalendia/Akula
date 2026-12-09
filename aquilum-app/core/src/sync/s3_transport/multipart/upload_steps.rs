@@ -1,6 +1,5 @@
 //! Private multipart phases; durable intent and recovery ordering are retained.
 use super::*;
-use aws_sdk_s3::error::ProvideErrorMetadata;
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 

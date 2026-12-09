@@ -10,7 +10,6 @@ mod upload_steps;
 
 use super::{classify, AwsS3ProbeClient, S3ObservedObject, S3PutCondition, S3TransportError};
 use crate::sync::OperationId;
-#[cfg(test)]
 use aws_sdk_s3::error::ProvideErrorMetadata;
 #[cfg(test)]
 use aws_sdk_s3::primitives::ByteStream;
