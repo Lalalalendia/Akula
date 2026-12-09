@@ -144,23 +144,7 @@ pub(super) fn stage_from_admin_fds(
         node.sync_all()?;
         drop(node);
         pending.sync_all()?;
-        // Verify the copied bytes, not only the original source FD.
-        let staged = verify_root_staged_dir(&pending, &anchor, now_unix)?;
-        if staged.receipt.byte_length != approval.package_size {
-            return Err(FirstReleaseError::InvalidApproval.into());
-        }
-        staged.valid_at(now_unix)?;
-        drop(staged);
-        renameat_with(
-            trust,
-            STAGE_PENDING,
-            trust,
-            FIRST_RELEASE_STAGE,
-            RenameFlags::NOREPLACE,
-        )
-        .map_err(syscall)?;
-        trust.sync_all()?;
-        verify_published_stage(trust, &anchor, approval.package_size, now_unix)?;
+        verify_and_publish_pending_stage(trust, &pending, &anchor, approval.package_size, now_unix)?;
         Ok(())
     })();
     flock(trust, FlockOperation::Unlock).map_err(syscall)?;
@@ -278,3 +262,30 @@ pub fn admin_stage_first_b1a_fixed_root_once() -> Result<(), FirstStageError> {
 
 #[cfg(test)]
 mod tests;
+
+fn verify_and_publish_pending_stage(
+    trust: &File,
+    pending: &File,
+    anchor: &RootPinnedReleaseTrust,
+    package_size: u64,
+    now_unix: u64,
+) -> Result<(), FirstStageError> {
+    // Verify the copied bytes, not only the original source FD.
+    let staged = verify_root_staged_dir(pending, anchor, now_unix)?;
+    if staged.receipt.byte_length != package_size {
+        return Err(FirstReleaseError::InvalidApproval.into());
+    }
+    staged.valid_at(now_unix)?;
+    drop(staged);
+    renameat_with(
+        trust,
+        STAGE_PENDING,
+        trust,
+        FIRST_RELEASE_STAGE,
+        RenameFlags::NOREPLACE,
+    )
+    .map_err(syscall)?;
+    trust.sync_all()?;
+    verify_published_stage(trust, anchor, package_size, now_unix)?;
+    Ok(())
+}

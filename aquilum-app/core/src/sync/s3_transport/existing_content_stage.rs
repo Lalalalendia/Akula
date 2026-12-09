@@ -112,15 +112,7 @@ impl AwsS3ProbeClient {
         let old = require_existing_baseline(
             self, verified, admission, bindings, journal, &intent,
         )?;
-        // The complete verified manifest carries the immutable declared
-        // size. Require an exact size, rather than trusting only the later
-        // S3 Content-Length; reject over-budget before a network download.
-        let declared_bytes = verified.cached_revision(intent.revision_id)
-            .and_then(|(reference, _)| reference.blob_bytes)
-            .ok_or(E::DeclaredSizeMismatch)?;
-        if declared_bytes > max_blob_bytes {
-            return Err(E::InvalidBudget);
-        }
+        let declared_bytes = declared_existing_blob_size(verified, &intent, max_blob_bytes)?;
         let head_before = self.core_stage_current_head(verified).await?;
         let payload = self.get_immutable_blob_for_core_stage(
             &intent.expected_content_hash, max_blob_bytes,
@@ -484,4 +476,22 @@ fn persist_existing_staged(
     }
     journal.mark_staged(intent.operation_id, bytes)?;
     Ok((phase, hash))
+}
+
+fn declared_existing_blob_size(
+    verified: &S3VerifiedRevisionMetadataStore,
+    intent: &OperationIntent,
+    max_blob_bytes: u64,
+) -> Result<u64, S3ExistingStageError> {
+    use S3ExistingStageError as E;
+    // The complete verified manifest carries the immutable declared
+    // size. Require an exact size, rather than trusting only the later
+    // S3 Content-Length; reject over-budget before a network download.
+    let declared_bytes = verified.cached_revision(intent.revision_id)
+        .and_then(|(reference, _)| reference.blob_bytes)
+        .ok_or(E::DeclaredSizeMismatch)?;
+    if declared_bytes > max_blob_bytes {
+        return Err(E::InvalidBudget);
+    }
+    Ok(declared_bytes)
 }

@@ -99,10 +99,7 @@ impl AwsS3ProbeClient {
         ).await?.ok_or(S3PairUploadError::ForeignScope)?;
         let (mut references, previously_published) = collect_pair_upload_references(&verified, &relative, &first.content_hash)?;
         if previously_published {
-            let second = admission.read_closed_preflight(&relative, MAX_NEW_FILE_BYTES)?;
-            if second.bytes != first.bytes || second.content_hash != first.content_hash {
-                return Err(S3PairUploadError::ChangedLocalFile);
-            }
+            require_unchanged_pair_file(&admission, &relative, &first)?;
             return Err(S3PairUploadError::AlreadyPublishedSame);
         }
         let hash = first.content_hash.clone();
@@ -132,10 +129,7 @@ impl AwsS3ProbeClient {
 
         // A locally changed source cannot be advertised as a stable version.
         // This second preflight is conservative (not a cross-process lease).
-        let fresh = admission.read_closed_preflight(&relative, MAX_NEW_FILE_BYTES)?;
-        if fresh.content_hash != first.content_hash || fresh.bytes != first.bytes {
-            return Err(S3PairUploadError::ChangedLocalFile);
-        }
+        require_unchanged_pair_file(&admission, &relative, &first)?;
         let pointer = S3HeadPointerV1::new(
             expected_keyspace, generation, manifest_id,
             &manifest_hash, Some(current.manifest.manifest_id),
@@ -264,4 +258,16 @@ impl AwsS3ProbeClient {
 
         Ok((manifest_id, generation, manifest_hash))
     }
+}
+
+fn require_unchanged_pair_file(
+    admission: &RegisteredReadAdmission<'_>,
+    relative: &SyncRelativePath,
+    first: &crate::sync::LocalFileSnapshot,
+) -> Result<(), S3PairUploadError> {
+    let second = admission.read_closed_preflight(relative, MAX_NEW_FILE_BYTES)?;
+    if second.bytes != first.bytes || second.content_hash != first.content_hash {
+        return Err(S3PairUploadError::ChangedLocalFile);
+    }
+    Ok(())
 }

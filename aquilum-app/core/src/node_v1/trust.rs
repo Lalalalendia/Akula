@@ -112,15 +112,7 @@ impl RootTrust {
         let bytes = read_policy_bytes(&dir, owner_uid)?;
         let policy: PolicyFile = serde_json::from_slice(&bytes)
             .map_err(|_| NodeV1Error::Hold("invalid owner policy"))?;
-        if policy.version != 3 || policy.node_public != node_public
-            || policy.iroh_endpoint_public == [0; 32]
-            || node_public == [0; 32] || policy.owner_public == [0; 32]
-            || policy.vault_id.as_uuid().is_nil() || policy.grant_epoch == 0
-            || policy.roster_digest == [0; 32] || policy.grant_digest == [0; 32]
-            || policy.put_grant_digest == [0; 32]
-        {
-            return Err(NodeV1Error::Hold("owner policy does not bind this Node"));
-        }
+        validate_owner_policy(&policy, node_public)?;
         let digest = *blake3::hash(&bytes).as_bytes();
         Ok(Self { parent: parent.to_path_buf(), owner_uid, policy, digest })
     }
@@ -203,3 +195,16 @@ fn read_policy_bytes(dir: &File, owner_uid: u32) -> Result<Vec<u8>, NodeV1Error>
 mod tests;
 #[cfg(test)]
 mod put_tests;
+
+fn validate_owner_policy(policy: &PolicyFile, node_public: [u8; 32]) -> Result<(), NodeV1Error> {
+    if policy.version != 3 || policy.node_public != node_public
+        || policy.iroh_endpoint_public == [0; 32]
+        || node_public == [0; 32] || policy.owner_public == [0; 32]
+        || policy.vault_id.as_uuid().is_nil() || policy.grant_epoch == 0
+        || policy.roster_digest == [0; 32] || policy.grant_digest == [0; 32]
+        || policy.put_grant_digest == [0; 32]
+    {
+        return Err(NodeV1Error::Hold("owner policy does not bind this Node"));
+    }
+    Ok(())
+}

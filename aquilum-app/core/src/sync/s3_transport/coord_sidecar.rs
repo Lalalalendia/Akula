@@ -104,24 +104,7 @@ impl AwsS3ProbeClient {
         let anchor = journal.load(scope)?
             .ok_or(S3CoordSidecarReadError::MissingPreviousAnchor)?;
         let old_head = anchor.pointer();
-        let expected_old_snapshot = format!(
-            "{}:{}", old_head.manifest_id(), old_head.manifest_blake3(),
-        );
-        if previous_pinned.snapshot_id != expected_old_snapshot
-            || !previous_metadata.is_verified_for(
-                keyspace.vault_id(), &expected_old_snapshot,
-            )
-        {
-            return Err(S3CoordSidecarReadError::PreviousCacheNotPinned);
-        }
-        if blake3::hash(anchor.manifest_bytes()).to_hex().as_str()
-            != old_head.manifest_blake3()
-        {
-            return Err(S3CoordSidecarReadError::InvalidHistory);
-        }
-        let old_manifest = S3ManifestV1::decode(
-            keyspace, old_head.manifest_id(), anchor.manifest_bytes(),
-        )?;
+        let old_manifest = decode_previous_sidecar_anchor(keyspace, &anchor, previous_pinned, previous_metadata)?;
 
         // This intentionally verifies the currently available *entire* V1
         // snapshot and history; a sidecar never substitutes a verified head.
@@ -239,4 +222,32 @@ impl AwsS3ProbeClient {
         }
         Ok(())
     }
+}
+
+fn decode_previous_sidecar_anchor(
+    keyspace: &crate::sync::S3Keyspace,
+    anchor: &crate::sync::S3RemoteAnchor,
+    previous_pinned: &S3PinnedRevisionSnapshot,
+    previous_metadata: &S3VerifiedRevisionMetadataStore,
+) -> Result<S3ManifestV1, S3CoordSidecarReadError> {
+    let old_head = anchor.pointer();
+    let expected_old_snapshot = format!(
+        "{}:{}", old_head.manifest_id(), old_head.manifest_blake3(),
+    );
+    if previous_pinned.snapshot_id != expected_old_snapshot
+        || !previous_metadata.is_verified_for(
+            keyspace.vault_id(), &expected_old_snapshot,
+        )
+    {
+        return Err(S3CoordSidecarReadError::PreviousCacheNotPinned);
+    }
+    if blake3::hash(anchor.manifest_bytes()).to_hex().as_str()
+        != old_head.manifest_blake3()
+    {
+        return Err(S3CoordSidecarReadError::InvalidHistory);
+    }
+    let old_manifest = S3ManifestV1::decode(
+        keyspace, old_head.manifest_id(), anchor.manifest_bytes(),
+    )?;
+    Ok(old_manifest)
 }
