@@ -407,6 +407,27 @@ fn identified_snapshot(bytes: Vec<u8>, identity: Option<PinnedFileIdentity>) -> 
 mod tests {
     use super::*;
 
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn exact_bound_preserves_hash_and_rejects_nonexclusive_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("note.md");
+        let bytes = b"bounded bytes";
+        std::fs::write(&file, bytes).unwrap();
+        let reader = PinnedReadOnlyRoot::open(temp.path()).unwrap();
+        let relative = SyncRelativePath::parse("note.md").unwrap();
+        let read = reader.read_identified_bounded(&relative, bytes.len() as u64).unwrap();
+        assert!(read.identity.is_some());
+        assert_eq!(read.snapshot.bytes, bytes);
+        assert_eq!(read.snapshot.content_hash, blake3::hash(bytes).to_hex().to_string());
+        assert!(matches!(reader.read_identified_bounded(&relative, bytes.len() as u64 - 1),
+            Err(VaultPortError::PermissionDenied)));
+        std::fs::hard_link(&file, temp.path().join("alias.md")).unwrap();
+        assert!(matches!(reader.read_identified_bounded(&relative, bytes.len() as u64),
+            Err(VaultPortError::UnsafePath)));
+        assert_eq!(reader.read_bounded(&relative, bytes.len() as u64).unwrap().bytes, bytes);
+    }
+
     #[cfg(unix)]
     #[test]
     fn pins_the_original_root_even_after_its_path_is_replaced() {
