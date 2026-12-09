@@ -9,70 +9,94 @@ use super::span;
 use super::value::Value;
 
 pub fn call(name: &str, arguments: Vec<Value>) -> Result<Value, String> {
+    // Operations which consume their arguments keep ownership of the original
+    // vector. The remaining groups borrow it and never clone for dispatch.
     match name {
         "link" => values::link(arguments),
         "default" => Ok(values::default(arguments)),
         "choice" => Ok(values::choice(arguments)),
         "object" => Ok(values::object(arguments)),
-        "typeof" => Ok(Value::Text(values::type_name(first(&arguments)).to_owned())),
+        "list" => Ok(Value::List(arguments)),
+        other => call_text(other, &arguments)
+            .or_else(|| call_number(other, &arguments))
+            .or_else(|| call_list(other, &arguments))
+            .or_else(|| call_temporal(other, &arguments))
+            .ok_or_else(|| format!("Нет функции «{other}»: есть {}", available())),
+    }
+}
 
-        "length" => Ok(Value::Number(text::length(first(&arguments)) as f64)),
-        "contains" => Ok(Value::Bool(text::contains(&arguments))),
-        "containsword" => Ok(Value::Bool(text::contains_word(&arguments))),
-        "lower" => Ok(text::text_of(first(&arguments), |value| value.to_lowercase())),
-        "upper" => Ok(text::text_of(first(&arguments), |value| value.to_uppercase())),
-        "join" => Ok(text::join(&arguments)),
-        "split" => Ok(text::split(&arguments)),
-        "replace" => Ok(text::replace(&arguments)),
-        "substring" => Ok(text::substring(&arguments)),
-        "startswith" => Ok(text::ends(&arguments, true)),
-        "endswith" => Ok(text::ends(&arguments, false)),
-        "padleft" => Ok(text::pad(&arguments, true)),
-        "padright" => Ok(text::pad(&arguments, false)),
-        "truncate" => Ok(text::truncate(&arguments)),
+fn call_text(name: &str, arguments: &[Value]) -> Option<Value> {
+    Some(match name {
+        "typeof" => Value::Text(values::type_name(first(arguments)).to_owned()),
+        "length" => Value::Number(text::length(first(arguments)) as f64),
+        "contains" => Value::Bool(text::contains(arguments)),
+        "containsword" => Value::Bool(text::contains_word(arguments)),
+        "lower" => text::text_of(first(arguments), |value| value.to_lowercase()),
+        "upper" => text::text_of(first(arguments), |value| value.to_uppercase()),
+        "join" => text::join(arguments),
+        "split" => text::split(arguments),
+        "replace" => text::replace(arguments),
+        "substring" => text::substring(arguments),
+        "startswith" => text::ends(arguments, true),
+        "endswith" => text::ends(arguments, false),
+        "padleft" => text::pad(arguments, true),
+        "padright" => text::pad(arguments, false),
+        "truncate" => text::truncate(arguments),
+        _ => return None,
+    })
+}
 
-        "number" => Ok(match first(&arguments).as_number() {
+fn call_number(name: &str, arguments: &[Value]) -> Option<Value> {
+    Some(match name {
+        "number" => match first(arguments).as_number() {
             Some(number) => Value::Number(number),
             None => Value::Null,
-        }),
-        "string" => Ok(Value::Text(first(&arguments).text())),
-        "round" => Ok(numbers::numeric(&arguments, |value| value.round())),
-        "floor" => Ok(numbers::numeric(&arguments, f64::floor)),
-        "ceil" => Ok(numbers::numeric(&arguments, f64::ceil)),
-        "trunc" => Ok(numbers::numeric(&arguments, f64::trunc)),
-        "abs" => Ok(numbers::numeric(&arguments, f64::abs)),
-        "sum" => Ok(Value::Number(numbers::numbers(first(&arguments)).iter().sum())),
-        "product" => Ok(Value::Number(numbers::numbers(first(&arguments)).iter().product())),
-        "average" => Ok(numbers::average(first(&arguments))),
-        "min" => Ok(numbers::extreme(first(&arguments), true)),
-        "max" => Ok(numbers::extreme(first(&arguments), false)),
+        },
+        "string" => Value::Text(first(arguments).text()),
+        "round" => numbers::numeric(arguments, |value| value.round()),
+        "floor" => numbers::numeric(arguments, f64::floor),
+        "ceil" => numbers::numeric(arguments, f64::ceil),
+        "trunc" => numbers::numeric(arguments, f64::trunc),
+        "abs" => numbers::numeric(arguments, f64::abs),
+        "sum" => Value::Number(numbers::numbers(first(arguments)).iter().sum()),
+        "product" => Value::Number(numbers::numbers(first(arguments)).iter().product()),
+        "average" => numbers::average(first(arguments)),
+        "min" => numbers::extreme(first(arguments), true),
+        "max" => numbers::extreme(first(arguments), false),
+        _ => return None,
+    })
+}
 
-        "list" => Ok(Value::List(arguments)),
-        "reverse" => Ok(lists::reverse(first(&arguments))),
-        "sort" => Ok(lists::sorted(first(&arguments))),
-        "unique" => Ok(lists::unique(first(&arguments))),
-        "flat" => Ok(lists::flat(first(&arguments))),
-        "slice" => Ok(lists::slice(&arguments)),
-        "firstvalue" => Ok(lists::edge(first(&arguments), true)),
-        "lastvalue" => Ok(lists::edge(first(&arguments), false)),
-        "nonnull" => Ok(lists::nonnull(first(&arguments))),
+fn call_list(name: &str, arguments: &[Value]) -> Option<Value> {
+    Some(match name {
+        "reverse" => lists::reverse(first(arguments)),
+        "sort" => lists::sorted(first(arguments)),
+        "unique" => lists::unique(first(arguments)),
+        "flat" => lists::flat(first(arguments)),
+        "slice" => lists::slice(arguments),
+        "firstvalue" => lists::edge(first(arguments), true),
+        "lastvalue" => lists::edge(first(arguments), false),
+        "nonnull" => lists::nonnull(first(arguments)),
+        _ => return None,
+    })
+}
 
-        "date" => Ok(dates::date(first(&arguments))),
-        "dur" => Ok(dates::duration_value(first(&arguments))),
-        "dateformat" => Ok(dates::date_format(&arguments)),
-        "striptime" => Ok(dates::striptime(first(&arguments))),
-
-        "span" => Ok(periods::time_span(&arguments)),
-        "bar" => Ok(periods::bar(first(&arguments))),
-        "percent" => Ok(periods::percent(first(&arguments))),
-        "remaining" => Ok(periods::remaining(first(&arguments))),
-        "within" => Ok(periods::within(&arguments)),
-        "count" => Ok(periods::count(&arguments)),
-        "previous" => Ok(span::previous(first(&arguments)).unwrap_or(Value::Null)),
-        "delta" => Ok(periods::delta(&arguments)),
-
-        other => Err(format!("Нет функции «{other}»: есть {}", available())),
-    }
+fn call_temporal(name: &str, arguments: &[Value]) -> Option<Value> {
+    Some(match name {
+        "date" => dates::date(first(arguments)),
+        "dur" => dates::duration_value(first(arguments)),
+        "dateformat" => dates::date_format(arguments),
+        "striptime" => dates::striptime(first(arguments)),
+        "span" => periods::time_span(arguments),
+        "bar" => periods::bar(first(arguments)),
+        "percent" => periods::percent(first(arguments)),
+        "remaining" => periods::remaining(first(arguments)),
+        "within" => periods::within(arguments),
+        "count" => periods::count(arguments),
+        "previous" => span::previous(first(arguments)).unwrap_or(Value::Null),
+        "delta" => periods::delta(arguments),
+        _ => return None,
+    })
 }
 
 pub(in crate::search::dataview) fn available() -> String {
@@ -193,5 +217,37 @@ mod tests {
         let error = call("dataviewjs", Vec::new()).expect_err("такой функции нет");
         assert!(error.contains("dataviewjs"));
         assert!(error.contains("link"));
+    }
+
+    #[test]
+    fn every_eager_function_name_has_a_dispatch_route() {
+        // filter/map/any/all are expression-level operations, not eager calls.
+        let available = super::available();
+        let eager: Vec<_> = available.split(", ")
+            .filter(|name| !matches!(*name, "filter" | "map" | "any" | "all"))
+            .collect();
+        assert_eq!(eager.len(), 52);
+        for name in eager {
+            let result = call(name, Vec::new());
+            if name == "link" {
+                assert_eq!(result.unwrap_err(), "«link» ждёт хотя бы путь или ссылку");
+            } else {
+                assert!(result.is_ok(), "{name}: {result:?}");
+            }
+        }
+        let error = call("LINK", Vec::new()).unwrap_err();
+        assert_eq!(error, format!("Нет функции «LINK»: есть {available}"));
+    }
+
+    #[test]
+    fn dispatch_preserves_owned_and_borrowed_values_across_groups() {
+        let list = Value::List(vec![text("б"), text("а")]);
+        assert_eq!(run("list", vec![text("б"), text("а")]), list);
+        assert_eq!(run("reverse", vec![list]), Value::List(vec![text("а"), text("б")]));
+        assert_eq!(run("typeof", vec![Value::Number(0.0)]), text("number"));
+        assert_eq!(run("upper", vec![text("книга")]), text("КНИГА"));
+        assert_eq!(run("round", vec![Value::Number(2.6)]), Value::Number(3.0));
+        assert_eq!(run("span", vec![Value::Null, Value::Null]), Value::Null);
+        assert_eq!(run("count", vec![Value::List(vec![Value::Null, text("а")])]), Value::Number(1.0));
     }
 }

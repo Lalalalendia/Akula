@@ -112,12 +112,14 @@ impl Renderer {
             damage
         };
         #[cfg(test)]
-        _stats.test = super::FrameStages {
-            record: record_time,
-            detect: detect_time,
-            damage: self.tracker.last_stats,
-            ..Default::default()
-        };
+        {
+            _stats.test = super::FrameStages {
+                record: record_time,
+                detect: detect_time,
+                damage: self.tracker.last_stats,
+                ..Default::default()
+            };
+        }
         let mut damage = if full { Damage { areas: vec![(0, 0, width, height)], moves: Vec::new() } } else { damage };
         #[cfg(test)]
         if std::env::var_os("AQ_TEST_FORCE_FULL_ON_SCROLL").is_some() && !damage.moves.is_empty() {
