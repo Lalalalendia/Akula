@@ -90,6 +90,18 @@ mod tests {
     }
 
     #[test]
+    fn invalid_bucket_or_region_is_rejected_before_endpoint_validation() {
+        let mut profile = candidate(Some("file:///tmp/s3"), true);
+        profile.bucket = "a..b".into();
+        assert_eq!(profile.validate(), Err(S3TransportError::InvalidProfile));
+        profile.bucket = "akula-private".into();
+        profile.region = "UPPERCASE".into();
+        assert_eq!(profile.validate(), Err(S3TransportError::InvalidProfile));
+        profile.region = "ru-central1".into();
+        assert_eq!(profile.validate(), Err(S3TransportError::UnsafeEndpoint));
+    }
+
+    #[test]
     fn portable_connection_profile_accepts_only_safe_endpoints() {
         assert_eq!(candidate(Some("https://storage.yandexcloud.net"), true).validate(), Ok(()));
         assert_eq!(candidate(None, false).validate(), Ok(()));
