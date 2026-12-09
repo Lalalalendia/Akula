@@ -57,12 +57,7 @@ pub(crate) fn inspect_cold_s3_replace_hold_classified(
     let _reservation = admission.registered_core().documents
         .reserve_sync_closed_document(&checked).map_err(refused)?;
     let pinned = PinnedReadOnlyRoot::open(root).map_err(refused)?;
-    if root_identity(&pinned)? != claim.root
-        || admission.registered_root_identity_for_profile().map_err(refused)?
-            != (claim.root.device, claim.root.file)
-    {
-        return Err(refused("cold review root physical identity changed").into());
-    }
+    validate_cold_root(admission, &pinned, &claim)?;
 
     let first = read_stable_cold_original(&pinned, &claim)?;
     let file_state = classify_cold_file(&first, &claim, &original);
@@ -102,7 +97,7 @@ fn read_cold_protected_original(protected: &SqliteProtectionStore, operation: su
     Ok(original)
 }
 
-fn validate_cold_evidence(admission: &RegisteredReadAdmission<'_>, operation: super::OperationId, registered: &RegisteredS3Binding, record: &super::JournalRecord, claim: &ReadOnlyExistingReplaceAttempt, baseline: &ConfirmedBaseline, original: &BoundProtectedOriginal) -> Result<(), ColdReviewFailure> {
+fn validate_cold_staged_record(operation: super::OperationId, registered: &RegisteredS3Binding, record: &super::JournalRecord, claim: &ReadOnlyExistingReplaceAttempt) -> Result<(), ColdReviewFailure> {
     if record.phase != JournalPhase::Staged
         || record.intent.action != super::JournalAction::StageDownload
         || record.intent.operation_id != operation
@@ -116,6 +111,11 @@ fn validate_cold_evidence(admission: &RegisteredReadAdmission<'_>, operation: su
     {
         return Err(refused("cold review evidence refers to another operation, Core root, or baseline").into());
     }
+    Ok(())
+}
+
+fn validate_cold_evidence(admission: &RegisteredReadAdmission<'_>, operation: super::OperationId, registered: &RegisteredS3Binding, record: &super::JournalRecord, claim: &ReadOnlyExistingReplaceAttempt, baseline: &ConfirmedBaseline, original: &BoundProtectedOriginal) -> Result<(), ColdReviewFailure> {
+    validate_cold_staged_record(operation, registered, record, claim)?;
     if baseline.revision_id != claim.baseline_revision
         || baseline.operation_id != claim.baseline_operation
         || baseline.content_hash != claim.preimage_hash
@@ -132,6 +132,16 @@ fn validate_cold_evidence(admission: &RegisteredReadAdmission<'_>, operation: su
         return Err(refused("cold review evidence refers to another operation, Core root, or baseline").into());
     }
 
+    Ok(())
+}
+
+fn validate_cold_root(admission: &RegisteredReadAdmission<'_>, pinned: &PinnedReadOnlyRoot, claim: &ReadOnlyExistingReplaceAttempt) -> Result<(), ColdReviewFailure> {
+    if root_identity(pinned)? != claim.root
+        || admission.registered_root_identity_for_profile().map_err(refused)?
+            != (claim.root.device, claim.root.file)
+    {
+        return Err(refused("cold review root physical identity changed").into());
+    }
     Ok(())
 }
 

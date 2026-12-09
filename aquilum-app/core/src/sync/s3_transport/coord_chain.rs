@@ -92,19 +92,7 @@ impl AwsS3ProbeClient {
                 max_total_shard_refs: MAX_OFFLINE_GENERATIONS * 256,
             },
         ).await?;
-        let verified_count = match &history.outcome {
-            S3ManifestDeltaOutcome::Complete {
-                generations_traversed,
-                base: S3ManifestDeltaBase::VerifiedCheckpoint,
-                ..
-            } => *generations_traversed,
-            _ => return Err(S3CoordOfflineChainError::InvalidChain),
-        };
-        if verified_count != letters_oldest_first.len()
-            || history.verified_manifest_frames.len() != verified_count
-        {
-            return Err(S3CoordOfflineChainError::InvalidChain);
-        }
+        let verified_count = verify_offline_frame_count(&history.outcome, history.verified_manifest_frames.len(), letters_oldest_first.len())?;
 
         let mut previous_head = old_head.clone();
         let mut pinned = previous_pinned.clone();
@@ -151,6 +139,23 @@ impl AwsS3ProbeClient {
 #[cfg(test)]
 #[path = "coord_chain_tests.rs"]
 mod tests;
+
+fn verify_offline_frame_count(outcome: &S3ManifestDeltaOutcome, frame_count: usize, letter_count: usize) -> Result<usize, S3CoordOfflineChainError> {
+    let verified_count = match outcome {
+        S3ManifestDeltaOutcome::Complete {
+            generations_traversed,
+            base: S3ManifestDeltaBase::VerifiedCheckpoint,
+            ..
+        } => *generations_traversed,
+        _ => return Err(S3CoordOfflineChainError::InvalidChain),
+    };
+    if verified_count != letter_count
+        || frame_count != verified_count
+    {
+        return Err(S3CoordOfflineChainError::InvalidChain);
+    }
+    Ok(verified_count)
+}
 
 fn validate_offline_letters(ns: &crate::sync::S3Keyspace, letters_oldest_first: &[String]) -> Result<(), S3CoordOfflineChainError> {
     if letters_oldest_first.is_empty()

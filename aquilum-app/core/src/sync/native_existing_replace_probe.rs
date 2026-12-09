@@ -88,13 +88,18 @@ mod unix {
         Ok(())
     }
 
+    fn validate_probe_input(leaf: &str, original: &[u8], updated: &[u8]) -> Result<(), ProbeError> {
+        if leaf.is_empty()||leaf=="."||leaf==".."||leaf.starts_with(".akula-sync-")
+            ||leaf.chars().any(|c|c=='/'||c=='\\'||c==':'||c=='\0'||c.is_control())
+            ||original.len()>MAX||updated.len()>MAX{return Err(ProbeError::Invalid);}
+        Ok(())
+    }
+
     pub(super) fn run(parent:&File,leaf:&str,op:OperationId,
         expected_id:PinnedFileIdentity,original:&[u8],updated:&[u8],
         before:impl FnOnce(),after:impl FnOnce())
         ->Result<String,ProbeError>{
-        if leaf.is_empty()||leaf=="."||leaf==".."||leaf.starts_with(".akula-sync-")
-            ||leaf.chars().any(|c|c=='/'||c=='\\'||c==':'||c=='\0'||c.is_control())
-            ||original.len()>MAX||updated.len()>MAX{return Err(ProbeError::Invalid);}
+        validate_probe_input(leaf, original, updated)?;
         let parent_before=dir_id(parent)?;
         if read_child(parent,leaf,original.len())?!=(expected_id,original.to_vec()){
             return Err(ProbeError::Invalid);
