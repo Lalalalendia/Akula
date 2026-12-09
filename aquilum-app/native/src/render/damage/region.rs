@@ -66,17 +66,7 @@ impl Tracker {
             };
             let content = self.draws.iter().chain(&self.previous).filter(|d| d.region == Some(region.id) && !d.steady).map(|d| d.rect).reduce(|a, b| a.union(b));
             let Some(content) = content else { continue };
-            let mut moved = Rect::new(vp.x0.floor().max(content.x0.floor()), inner.y0, vp.x1.ceil().min(content.x1.ceil()), inner.y1).intersect(self.frame);
-            for above in &region.above {
-                if above.y0 > inner.y0 + 1.0 || above.y1 < inner.y1 - 1.0 {
-                    continue;
-                }
-                if above.x1 >= moved.x1 - 0.5 && above.x0 > moved.x0 {
-                    moved.x1 = above.x0.floor();
-                } else if above.x0 <= moved.x0 + 0.5 && above.x1 < moved.x1 {
-                    moved.x0 = above.x1.ceil();
-                }
-            }
+            let moved = clipped_move_rect(region, content, inner, self.frame);
             if moved.width() < 1.0 || moved.height() <= dy.abs() {
                 rects.push(vp);
                 continue;
@@ -96,4 +86,20 @@ impl Tracker {
         }
         moves
     }
+}
+
+fn clipped_move_rect(region: &Region, content: Rect, inner: Rect, frame: Rect) -> Rect {
+    let vp = region.viewport;
+    let mut moved = Rect::new(vp.x0.floor().max(content.x0.floor()), inner.y0, vp.x1.ceil().min(content.x1.ceil()), inner.y1).intersect(frame);
+    for above in &region.above {
+        if above.y0 > inner.y0 + 1.0 || above.y1 < inner.y1 - 1.0 {
+            continue;
+        }
+        if above.x1 >= moved.x1 - 0.5 && above.x0 > moved.x0 {
+            moved.x1 = above.x0.floor();
+        } else if above.x0 <= moved.x0 + 0.5 && above.x1 < moved.x1 {
+            moved.x0 = above.x1.ceil();
+        }
+    }
+    moved
 }
