@@ -96,16 +96,20 @@ impl App {
             save_error_ids: None,
             pending_reveal: None,
         };
-        crate::cover::set_waker(Arc::clone(&app.workspace.wake));
-        app.start_index();
-        app.workspace.core.apply_mcp_settings();
-        if auto_update {
-            app.updater.install();
-        }
-        let remote = app.workspace.data_dir.join("remote");
-        std::thread::spawn(move || embeds::prune_remote(&remote));
-        app.refresh_home();
-        app.cleanup_retention();
+        app.finish_startup(auto_update);
         app
+    }
+
+    fn finish_startup(&mut self,auto_update:bool) {
+        crate::cover::set_waker(Arc::clone(&self.workspace.wake));
+        self.start_index();
+        self.workspace.core.apply_mcp_settings();
+        if auto_update {
+            self.updater.install();
+        }
+        let remote = self.workspace.data_dir.join("remote");
+        std::thread::spawn(move || embeds::prune_remote(&remote));
+        self.refresh_home();
+        self.cleanup_retention();
     }
 }
