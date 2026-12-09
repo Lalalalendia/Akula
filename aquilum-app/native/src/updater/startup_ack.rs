@@ -149,12 +149,31 @@ fn acknowledge(gate: &AppGate, running_exe: &Path) -> Result<Outcome, String> {
         return Ok(Outcome::NoPending);
     };
     let nonce = stage_nonce(&stage)?;
+    validate_ack_stage(&stage)?;
+    let actual = verified_generation(gate, running_exe, &stage, nonce)?;
+    let ack_path = stage.join(ACKED);
+    match fs::symlink_metadata(&ack_path) {
+        Ok(_) => {
+            let prior = read_receipt(&ack_path, ACK_HEADER)?;
+            if prior != actual {
+                return Err("existing ACK conflicts with installed generation".into());
+            }
+            return Ok(Outcome::AlreadyRecorded);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    save_once(&ack_path, &encode(&actual, ACK_HEADER))?;
+    Ok(Outcome::Recorded)
+}
+
+fn validate_ack_stage(stage: &Path) -> Result<(), String> {
     let backup = stage.join("Aquilum.previous.app");
     let prior = fs::symlink_metadata(&backup).map_err(|e| format!("missing previous bundle: {e}"))?;
     if !prior.file_type().is_dir() || prior.file_type().is_symlink() {
         return Err("startup ACK requires a real previous version backup".into());
     }
-    for item in fs::read_dir(&stage).map_err(|e| e.to_string())? {
+    for item in fs::read_dir(stage).map_err(|e| e.to_string())? {
         let item = item.map_err(|e| e.to_string())?;
         let known = item.file_name();
         if known.as_os_str() != std::ffi::OsStr::new("Aquilum.previous.app")
@@ -164,6 +183,10 @@ fn acknowledge(gate: &AppGate, running_exe: &Path) -> Result<Outcome, String> {
             return Err(format!("unknown updater stage entry: {}", item.path().display()));
         }
     }
+    Ok(())
+}
+
+fn verified_generation(gate: &AppGate, running_exe: &Path, stage: &Path, nonce: &str) -> Result<Generation, String> {
     let bundle = gate.app_path();
     let binary = bundle.join("Contents/MacOS/aquilum-app");
     let running = fs::canonicalize(running_exe).map_err(|e| e.to_string())?;
@@ -179,20 +202,7 @@ fn acknowledge(gate: &AppGate, running_exe: &Path) -> Result<Outcome, String> {
     if pending != actual {
         return Err("installed binary or Info.plist differs from pending update generation".into());
     }
-    let ack_path = stage.join(ACKED);
-    match fs::symlink_metadata(&ack_path) {
-        Ok(_) => {
-            let prior = read_receipt(&ack_path, ACK_HEADER)?;
-            if prior != actual {
-                return Err("existing ACK conflicts with installed generation".into());
-            }
-            return Ok(Outcome::AlreadyRecorded);
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.to_string()),
-    }
-    save_once(&ack_path, &encode(&actual, ACK_HEADER))?;
-    Ok(Outcome::Recorded)
+    Ok(actual)
 }
 
 pub(super) fn acknowledge_rendered_gui_startup() -> Result<Outcome, String> {
