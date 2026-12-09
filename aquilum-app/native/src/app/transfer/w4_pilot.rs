@@ -57,39 +57,7 @@ impl PilotUi {
             self.view=PilotView::default();
             return;
         }
-        match action {
-            PilotAction::CopySender=>{
-                self.view.notice=Some(match self.view.sender_public.as_deref(){
-                    Some(s) if hex(s,64) && copy(s)=>"Открытый ключ скопирован.",
-                    _=>"Нет проверенного открытого ключа для копирования.",
-                }.into());
-                return;
-            },
-            PilotAction::CopyRecipient=>{
-                self.view.notice=Some(match self.view.recipient_invite.as_deref(){
-                    Some(s) if hex(s,160) && copy(s)=>"Приглашение скопировано.",
-                    _=>"Нет проверенного приглашения для копирования.",
-                }.into());
-                return;
-            },
-            PilotAction::PasteInvitation=>{
-                let data=arboard::Clipboard::new().and_then(|mut c|c.get_text());
-                match data {
-                    Ok(v) if hex(v.trim(),160) => {
-                        self.view.recipient_to_confirm=Some(v.trim().to_ascii_lowercase());
-                        self.view.last_message=None;
-                        self.view.notice=Some("Приглашение загружено. Сверьте открытый ключ получателя и нажмите подтверждение.".into());
-                    },
-                    _=>{
-                        self.view.recipient_to_confirm=None;
-                        self.view.last_message=None;
-                        self.view.notice=Some("Ожидается строго 160 шестнадцатеричных символов.".into());
-                    }
-                }
-                return;
-            },
-            _=>{},
-        }
+        if self.clipboard_action(&action){return;}
         let (work,invite,id)=match action {
             PilotAction::Check=>(Work::Status,None,None),
             PilotAction::InitSender=>(Work::InitSender,None,None),
@@ -133,6 +101,43 @@ impl PilotUi {
             if tx.send(completed).is_ok(){wake();}
         });
     }
+    fn clipboard_action(&mut self,action:&PilotAction)->bool {
+        match action {
+            PilotAction::CopySender=>{
+                self.view.notice=Some(match self.view.sender_public.as_deref(){
+                    Some(s) if hex(s,64) && copy(s)=>"Открытый ключ скопирован.",
+                    _=>"Нет проверенного открытого ключа для копирования.",
+                }.into());
+                return true;
+            },
+            PilotAction::CopyRecipient=>{
+                self.view.notice=Some(match self.view.recipient_invite.as_deref(){
+                    Some(s) if hex(s,160) && copy(s)=>"Приглашение скопировано.",
+                    _=>"Нет проверенного приглашения для копирования.",
+                }.into());
+                return true;
+            },
+            PilotAction::PasteInvitation=>{
+                let data=arboard::Clipboard::new().and_then(|mut c|c.get_text());
+                match data {
+                    Ok(v) if hex(v.trim(),160) => {
+                        self.view.recipient_to_confirm=Some(v.trim().to_ascii_lowercase());
+                        self.view.last_message=None;
+                        self.view.notice=Some("Приглашение загружено. Сверьте открытый ключ получателя и нажмите подтверждение.".into());
+                    },
+                    _=>{
+                        self.view.recipient_to_confirm=None;
+                        self.view.last_message=None;
+                        self.view.notice=Some("Ожидается строго 160 шестнадцатеричных символов.".into());
+                    }
+                }
+                return true;
+            },
+            _=>{},
+        }
+        false
+    }
+
     pub(super) fn poll(&mut self)->bool {
         let mut changed=false;
         while let Ok(done)=self.rx.try_recv(){
