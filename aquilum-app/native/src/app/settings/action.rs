@@ -1,7 +1,7 @@
 use masonry::app::RenderRoot;
 use masonry::core::{ErasedAction, WidgetId};
 
-use super::{App, Effect, Outcome, Popup};
+use super::{App, Effect, OpenMenu, Outcome, Popup, SettingsDialog};
 use crate::ui::dialog::DialogAnswer;
 use crate::ui::settings::Binding;
 use crate::ui::settings::controls::Picked;
@@ -32,23 +32,7 @@ impl App {
         }
 
         if let Some(picked) = action.downcast_ref::<Picked>() {
-            let Some(menu) = menu else {
-                self.popup = Some(Popup::Settings { dialog, menu: None });
-                return Outcome::default();
-            };
-            let hex = match picked {
-                Picked::Color(hex) => {
-                    self.preview_color(root, &mut dialog, menu.button, hex);
-                    self.popup = Some(Popup::Settings { dialog, menu: Some(menu) });
-                    return Outcome::default();
-                }
-                Picked::Closed(hex) => hex.clone(),
-            };
-            root.focus_on(Some(dialog.layer));
-            if let Some(&Binding::Color(setter)) = dialog.bindings.get(&menu.button) {
-                effect = self.apply(setter, Value::Text(hex));
-            }
-            return self.keep(dialog, None, effect, root);
+            return self.on_settings_color_pick(root, dialog, menu, picked);
         }
 
         if let Some(menu) = menu {
@@ -76,25 +60,50 @@ impl App {
             && let Some(Binding::Button(button)) = dialog.bindings.get(&id)
         {
             let button = button.clone();
-            effect = match button {
-                Action::InspectRecovery(operation_id) if dialog.section == super::Section::Sync =>
-                    self.inspect_sync_incident(&mut dialog, &operation_id),
-                Action::RequestRecoveryReview(decision) if dialog.section == super::Section::Sync =>
-                    self.request_sync_review(root, &mut dialog, decision),
-                Action::InspectRecovery(_) | Action::RequestRecoveryReview(_) => Effect::None,
-                Action::OpenCloudProvider(provider) if dialog.section == super::Section::Sync => {
-                    let config = self.workspace.core.settings.get_config();
-                    let ctx = self.settings_context(dialog.section, dialog.copied, dialog.trash_page);
-                    let (layer, popup) = crate::ui::settings::provider_modal(&config, &ctx, provider);
-                    root.add_layer(layer, masonry::kurbo::Point::ORIGIN);
-                    root.focus_on(Some(popup.layer));
-                    dialog.cloud_popup = Some(popup);
-                    Effect::None
-                }
-                Action::Speech(crate::workspace::speech_jobs::Action::OpenTranscript(job)) if dialog.section == super::Section::System => self.open_transcript(root, &mut dialog, job),
-                other => self.press(&mut dialog, other),
-            };
+            effect = self.apply_settings_button(root, &mut dialog, button);
         }
         self.keep(dialog, menu, effect, root)
+    }
+
+    fn on_settings_color_pick(&mut self, root: &mut RenderRoot, mut dialog: SettingsDialog, menu: Option<OpenMenu>, picked: &Picked) -> Outcome {
+        let Some(menu) = menu else {
+            self.popup = Some(Popup::Settings { dialog, menu: None });
+            return Outcome::default();
+        };
+        let hex = match picked {
+            Picked::Color(hex) => {
+                self.preview_color(root, &mut dialog, menu.button, hex);
+                self.popup = Some(Popup::Settings { dialog, menu: Some(menu) });
+                return Outcome::default();
+            }
+            Picked::Closed(hex) => hex.clone(),
+        };
+        root.focus_on(Some(dialog.layer));
+        let mut effect = Effect::None;
+        if let Some(&Binding::Color(setter)) = dialog.bindings.get(&menu.button) {
+            effect = self.apply(setter, Value::Text(hex));
+        }
+        return self.keep(dialog, None, effect, root);
+    }
+
+    fn apply_settings_button(&mut self, root: &mut RenderRoot, dialog: &mut SettingsDialog, button: Action) -> Effect {
+        match button {
+            Action::InspectRecovery(operation_id) if dialog.section == super::Section::Sync =>
+                self.inspect_sync_incident(dialog, &operation_id),
+            Action::RequestRecoveryReview(decision) if dialog.section == super::Section::Sync =>
+                self.request_sync_review(root, dialog, decision),
+            Action::InspectRecovery(_) | Action::RequestRecoveryReview(_) => Effect::None,
+            Action::OpenCloudProvider(provider) if dialog.section == super::Section::Sync => {
+                let config = self.workspace.core.settings.get_config();
+                let ctx = self.settings_context(dialog.section, dialog.copied, dialog.trash_page);
+                let (layer, popup) = crate::ui::settings::provider_modal(&config, &ctx, provider);
+                root.add_layer(layer, masonry::kurbo::Point::ORIGIN);
+                root.focus_on(Some(popup.layer));
+                dialog.cloud_popup = Some(popup);
+                Effect::None
+            }
+            Action::Speech(crate::workspace::speech_jobs::Action::OpenTranscript(job)) if dialog.section == super::Section::System => self.open_transcript(root, dialog, job),
+            other => self.press(dialog, other),
+        }
     }
 }

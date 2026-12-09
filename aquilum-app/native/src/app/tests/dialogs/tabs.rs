@@ -72,3 +72,15 @@ fn tab_menu_renames_note_in_tab() {
     assert!(renamed.exists());
     assert!(!vault.join("a.md").exists());
 }
+
+
+#[test]
+fn chrome_new_tab_ignores_non_button_events() {
+    let mut h = Harness::new();
+    let plus = h.app.chrome.as_ref().unwrap().new_tab;
+    let before = h.app.tabs.tabs().len();
+    h.send(plus, crate::ui::editor::TextAction::Cancelled);
+    assert_eq!(h.app.tabs.tabs().len(), before);
+    h.send(plus, crate::ui::widgets::Pressed);
+    assert_eq!(h.app.tabs.tabs().len(), before + 1);
+}

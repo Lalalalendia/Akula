@@ -93,9 +93,7 @@ impl IndexSynchronizer {
                 )?;
             }
             if processed >= COMMIT_BATCH_SIZE {
-                if pending > 0 {
-                    commit(&mut self.writer, &self.index, &self.progress)?;
-                }
+                commit_pending(pending, &mut self.writer, &self.index, &self.progress)?;
                 transaction.commit()?;
                 transaction = self.connection.transaction()?;
                 pending = 0;
@@ -110,9 +108,7 @@ impl IndexSynchronizer {
             &mut prepare_batch,
             &mut pending,
         )?;
-        if pending > 0 {
-            commit(&mut self.writer, &self.index, &self.progress)?;
-        }
+        commit_pending(pending, &mut self.writer, &self.index, &self.progress)?;
         remove_stale(
             &self.index,
             &mut self.writer,
@@ -270,6 +266,18 @@ fn remove_stale(
     }
     Ok(())
 }
+fn commit_pending(
+    pending: usize,
+    writer: &mut Option<IndexWriter>,
+    index: &SearchIndex,
+    progress: &IndexProgress,
+) -> Result<(), SearchError> {
+    if pending > 0 {
+        commit(writer, index, progress)?;
+    }
+    Ok(())
+}
+
 
 fn commit(
     writer: &mut Option<IndexWriter>,

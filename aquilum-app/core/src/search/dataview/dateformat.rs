@@ -54,36 +54,49 @@ pub fn format(nanos: i64, pattern: &str) -> String {
             .take_while(|next| **next == symbol)
             .count();
         let token: String = std::iter::repeat_n(symbol, run).collect();
-        match token.as_str() {
-            "yyyy" | "yyy" => out.push_str(&format!("{year:04}")),
-            "yy" => out.push_str(&format!("{:02}", year.rem_euclid(100))),
-            "y" => out.push_str(&year.to_string()),
-            "MMMM" => out.push_str(MONTHS_OF[index]),
-            "MMM" => out.push_str(MONTHS_SHORT[index]),
-            "MM" => out.push_str(&format!("{month:02}")),
-            "M" => out.push_str(&month.to_string()),
-            "LLLL" => out.push_str(MONTHS[index]),
-            "LLL" => out.push_str(MONTHS_SHORT[index]),
-            "LL" => out.push_str(&format!("{month:02}")),
-            "L" => out.push_str(&month.to_string()),
-            "dd" => out.push_str(&format!("{day:02}")),
-            "d" => out.push_str(&day.to_string()),
-            "HH" => out.push_str(&format!("{hour:02}")),
-            "H" => out.push_str(&hour.to_string()),
-            "hh" => out.push_str(&format!("{:02}", hour_of_twelve(hour))),
-            "h" => out.push_str(&hour_of_twelve(hour).to_string()),
-            "mm" => out.push_str(&format!("{minute:02}")),
-            "m" => out.push_str(&minute.to_string()),
-            "ss" => out.push_str(&format!("{second:02}")),
-            "s" => out.push_str(&second.to_string()),
-            "EEEE" | "cccc" => out.push_str(WEEKDAYS[weekday_index]),
-            "EEE" | "ccc" => out.push_str(WEEKDAYS_SHORT[weekday_index]),
-            "E" | "c" => out.push_str(&weekday.to_string()),
-            _ => out.push_str(&token),
+        if !write_calendar_token(&mut out, &token, year, month, day, index) {
+            write_clock_token(&mut out, &token, hour, minute, second, weekday, weekday_index);
         }
         cursor += run;
     }
     out
+}
+
+fn write_calendar_token(out: &mut String, token: &str, year: i64, month: i64, day: i64, index: usize) -> bool {
+    match token {
+        "yyyy" | "yyy" => out.push_str(&format!("{year:04}")),
+        "yy" => out.push_str(&format!("{:02}", year.rem_euclid(100))),
+        "y" => out.push_str(&year.to_string()),
+        "MMMM" => out.push_str(MONTHS_OF[index]),
+        "MMM" => out.push_str(MONTHS_SHORT[index]),
+        "MM" => out.push_str(&format!("{month:02}")),
+        "M" => out.push_str(&month.to_string()),
+        "LLLL" => out.push_str(MONTHS[index]),
+        "LLL" => out.push_str(MONTHS_SHORT[index]),
+        "LL" => out.push_str(&format!("{month:02}")),
+        "L" => out.push_str(&month.to_string()),
+        "dd" => out.push_str(&format!("{day:02}")),
+        "d" => out.push_str(&day.to_string()),
+        _ => return false,
+    }
+    true
+}
+
+fn write_clock_token(out: &mut String, token: &str, hour: i64, minute: i64, second: i64, weekday: i64, weekday_index: usize) {
+    match token {
+        "HH" => out.push_str(&format!("{hour:02}")),
+        "H" => out.push_str(&hour.to_string()),
+        "hh" => out.push_str(&format!("{:02}", hour_of_twelve(hour))),
+        "h" => out.push_str(&hour_of_twelve(hour).to_string()),
+        "mm" => out.push_str(&format!("{minute:02}")),
+        "m" => out.push_str(&minute.to_string()),
+        "ss" => out.push_str(&format!("{second:02}")),
+        "s" => out.push_str(&second.to_string()),
+        "EEEE" | "cccc" => out.push_str(WEEKDAYS[weekday_index]),
+        "EEE" | "ccc" => out.push_str(WEEKDAYS_SHORT[weekday_index]),
+        "E" | "c" => out.push_str(&weekday.to_string()),
+        _ => out.push_str(token),
+    }
 }
 
 fn hour_of_twelve(hour: i64) -> i64 {
@@ -119,6 +132,15 @@ mod tests {
     fn the_weekday_is_known() {
         assert_eq!(format(at("2024-10-07"), "cccc"), "понедельник");
         assert_eq!(format(at("2024-10-13"), "EEE"), "вс");
+    }
+
+    #[test]
+    fn mixed_calendar_clock_weekday_and_literal_tokens_keep_order() {
+        let date = at("2024-10-07 13:05");
+        assert_eq!(
+            format(date, "yyyy-MM-dd HH:mm hh:mm c 'текст' Q"),
+            "2024-10-07 13:05 01:05 1 текст Q"
+        );
     }
 
     #[test]

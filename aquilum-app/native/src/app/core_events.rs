@@ -1,4 +1,16 @@
 use super::*;
+
+#[derive(Default)]
+struct CoreChanges {
+    title: bool,
+    links_changed: bool,
+    history_changed: bool,
+    changed: Vec<PathBuf>,
+    edited: Vec<PathBuf>,
+    rescan: bool,
+    navigations: Vec<Navigation>,
+}
+
 impl App {
     pub fn on_core_events(&mut self, root: &mut RenderRoot) -> bool {
         let mut title = false;
@@ -26,60 +38,8 @@ impl App {
         self.on_retention_done(root);
         #[cfg(feature = "dropbox-readonly-preview")] self.poll_dropbox_settings(root); #[cfg(feature = "yandex-disk-readonly-preview")] self.poll_yandex_disk_settings(root);
         self.poll_find(root);
-        let mut links_changed = false;
-        let mut history_changed = false;
-        let mut changed = Vec::new();
-        let mut edited: Vec<PathBuf> = Vec::new();
-        let mut rescan = false;
-        let mut navigations = Vec::new();
-        for event in self.workspace.drain_events() {
-            match event {
-                CoreEvent::Navigate(navigation) => navigations.push(navigation),
-                CoreEvent::WorkspaceRescanned => rescan = true,
-                CoreEvent::WorkspaceChanged(paths) => changed.extend(paths.into_iter().map(PathBuf::from)),
-                CoreEvent::ContentChanged(paths) => edited.extend(paths.into_iter().map(PathBuf::from)),
-                CoreEvent::LinksChanged(_) => {
-                    links_changed = true;
-                    if let Some(embeds) = &self.embeds {
-                        embeds.forget_queries();
-                    }
-                    self.refresh_home();
-                    self.graph_links_changed();
-                }
-                CoreEvent::NoteHistoryChanged(changed) => {
-                    history_changed |= self.tabs.active().path.as_deref() == Some(Path::new(&changed.path));
-                }
-                CoreEvent::NoteHistorySaveFailed(failure) => {
-                    report!("история {} не сохранена ({}): {}", failure.path, failure.action, failure.message);
-                    // A partial version/name mutation may have reached disk.
-                    // Refresh the active history panel, but do not claim that
-                    // the primary note is unsaved or history is persisted.
-                    history_changed |= self.tabs.active().path.as_deref() == Some(Path::new(&failure.path));
-                }
-                CoreEvent::NoteHistoryMoveFailed(failure) => {
-                    report!(
-                        "документ перенесён, но история {} -> {} не перенесена ({}): {}; требуется повтор переноса/проверка",
-                        failure.from, failure.to, failure.action, failure.message
-                    );
-                    // The primary file relocation completed. Do not report a
-                    // failed main move; history can be split across both paths.
-                    history_changed |= self.tabs.active().path.as_deref().is_some_and(|active| {
-                        active == Path::new(&failure.from) || active == Path::new(&failure.to)
-                    });
-                }
-                CoreEvent::NotesRelocated(relocation) => {
-                    for moved in &relocation.moves {
-                        self.follow_move(root, Path::new(&moved.from), Path::new(&moved.to));
-                        changed.push(PathBuf::from(&moved.from));
-                        changed.push(PathBuf::from(&moved.to));
-                    }
-                    let removed: Vec<PathBuf> = relocation.removed.iter().map(PathBuf::from).collect();
-                    title |= !relocation.moves.is_empty() | self.close_missing_tabs(root, &removed);
-                    changed.extend(removed);
-                }
-                _ => {}
-            }
-        }
+        let CoreChanges { title: event_title, links_changed, history_changed, changed, edited, rescan, navigations } = self.drain_core_changes(root);
+        title |= event_title;
         if rescan || !changed.is_empty() || !edited.is_empty() {
             let touched: Vec<PathBuf> = changed.iter().chain(&edited).cloned().collect();
             if let Some(embeds) = &self.embeds {
@@ -115,6 +75,59 @@ impl App {
             self.load_history(root);
         }
         title
+    }
+
+    fn drain_core_changes(&mut self, root: &mut RenderRoot) -> CoreChanges {
+        let mut batch = CoreChanges::default();
+        for event in self.workspace.drain_events() {
+            match event {
+                CoreEvent::Navigate(navigation) => batch.navigations.push(navigation),
+                CoreEvent::WorkspaceRescanned => batch.rescan = true,
+                CoreEvent::WorkspaceChanged(paths) => batch.changed.extend(paths.into_iter().map(PathBuf::from)),
+                CoreEvent::ContentChanged(paths) => batch.edited.extend(paths.into_iter().map(PathBuf::from)),
+                CoreEvent::LinksChanged(_) => {
+                    batch.links_changed = true;
+                    if let Some(embeds) = &self.embeds {
+                        embeds.forget_queries();
+                    }
+                    self.refresh_home();
+                    self.graph_links_changed();
+                }
+                CoreEvent::NoteHistoryChanged(changed) => {
+                    batch.history_changed |= self.tabs.active().path.as_deref() == Some(Path::new(&changed.path));
+                }
+                CoreEvent::NoteHistorySaveFailed(failure) => {
+                    report!("история {} не сохранена ({}): {}", failure.path, failure.action, failure.message);
+                    // A partial version/name mutation may have reached disk.
+                    // Refresh the active history panel, but do not claim that
+                    // the primary note is unsaved or history is persisted.
+                    batch.history_changed |= self.tabs.active().path.as_deref() == Some(Path::new(&failure.path));
+                }
+                CoreEvent::NoteHistoryMoveFailed(failure) => {
+                    report!(
+                        "документ перенесён, но история {} -> {} не перенесена ({}): {}; требуется повтор переноса/проверка",
+                        failure.from, failure.to, failure.action, failure.message
+                    );
+                    // The primary file relocation completed. Do not report a
+                    // failed main move; history can be split across both paths.
+                    batch.history_changed |= self.tabs.active().path.as_deref().is_some_and(|active| {
+                        active == Path::new(&failure.from) || active == Path::new(&failure.to)
+                    });
+                }
+                CoreEvent::NotesRelocated(relocation) => {
+                    for moved in &relocation.moves {
+                        self.follow_move(root, Path::new(&moved.from), Path::new(&moved.to));
+                        batch.changed.push(PathBuf::from(&moved.from));
+                        batch.changed.push(PathBuf::from(&moved.to));
+                    }
+                    let removed: Vec<PathBuf> = relocation.removed.iter().map(PathBuf::from).collect();
+                    batch.title |= !relocation.moves.is_empty() | self.close_missing_tabs(root, &removed);
+                    batch.changed.extend(removed);
+                }
+                _ => {}
+            }
+        }
+        batch
     }
 
     pub(super) fn on_update(&mut self, root: &mut RenderRoot) {
