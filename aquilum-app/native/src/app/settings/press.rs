@@ -1,7 +1,6 @@
-use super::*; use std::path::Path; use crate::i18n::t;
+use super::*; use std::path::{Path, PathBuf}; use crate::i18n::t;
 impl App {
     pub(super) fn press(&mut self, dialog: &mut SettingsDialog, action: Action) -> Effect {
-        let core = &self.workspace.core;
         let workspace = self.tree.root().map(Path::to_path_buf);
         match action {
             // Review actions have a separately confirmed modal flow.
@@ -10,6 +9,41 @@ impl App {
             #[cfg(feature = "yandex-disk-readonly-preview")] a @ (Action::YandexDiskLoginReadOnly | Action::YandexDiskConfirmAccount | Action::YandexDiskInspectLocal | Action::YandexDiskForgetLocal) => self.press_yandex_disk(a, dialog.section),
             #[cfg(feature = "dropbox-readonly-preview")]
             a @ (Action::DropboxLoginAccount | Action::DropboxResumeAccount | Action::DropboxForgetAccount | Action::DropboxConnectReadOnly | Action::DropboxResumeReadOnly) => self.press_dropbox(a, dialog.section),
+            a @ (Action::OpenTrash | Action::Restore(_) | Action::TrashPage(_) | Action::CreateTemplates) =>
+                self.press_workspace_action(dialog, a, workspace),
+            Action::CheckUpdates => {
+                self.updater.check();
+                Effect::Content
+            }
+            Action::InstallUpdate => {
+                self.updater.install();
+                Effect::Content
+            }
+            #[cfg(windows)] a @ (Action::InstallYtDlp | Action::RemoveYtDlp | Action::RefreshYtDlp | Action::InstallQuickJs | Action::RemoveQuickJs | Action::RefreshQuickJs) => self.press_video_tool(a, dialog.section),
+            Action::NewToken => self.apply(Setter::Config(|c, _| c.mcp.token = schema::new_token()), Value::Bool(true)),
+            Action::Copy(index, code) => {
+                match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(code)) {
+                    Ok(()) => dialog.copied = Some(index),
+                    Err(error) => report!("не скопировано: {error}"),
+                }
+                Effect::Content
+            }
+            Action::OpenUrl(url) => {
+                system::open_url(url);
+                Effect::None
+            }
+            a @ (Action::StoreYandexKeys | Action::RemoveYandexKeys | Action::CheckYandexConnection) =>
+                self.press_yandex_key_action(dialog, a),
+            #[cfg(all(target_os = "windows", feature = "s3-pair-beta"))]
+            a @ (Action::ConfigureS3Pair | Action::ExportS3Pair | Action::ImportS3Pair | Action::SyncS3PairOnce) =>
+                self.press_s3_pair_action(dialog, a, workspace),
+            other => self.handle_server_button(dialog, other),
+        }
+    }
+
+    fn press_workspace_action(&mut self, dialog: &mut SettingsDialog, action: Action, workspace: Option<PathBuf>) -> Effect {
+        let core = &self.workspace.core;
+        match action {
             Action::OpenTrash => {
                 if let Some(workspace) = workspace {
                     match gate::ensure_trash(core, &workspace) {
@@ -35,27 +69,13 @@ impl App {
                 crate::app::templates::write_starters(core, &schema::templates_path(&workspace, &core.settings.get_config().templates.folder));
                 Effect::Content
             }
-            Action::CheckUpdates => {
-                self.updater.check();
-                Effect::Content
-            }
-            Action::InstallUpdate => {
-                self.updater.install();
-                Effect::Content
-            }
-            #[cfg(windows)] a @ (Action::InstallYtDlp | Action::RemoveYtDlp | Action::RefreshYtDlp | Action::InstallQuickJs | Action::RemoveQuickJs | Action::RefreshQuickJs) => self.press_video_tool(a, dialog.section),
-            Action::NewToken => self.apply(Setter::Config(|c, _| c.mcp.token = schema::new_token()), Value::Bool(true)),
-            Action::Copy(index, code) => {
-                match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(code)) {
-                    Ok(()) => dialog.copied = Some(index),
-                    Err(error) => report!("не скопировано: {error}"),
-                }
-                Effect::Content
-            }
-            Action::OpenUrl(url) => {
-                system::open_url(url);
-                Effect::None
-            }
+            _ => Effect::None,
+        }
+    }
+
+    fn press_yandex_key_action(&mut self, dialog: &mut SettingsDialog, action: Action) -> Effect {
+        let core = &self.workspace.core;
+        match action {
             Action::StoreYandexKeys if dialog.section == Section::Sync => {
                 let bucket = core.settings.get_config().s3_onboarding.bucket;
                 let result = crate::yandex_credentials::prompt_and_save(
@@ -130,8 +150,18 @@ impl App {
                 }));
                 Effect::Content
             }
-            #[cfg(all(target_os = "windows", feature = "s3-pair-beta"))]
-            Action::ConfigureS3Pair if dialog.section == Section::Sync => {
+            _ => Effect::None,
+        }
+    }
+
+    #[cfg(all(target_os = "windows", feature = "s3-pair-beta"))]
+    fn press_s3_pair_action(&mut self, dialog: &mut SettingsDialog, action: Action, workspace: Option<PathBuf>) -> Effect {
+        if dialog.section != Section::Sync {
+            return Effect::None;
+        }
+        let core = &self.workspace.core;
+        match action {
+            Action::ConfigureS3Pair => {
                 if let Some(root) = workspace {
                     let bucket = core.settings.get_config().s3_onboarding.bucket;
                     let started = self.s3_pair.start_first_device(
@@ -144,8 +174,7 @@ impl App {
                 }
                 Effect::Content
             }
-            #[cfg(all(target_os = "windows", feature = "s3-pair-beta"))]
-            Action::ExportS3Pair if dialog.section == Section::Sync => {
+            Action::ExportS3Pair => {
                 let Some(root) = workspace else { return Effect::None };
                 let pass = match crate::s3_pair_password::ask_export_password() {
                     Ok(Some(pass)) => pass,
@@ -165,8 +194,7 @@ impl App {
                 }
                 Effect::Content
             }
-            #[cfg(all(target_os = "windows", feature = "s3-pair-beta"))]
-            Action::ImportS3Pair if dialog.section == Section::Sync => {
+            Action::ImportS3Pair => {
                 let source = rfd::FileDialog::new()
                     .add_filter("Akula S3", &["akula-sync"])
                     .pick_file();
@@ -196,8 +224,7 @@ impl App {
                 }
                 Effect::Content
             }
-            #[cfg(all(target_os = "windows", feature = "s3-pair-beta"))]
-            Action::SyncS3PairOnce if dialog.section == Section::Sync => {
+            Action::SyncS3PairOnce => {
                 if let Some(root) = workspace {
                     let started = self.s3_pair.start_sync_once(
                         std::sync::Arc::clone(core), root,
@@ -209,11 +236,7 @@ impl App {
                 }
                 Effect::Content
             }
-            #[cfg(all(target_os = "windows", feature = "s3-pair-beta"))]
-            Action::ConfigureS3Pair | Action::ExportS3Pair |
-                Action::ImportS3Pair | Action::SyncS3PairOnce => Effect::None,
-            Action::StoreYandexKeys | Action::RemoveYandexKeys | Action::CheckYandexConnection => Effect::None,
-            other => self.handle_server_button(dialog, other),
+            _ => Effect::None,
         }
     }
 }
