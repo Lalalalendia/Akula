@@ -649,6 +649,7 @@ test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-ma
   "aquilum-app/core/src/sync/guarded_note_write.rs",
   "aquilum-app/core/src/sync/guarded_note_write/tests/**",
   "aquilum-app/core/src/sync/profile_binding.rs",
+  "aquilum-app/core/src/sync/profile_binding/binding_validation.rs",
   "aquilum-app/core/src/sync/s3_preimage_capture.rs",
   "aquilum-app/core/src/sync/pinned_read.rs",
   "aquilum-app/core/src/sync/journal/**",
@@ -660,7 +661,7 @@ test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-ma
   "docs/sync/p0g2-held-s3-editor-reservation.md",
   "docs/sync/p0g3a-single-filegate-prewrite.md"
 ];
-  assert.equal(expected.length,14,'original 14 path filters remain intact');
+  assert.equal(expected.length,15,'original 14 path filters plus binding validation remain intact');
   assert.equal(expected.filter(p=>p.includes('*')).length,3,'all three glob owners preserved');
   assert.deepEqual(parse(body),{t:'paths',p:expected});
   assert.deepEqual(owned.OWNED_SUITES.owned_s3_reservation,expected,
@@ -718,6 +719,7 @@ test('S3 MinIO preserves 28 direct non-main source paths and required main glob 
   "aquilum-app/core/tests/aws_credentials_regression.rs",
   "aquilum-app/core/src/sync/yandex_readonly_probe.rs",
   "aquilum-app/core/src/sync/profile_binding.rs",
+  "aquilum-app/core/src/sync/profile_binding/binding_validation.rs",
   "aquilum-app/core/src/sync/host_admission.rs",
   "aquilum-app/core/src/sync/s3_preimage_capture.rs",
   "aquilum-app/core/src/sync/host_custody_registry.rs",
@@ -733,17 +735,19 @@ test('S3 MinIO preserves 28 direct non-main source paths and required main glob 
   "aquilum-app/core/src/sync/s3.rs",
   "aquilum-app/core/src/sync/s3_manifest.rs",
   "aquilum-app/core/src/sync/s3_manifest_delta.rs",
+  "aquilum-app/core/src/sync/s3_manifest_delta/chain.rs",
   "aquilum-app/core/src/sync/s3_coord_v2.rs",
   "aquilum-app/core/src/sync/s3_head_probe.rs",
   "aquilum-app/core/src/sync/s3_delta_walker.rs",
   "aquilum-app/core/src/sync/s3_remote_anchor.rs",
+  "aquilum-app/core/src/sync/s3_remote_anchor/record.rs",
   "aquilum-app/core/src/sync/s3_transport/selective_snapshot.rs",
   "aquilum-app/core/src/sync/s3_transport/offline_retention.rs",
   "aquilum-app/core/src/sync/s3_anchored_delta.rs",
   "aquilum-app/core/src/sync/mod.rs",
   ".github/workflows/sync-s3-minio.yml"
 ];
-  assert.equal(oldPaths.length,28,'full original source path coverage');
+  assert.equal(oldPaths.length,31,'full original source path coverage plus three validation modules');
   assert.deepEqual(oldPaths.filter(p=>p.includes('*')),
     ['aquilum-app/core/src/sync/s3_transport/**'],'preserve exact nested transport glob');
   assert.match(body,/^on:\n  workflow_call:\n  pull_request:\n/m);
@@ -757,7 +761,7 @@ test('S3 MinIO preserves 28 direct non-main source paths and required main glob 
   assert.deepEqual(parse(body),{t:'paths',p:oldPaths},
     'non-main pull_request.paths must retain all original patterns');
   assert.deepEqual(owned.OWNED_SUITES.owned_s3_minio,oldPaths,
-    'required Main route owns exact same 28 path patterns');
+    'required Main route owns exact same 31 path patterns');
   for(const entry of oldPaths){
     assert.equal(matches(parse(body),entry),true,entry+' direct non-main match');
     assert.equal(owned.assess({paths:[entry]}).owned_s3_minio,true,entry+' required main source-only');

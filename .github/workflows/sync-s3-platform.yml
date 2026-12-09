@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "aquilum-app/core/src/sync/profile_binding.rs"
+      - "aquilum-app/core/src/sync/profile_binding/binding_validation.rs"
       - "aquilum-app/core/src/sync/filegate_custody_identity.rs"
       - "aquilum-app/core/src/sync/filegate_lock_probe.rs"
       - "aquilum-app/core/src/sync/filegate_lock_custody.rs"

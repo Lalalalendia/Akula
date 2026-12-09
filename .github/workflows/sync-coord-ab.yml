@@ -11,6 +11,7 @@ on:
       - 'aquilum-app/core/src/sync/s3_transport/selective_snapshot/**'
       - 'aquilum-app/core/src/sync/s3_manifest.rs'
       - 'aquilum-app/core/src/sync/s3_manifest_delta.rs'
+      - 'aquilum-app/core/src/sync/s3_manifest_delta/chain.rs'
       - 'docs/sync/coord-01-experiment.md'
       - '.github/workflows/sync-coord-ab.yml'
   workflow_dispatch:

@@ -13,6 +13,8 @@
 //! a malicious actor able to replace the database or the remote head can
 //! defeat anti-rollback until a separately trusted monotonic anchor is added.
 
+mod record;
+
 use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -272,111 +274,20 @@ impl S3RemoteAnchorJournal {
         pinned: &S3PinnedRevisionSnapshot,
         newest_first: &[Vec<u8>],
     ) -> Result<S3RemoteAnchorOutcome, S3RemoteAnchorError> {
-        if !valid_etag(&verified.etag) {
-            return Err(S3RemoteAnchorError::InvalidEvidence);
-        }
-
-        let head_json = verified.pointer.encode(&scope.keyspace)?;
-        let manifest_bytes = verified.manifest.encode(&scope.keyspace)?;
-        let expected_snapshot_id = format!(
-            "{}:{}",
-            verified.pointer.manifest_id(),
-            verified.pointer.manifest_blake3(),
-        );
-        if verified.manifest.manifest_id != verified.pointer.manifest_id()
-            || verified.manifest.generation != verified.pointer.generation()
-            || verified.manifest.previous_manifest_id
-                != verified.pointer.previous_manifest_id()
-            || blake3::hash(&manifest_bytes).to_hex().as_str()
-                != verified.pointer.manifest_blake3()
-            || pinned.snapshot_id != expected_snapshot_id
-            || pinned.len() != verified.manifest.total_revisions as usize
-        {
-            return Err(S3RemoteAnchorError::InvalidEvidence);
-        }
+        let (head_json, manifest_bytes) = record::verified_anchor_bytes(scope, verified, pinned)?;
 
         let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let previous = Self::load_from(&tx, scope)?;
-        if let Some(prior) = &previous {
-            if verified.pointer == prior.pointer {
-                if verified.etag != prior.etag || manifest_bytes != prior.manifest_bytes
-                    || !newest_first.is_empty()
-                {
-                    return Err(S3RemoteAnchorError::VersionRewritten);
-                }
-                tx.commit()?;
-                return Ok(S3RemoteAnchorOutcome::Unchanged);
-            }
-            if verified.pointer.generation() <= prior.pointer.generation() {
-                return Err(S3RemoteAnchorError::RollbackOrFork);
-            }
+        if record::unchanged_anchor(previous.as_ref(), verified, &manifest_bytes, newest_first)? {
+            tx.commit()?;
+            return Ok(S3RemoteAnchorOutcome::Unchanged);
         }
 
-        if newest_first.first().map(Vec::as_slice) != Some(manifest_bytes.as_slice()) {
-            return Err(S3RemoteAnchorError::IncompleteAncestry);
-        }
-        let prior_pair = previous.as_ref().map(|prior| {
-            (&prior.pointer, prior.manifest_bytes.as_slice())
-        });
-        let result = inspect_s3_manifest_delta(
-            &scope.keyspace,
-            &verified.pointer,
-            prior_pair,
-            newest_first,
-            S3ManifestDeltaLimits::default(),
-        )?;
-        match result {
-            S3ManifestDeltaOutcome::Complete { base, .. }
-                if (previous.is_none() && base == S3ManifestDeltaBase::Genesis)
-                    || (previous.is_some()
-                        && base == S3ManifestDeltaBase::VerifiedCheckpoint) => {}
-            S3ManifestDeltaOutcome::RequiresVerifiedSnapshot(_) => {
-                return Err(S3RemoteAnchorError::VerifiedSnapshotRequired);
-            }
-            S3ManifestDeltaOutcome::NeedOlderManifest { .. } => {
-                return Err(S3RemoteAnchorError::IncompleteAncestry);
-            }
-            _ => return Err(S3RemoteAnchorError::InvalidEvidence),
-        }
+        record::verify_anchor_ancestry(scope, verified, previous.as_ref(), &manifest_bytes, newest_first)?;
 
-        let receipt = record_digest(
-            &scope.fingerprint, &head_json, &verified.etag, &manifest_bytes,
-        );
-        if let Some(old) = previous {
-            let old_json = old.pointer.encode(&scope.keyspace)?;
-            let old_receipt = record_digest(
-                &scope.fingerprint, &old_json, &old.etag, &old.manifest_bytes,
-            );
-            let updated = tx.execute(
-                "UPDATE s3_remote_anchor_v1
-                 SET head_json=?3,head_etag=?4,manifest_bytes=?5,receipt_digest=?6
-                 WHERE profile_id=?1 AND vault_id=?2 AND receipt_digest=?7
-                   AND scope_fingerprint=?8",
-                params![
-                    scope.profile_id, scope.vault_id.to_string(),
-                    head_json, verified.etag, manifest_bytes, receipt,
-                    old_receipt, scope.fingerprint,
-                ],
-            )?;
-            if updated != 1 {
-                return Err(S3RemoteAnchorError::RollbackOrFork);
-            }
-            tx.commit()?;
-            Ok(S3RemoteAnchorOutcome::Advanced)
-        } else {
-            tx.execute(
-                "INSERT INTO s3_remote_anchor_v1
-                    (profile_id,vault_id,scope_fingerprint,head_json,head_etag,
-                     manifest_bytes,receipt_digest)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![
-                    scope.profile_id, scope.vault_id.to_string(), scope.fingerprint,
-                    head_json, verified.etag, manifest_bytes, receipt,
-                ],
-            )?;
-            tx.commit()?;
-            Ok(S3RemoteAnchorOutcome::Inserted)
-        }
+        let outcome = record::write_anchor(&tx, scope, verified, &head_json, &manifest_bytes, previous.as_ref())?;
+        tx.commit()?;
+        Ok(outcome)
     }
 }
 
