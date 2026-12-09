@@ -20,6 +20,54 @@ fn float(value: &str) -> f64 {
     value.parse().unwrap_or(0.0)
 }
 
+fn assertion_step(state: &mut Option<String>, value: &mut String, escape: &mut bool, tokens: &mut Vec<Tok>, ch: Option<char>) -> bool {
+    match state.as_deref() {
+        Some("[") => {
+            match ch {
+                Some(';') if !*escape => {
+                    tokens.push(Tok::Bracket(std::mem::take(value)));
+                    *state = Some(";".into());
+                }
+                Some(',') if !*escape => {
+                    tokens.push(Tok::Bracket(std::mem::take(value)));
+                    *state = Some("[".into());
+                }
+                Some(']') if !*escape => {
+                    tokens.push(Tok::Bracket(std::mem::take(value)));
+                    *state = None;
+                }
+                _ => {
+                    value.extend(ch);
+                    *escape = false;
+                }
+            }
+            return true;
+        }
+        Some(param) if param.starts_with(';') => {
+            match ch {
+                Some('=') if !*escape => {
+                    *state = Some(format!(";{value}"));
+                    value.clear();
+                }
+                Some(';') if !*escape => {
+                    tokens.push(Tok::Param(param.to_owned(), std::mem::take(value)));
+                    *state = Some(";".into());
+                }
+                Some(']') if !*escape => {
+                    tokens.push(Tok::Param(param.to_owned(), std::mem::take(value)));
+                    *state = None;
+                }
+                _ => {
+                    value.extend(ch);
+                    *escape = false;
+                }
+            }
+            return true;
+        }
+        _ => false,
+    }
+}
+
 fn tokenize(source: &str) -> Vec<Tok> {
     let mut tokens = Vec::new();
     let mut state: Option<String> = None;
@@ -29,6 +77,9 @@ fn tokenize(source: &str) -> Vec<Tok> {
     for ch in chars {
         if ch == Some('^') && !escape {
             escape = true;
+            continue;
+        }
+        if assertion_step(&mut state, &mut value, &mut escape, &mut tokens, ch) {
             continue;
         }
         let digit = ch.is_some_and(|c| c.is_ascii_digit());
@@ -79,48 +130,6 @@ fn tokenize(source: &str) -> Vec<Tok> {
                 tokens.push(Tok::At(float(&value)));
                 state = None;
                 value.clear();
-            }
-            Some("[") => {
-                match ch {
-                    Some(';') if !escape => {
-                        tokens.push(Tok::Bracket(std::mem::take(&mut value)));
-                        state = Some(";".into());
-                    }
-                    Some(',') if !escape => {
-                        tokens.push(Tok::Bracket(std::mem::take(&mut value)));
-                        state = Some("[".into());
-                    }
-                    Some(']') if !escape => {
-                        tokens.push(Tok::Bracket(std::mem::take(&mut value)));
-                        state = None;
-                    }
-                    _ => {
-                        value.extend(ch);
-                        escape = false;
-                    }
-                }
-                continue;
-            }
-            Some(param) if param.starts_with(';') => {
-                match ch {
-                    Some('=') if !escape => {
-                        state = Some(format!(";{value}"));
-                        value.clear();
-                    }
-                    Some(';') if !escape => {
-                        tokens.push(Tok::Param(param.to_owned(), std::mem::take(&mut value)));
-                        state = Some(";".into());
-                    }
-                    Some(']') if !escape => {
-                        tokens.push(Tok::Param(param.to_owned(), std::mem::take(&mut value)));
-                        state = None;
-                    }
-                    _ => {
-                        value.extend(ch);
-                        escape = false;
-                    }
-                }
-                continue;
             }
             _ => {}
         }
@@ -226,6 +235,14 @@ mod tests {
         // Preserve existing forgiving handling, including unterminated assertions.
         assert_eq!(tokenize("/2[unfinished"), vec![Tok::Slash(2)]);
         assert_eq!(tokenize("/4294967296"), vec![Tok::Slash(0)]);
+    }
+
+    #[test]
+    fn tokenizer_keeps_assertion_boundaries_before_numeric_tokens() {
+        assert_eq!(tokenize("/2[a^]b;s=x^=y]/4:7@1.5:2~3!"), vec![
+            Tok::Slash(2), Tok::Bracket("a]b".into()), Tok::Param(";s".into(), "x=y".into()),
+            Tok::Slash(4), Tok::Colon(7), Tok::At(1.5), Tok::At(2.0), Tok::Tilde(3.0), Tok::Bang,
+        ]);
     }
 
     #[test]

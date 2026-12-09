@@ -17,16 +17,7 @@ impl TreeRow {
             }
             PointerEvent::Move(update) if self.pressed => {
                 let at = logical(update.current.position, update.current.scale_factor);
-                if !self.dragging
-                    && let Some(start) = self.down_at
-                    && ((at.x - start.x).abs() >= DRAG_THRESHOLD || (at.y - start.y).abs() >= DRAG_THRESHOLD)
-                {
-                    self.dragging = true;
-                    ctx.submit_action::<RowAction>(RowAction::DragStart(at));
-                }
-                if self.dragging {
-                    ctx.submit_action::<RowAction>(RowAction::DragMove(at));
-                }
+                self.pointer_drag_move(ctx, at);
             }
             PointerEvent::Up(e) if e.button == Some(PointerButton::Primary) && self.pressed && self.dragging => {
                 self.pressed = false;
@@ -51,6 +42,19 @@ impl TreeRow {
                 self.dragging = false;
             }
             _ => {}
+        }
+    }
+
+    fn pointer_drag_move(&mut self, ctx: &mut EventCtx<'_>, at: Point) {
+        if !self.dragging
+            && let Some(start) = self.down_at
+            && ((at.x - start.x).abs() >= DRAG_THRESHOLD || (at.y - start.y).abs() >= DRAG_THRESHOLD)
+        {
+            self.dragging = true;
+            ctx.submit_action::<RowAction>(RowAction::DragStart(at));
+        }
+        if self.dragging {
+            ctx.submit_action::<RowAction>(RowAction::DragMove(at));
         }
     }
 }
