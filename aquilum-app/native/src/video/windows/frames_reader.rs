@@ -20,27 +20,9 @@ pub(super) fn open(source: &HSTRING) -> Option<Opened> {
 
 fn open_mode(source: &HSTRING, advanced: bool) -> Option<Opened> {
     unsafe {
-        let mut attributes = None;
-        MFCreateAttributes(&mut attributes, 1).ok()?;
-        let attributes = attributes?;
-        let setting = if advanced {
-            &MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING
-        } else {
-            &MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING
-        };
-        attributes.SetUINT32(setting, 1).ok()?;
-        let reader = MFCreateSourceReaderFromURL(source, &attributes).ok()?;
-        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).ok()?;
-        reader.SetStreamSelection(STREAM, true).ok()?;
+        let reader = create_reader(source, advanced)?;
         let native = reader.GetNativeMediaType(STREAM, 0).ok()?;
-        let size = native.GetUINT64(&MF_MT_FRAME_SIZE).ok()?;
-        let (w, h) = ((size >> 32) as u32, size as u32);
-        if w == 0 || h == 0 || (!advanced && w > MAX_WIDTH) { return None; }
-        let (out_w, out_h) = if advanced && w > MAX_WIDTH {
-            (MAX_WIDTH, ((u64::from(h) * u64::from(MAX_WIDTH) / u64::from(w)) as u32).max(2) & !1)
-        } else {
-            (w, h)
-        };
+        let (out_w, out_h) = output_dimensions(native.GetUINT64(&MF_MT_FRAME_SIZE).ok()?, advanced)?;
         let kind = MFCreateMediaType().ok()?;
         kind.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).ok()?;
         kind.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32).ok()?;
@@ -53,6 +35,35 @@ fn open_mode(source: &HSTRING, advanced: bool) -> Option<Opened> {
         let stride = current.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or((width * 4) as i32, |s| s as i32);
         Some((reader, width, height, stride))
     }
+}
+
+fn create_reader(source: &HSTRING, advanced: bool) -> Option<IMFSourceReader> {
+    unsafe {
+        let mut attributes = None;
+        MFCreateAttributes(&mut attributes, 1).ok()?;
+        let attributes = attributes?;
+        let setting = if advanced {
+            &MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING
+        } else {
+            &MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING
+        };
+        attributes.SetUINT32(setting, 1).ok()?;
+        let reader = MFCreateSourceReaderFromURL(source, &attributes).ok()?;
+        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).ok()?;
+        reader.SetStreamSelection(STREAM, true).ok()?;
+        Some(reader)
+    }
+}
+
+fn output_dimensions(size: u64, advanced: bool) -> Option<(u32, u32)> {
+    let (w, h) = ((size >> 32) as u32, size as u32);
+    if w == 0 || h == 0 || (!advanced && w > MAX_WIDTH) { return None; }
+    let (out_w, out_h) = if advanced && w > MAX_WIDTH {
+        (MAX_WIDTH, ((u64::from(h) * u64::from(MAX_WIDTH) / u64::from(w)) as u32).max(2) & !1)
+    } else {
+        (w, h)
+    };
+    Some((out_w, out_h))
 }
 
 #[cfg(test)]

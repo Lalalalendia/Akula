@@ -28,25 +28,32 @@ pub struct Sound {
     running: bool,
 }
 
+fn pcm_reader(source: &HSTRING) -> Option<(IMFSourceReader, u32, u32, u32)> {
+    unsafe {
+        let reader = MFCreateSourceReaderFromURL(source, None).ok()?;
+        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).ok()?;
+        reader.SetStreamSelection(STREAM, true).ok()?;
+        let native = reader.GetNativeMediaType(STREAM, 0).ok()?;
+        let rate = native.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).ok()?;
+        let channels = native.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).ok()?.clamp(1, 8);
+        let block = channels * 2;
+        let kind = MFCreateMediaType().ok()?;
+        kind.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).ok()?;
+        kind.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM).ok()?;
+        kind.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16).ok()?;
+        kind.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate).ok()?;
+        kind.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels).ok()?;
+        kind.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, block).ok()?;
+        kind.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * block).ok()?;
+        reader.SetCurrentMediaType(STREAM, None, &kind).ok()?;
+        Some((reader, rate, channels, block))
+    }
+}
+
 impl Sound {
     pub fn open(source: &HSTRING) -> Option<Sound> {
         unsafe {
-            let reader = MFCreateSourceReaderFromURL(source, None).ok()?;
-            reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).ok()?;
-            reader.SetStreamSelection(STREAM, true).ok()?;
-            let native = reader.GetNativeMediaType(STREAM, 0).ok()?;
-            let rate = native.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).ok()?;
-            let channels = native.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).ok()?.clamp(1, 8);
-            let block = channels * 2;
-            let kind = MFCreateMediaType().ok()?;
-            kind.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).ok()?;
-            kind.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM).ok()?;
-            kind.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16).ok()?;
-            kind.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate).ok()?;
-            kind.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels).ok()?;
-            kind.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, block).ok()?;
-            kind.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * block).ok()?;
-            reader.SetCurrentMediaType(STREAM, None, &kind).ok()?;
+            let (reader, rate, channels, block) = pcm_reader(source)?;
 
             let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
             let device = devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;

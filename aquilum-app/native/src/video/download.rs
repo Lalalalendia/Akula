@@ -132,6 +132,18 @@ fn download_one_inner(
     let stderr = child.0.stderr.take().ok_or("yt-dlp error stream unavailable")?;
     let diagnostics = std::thread::spawn(move || diagnostic_tail(stderr, true));
     let stdout = child.0.stdout.take().ok_or("yt-dlp progress stream unavailable")?;
+    let over_limit = read_progress(&mut child, stdout, allowance, &mut on_progress)?;
+    let status = child.0.wait().map_err(|e| e.to_string())?;
+    let stderr = diagnostics.join().unwrap_or_default();
+    if over_limit {
+        return Err("video download exceeded the local-file quota".into());
+    }
+    if !status.success() {
+        return Err(format!("yt-dlp exited with {status}: {stderr}"));
+    }
+    publish_video(library, &stage, id, used, allowance)
+}
+fn read_progress(child: &mut ChildGuard, stdout: std::process::ChildStdout, allowance: u64, on_progress: &mut impl FnMut(Progress)) -> Result<bool, String> {
     let mut over_limit = false;
     for line in BufReader::new(stdout).lines() {
         let line = line.map_err(|e| e.to_string())?;
@@ -144,14 +156,10 @@ fn download_one_inner(
             on_progress(progress);
         }
     }
-    let status = child.0.wait().map_err(|e| e.to_string())?;
-    let stderr = diagnostics.join().unwrap_or_default();
-    if over_limit {
-        return Err("video download exceeded the local-file quota".into());
-    }
-    if !status.success() {
-        return Err(format!("yt-dlp exited with {status}: {stderr}"));
-    }
+    Ok(over_limit)
+}
+
+fn publish_video(library: &Library, stage: &Staging, id: &str, used: u64, allowance: u64) -> Result<Completed, String> {
     let staged = completed(stage.path(), id)?;
     let bytes = fs::metadata(&staged).map_err(|e| e.to_string())?.len();
     if used.saturating_add(bytes) > LIBRARY_MAX || bytes > allowance {
@@ -167,6 +175,7 @@ fn download_one_inner(
     fs::hard_link(&staged, &target).map_err(|e| format!("unable to publish local video without overwrite: {e}"))?;
     Ok(Completed::published(target))
 }
+
 #[cfg(test)]
 #[path = "download_tests.rs"]
 mod tests; #[cfg(test)] #[path = "download_video21_tests.rs"] mod video21_tests;
