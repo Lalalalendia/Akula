@@ -21,18 +21,7 @@ impl Document {
         let rebreak = self.width != width;
         self.width = width;
         self.rebroke |= rebreak;
-        if let Some(resolver) = self.resolver.clone() {
-            let (unresolved, stamp) = resolver.unresolved();
-            let relink = stamp != self.unresolved.1;
-            let stale: Vec<usize> = self.laid.iter().filter(|(_, laid)| relink && laid.decor.links.iter().any(|l| l.wiki) || laid.decor.stale(&*resolver)).map(|(i, _)| i).collect();
-            for &i in &stale {
-                self.laid.remove(i);
-            }
-            if let (Some(&first), Some(&last)) = (stale.iter().min(), stale.iter().max()) {
-                self.mark(first..last + 1);
-            }
-            self.unresolved = (unresolved, stamp);
-        }
+        self.invalidate_resolved_layout();
         if rebreak {
             self.reguess();
         }
@@ -42,19 +31,7 @@ impl Document {
         let mut dirty = self.dirty.take();
         loop {
             let stale = dirty.take();
-            let built = pinned.iter().copied().chain(self.laid.iter().map(|(i, _)| i)).map(|i| i..i + 1);
-            let mut spans: Vec<Range<usize>> = built.chain([self.window()]).chain(stale.clone()).collect();
-            if !self.placed {
-                spans = vec![0..self.lines.count()];
-            }
-            spans.sort_by_key(|r| r.start);
-            let mut merged: Vec<Range<usize>> = Vec::new();
-            for span in spans {
-                match merged.last_mut() {
-                    Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
-                    _ => merged.push(span),
-                }
-            }
+            let merged = self.measurement_spans(&pinned, stale.clone());
             let measured = aq_trace::zone("вёрстка: высоты абзацев");
             let changed = self.measure(fcx, lcx, styles, compose, caret, rebreak, &merged, &pinned, stale.as_ref(), &mut wanted) || rebreak;
             drop(measured);
@@ -82,6 +59,38 @@ impl Document {
                 resolver.resolve(wanted);
             }
         }
+    }
+
+    fn invalidate_resolved_layout(&mut self) {
+        if let Some(resolver) = self.resolver.clone() {
+            let (unresolved, stamp) = resolver.unresolved();
+            let relink = stamp != self.unresolved.1;
+            let stale: Vec<usize> = self.laid.iter().filter(|(_, laid)| relink && laid.decor.links.iter().any(|l| l.wiki) || laid.decor.stale(&*resolver)).map(|(i, _)| i).collect();
+            for &i in &stale {
+                self.laid.remove(i);
+            }
+            if let (Some(&first), Some(&last)) = (stale.iter().min(), stale.iter().max()) {
+                self.mark(first..last + 1);
+            }
+            self.unresolved = (unresolved, stamp);
+        }
+    }
+
+    fn measurement_spans(&self, pinned: &[usize], stale: Option<Range<usize>>) -> Vec<Range<usize>> {
+        let built = pinned.iter().copied().chain(self.laid.iter().map(|(i, _)| i)).map(|i| i..i + 1);
+        let mut spans: Vec<Range<usize>> = built.chain([self.window()]).chain(stale).collect();
+        if !self.placed {
+            spans = vec![0..self.lines.count()];
+        }
+        spans.sort_by_key(|r| r.start);
+        let mut merged: Vec<Range<usize>> = Vec::new();
+        for span in spans {
+            match merged.last_mut() {
+                Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
+                _ => merged.push(span),
+            }
+        }
+        merged
     }
 
     fn window(&self) -> Range<usize> {

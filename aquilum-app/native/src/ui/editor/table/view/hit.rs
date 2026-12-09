@@ -4,7 +4,7 @@ use super::{ADD, GAP, Hit, Line, PAD_Y, RESIZE_ZONE, TOP, TableView};
 
 impl TableView {
     pub fn hit(&self, p: Point, scroll_x: f64) -> Hit {
-        let (n, m) = (self.ys.len() - 1, self.xs.len() - 1);
+        let n = self.ys.len() - 1;
         let tx = self.table_x(scroll_x);
         let table_bottom = TOP + self.ys[n];
         if self.bar_track().is_some_and(|t| t.contains(p)) {
@@ -19,6 +19,17 @@ impl TableView {
         if p.x > self.edge() {
             return Hit::Empty;
         }
+        if let Some(hit) = self.hit_border(p, tx, table_bottom) {
+            return hit;
+        }
+        if p.y > table_bottom && p.y <= table_bottom + ADD {
+            return Hit::AddRow;
+        }
+        self.hit_content(p, tx, table_bottom, scroll_x)
+    }
+
+    fn hit_border(&self, p: Point, tx: f64, table_bottom: f64) -> Option<Hit> {
+        let (n, m) = (self.ys.len() - 1, self.xs.len() - 1);
         let on_row_strip = p.x < self.corner;
         let on_col_strip = p.y < TOP - GAP;
         let row_border = (1..=n).map(|r| (r, (p.y - (TOP + self.ys[r])).abs())).filter(|(_, d)| *d <= RESIZE_ZONE).min_by(|a, b| a.1.total_cmp(&b.1));
@@ -26,19 +37,23 @@ impl TableView {
         match (row_border, col_border) {
             (Some((r, dr)), Some((c, dc))) => {
                 if dr <= dc && !on_col_strip {
-                    return Hit::RowBorder(r - 1);
+                    return Some(Hit::RowBorder(r - 1));
                 }
                 if !on_row_strip {
-                    return Hit::ColumnBorder(c - 1);
+                    return Some(Hit::ColumnBorder(c - 1));
                 }
             }
-            (Some((r, _)), None) if !on_col_strip && p.y <= table_bottom + RESIZE_ZONE => return Hit::RowBorder(r - 1),
-            (None, Some((c, _))) if !on_row_strip && p.y <= table_bottom => return Hit::ColumnBorder(c - 1),
+            (Some((r, _)), None) if !on_col_strip && p.y <= table_bottom + RESIZE_ZONE => return Some(Hit::RowBorder(r - 1)),
+            (None, Some((c, _))) if !on_row_strip && p.y <= table_bottom => return Some(Hit::ColumnBorder(c - 1)),
             _ => {}
         }
-        if p.y > table_bottom && p.y <= table_bottom + ADD {
-            return Hit::AddRow;
-        }
+        None
+    }
+
+    fn hit_content(&self, p: Point, tx: f64, table_bottom: f64, scroll_x: f64) -> Hit {
+        let (n, m) = (self.ys.len() - 1, self.xs.len() - 1);
+        let on_row_strip = p.x < self.corner;
+        let on_col_strip = p.y < TOP - GAP;
         if p.y >= PAD_Y && on_col_strip && p.x >= tx {
             return (0..m).find(|c| p.x >= tx + self.xs[*c] && p.x < tx + self.xs[c + 1]).map_or(Hit::Empty, Hit::Column);
         }
