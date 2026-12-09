@@ -34,25 +34,8 @@ impl MediaView {
         if self.frame.area() <= 0.0 {
             return MediaHit::Outside;
         }
-        if let Some(crop) = overlay.crop
-            && let Some(i) = self.handles(crop).iter().position(|h| (*h - p).hypot() <= HANDLE_HIT)
-        {
-            return MediaHit::Handle(i as u8);
-        }
-        if crate::video::youtube::video_id(&self.line.src).is_none()
-            && (overlay.hovered || overlay.crop.is_some()) && self.grip().contains(p) {
-            return MediaHit::Grip;
-        }
-        if let Some(state) = &overlay.video
-            && (overlay.hovered || !state.playing)
-            && let Some(hit) = self.control_hit(p)
-        {
+        if let Some(hit) = self.overlay_hit(p, overlay) {
             return hit;
-        }
-        if (overlay.hovered || overlay.crop.is_some())
-            && let Some((Some(b), _)) = self.toolbar_items().into_iter().find(|(b, r)| b.is_some() && r.contains(p))
-        {
-            return b;
         }
         if !self.frame.contains(p) {
             return MediaHit::Outside;
@@ -68,6 +51,30 @@ impl MediaView {
         }
         MediaHit::Image
     }
+    fn overlay_hit(&self, p: Point, overlay: &MediaOverlay) -> Option<MediaHit> {
+        if let Some(crop) = overlay.crop
+            && let Some(i) = self.handles(crop).iter().position(|h| (*h - p).hypot() <= HANDLE_HIT)
+        {
+            return Some(MediaHit::Handle(i as u8));
+        }
+        if crate::video::youtube::video_id(&self.line.src).is_none()
+            && (overlay.hovered || overlay.crop.is_some()) && self.grip().contains(p) {
+            return Some(MediaHit::Grip);
+        }
+        if let Some(state) = &overlay.video
+            && (overlay.hovered || !state.playing)
+            && let Some(hit) = self.control_hit(p)
+        {
+            return Some(hit);
+        }
+        if (overlay.hovered || overlay.crop.is_some())
+            && let Some((Some(b), _)) = self.toolbar_items().into_iter().find(|(b, r)| b.is_some() && r.contains(p))
+        {
+            return Some(b);
+        }
+        None
+    }
+
     pub fn drag_crop(&self, start: [f64; 4], handle: Option<u8>, dx: f64, dy: f64) -> [f64; 4] {
         let (px, py) = (dx / self.frame.width().max(1.0) * 100.0, dy / self.frame.height().max(1.0) * 100.0);
         let [mut l, mut t, mut r, mut b] = start;

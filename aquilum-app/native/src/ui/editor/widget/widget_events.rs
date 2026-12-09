@@ -52,35 +52,8 @@ impl TextEditor {
     pub(super) fn do_pointer_event(&mut self, ctx: &mut EventCtx<'_>, _props: &mut PropertiesMut<'_>, event: &PointerEvent) {
         if self.compose.is_some() || !self.laid_out() { return; }
         match event {
-            PointerEvent::Down(PointerButtonEvent { button: None | Some(PointerButton::Primary), state, .. }) => {
-                self.close_suggest();
-                #[cfg(all(windows, any(feature = "video-ui-e2e", feature = "video-tools-gui-e2e")))]
-                crate::video::ui_acceptance::mark("WINDOW_POINTER_DOWN");
-                let point = ctx.local_position(state.position);
-                let new_tab = crate::ui::keymap::action(state.modifiers);
-                if self.code_header_press(ctx, point)
-                    || self.table_press(ctx, point, state.modifiers.shift(), new_tab, state.count)
-                    || self.media_press(ctx, point, state.count)
-                    || self.card_click(ctx, point, new_tab)
-                    || self.toggle_task(ctx, point)
-                    || self.open_link(ctx, point, new_tab)
-                {
-                    return;
-                }
-                if state.count == 1 && !state.modifiers.shift() && !state.modifiers.alt() && !state.modifiers.ctrl() && !state.modifiers.meta() && self.open_annotation_hit(ctx, point) { return; } if state.modifiers.alt() {
-                    let (offset, _) = self.hit(point);
-                    self.add_cursor_at(offset);
-                } else if !state.modifiers.shift() {
-                    self.clear_extra_cursors();
-                    self.select_at(point, state.count, false);
-                } else {
-                    self.select_at(point, state.count, true);
-                }
-                ctx.request_focus();
-                ctx.capture_pointer();
-                self.restart_blink(ctx);
-                self.refresh(ctx);
-            }
+            PointerEvent::Down(PointerButtonEvent { button: None | Some(PointerButton::Primary), state, .. }) =>
+                self.pointer_primary_down(ctx, state),
             PointerEvent::Move(PointerUpdate { current, .. }) => {
                 let point = ctx.local_position(current.position);
                 self.hover_text(ctx, point);
@@ -90,19 +63,8 @@ impl TextEditor {
                 self.drag_select(point);
                 self.refresh(ctx);
             }
-            PointerEvent::Down(PointerButtonEvent { button: Some(PointerButton::Secondary), state, .. }) => {
-                let point = ctx.local_position(state.position);
-                if !self.media_context(ctx, point) && !self.table_context(ctx, point) {
-                    if let Some(resolver) = &self.doc.resolver {
-                        let at = ctx.window_transform() * point;
-                        resolver.request(crate::ui::editor::resolve::Request::ContextMenu {
-                            at,
-                            has_selection: !self.selection().is_empty(),
-                            code: self.fenced_code_start_at(point).map(|opener| (ctx.widget_id(), opener)),
-                        });
-                    }
-                }
-            }
+            PointerEvent::Down(PointerButtonEvent { button: Some(PointerButton::Secondary), state, .. }) =>
+                self.pointer_secondary_down(ctx, state),
             PointerEvent::Up(_) => {
                 self.media_release(ctx);
                 self.table_release(ctx);
@@ -132,26 +94,8 @@ impl TextEditor {
     }
 
     pub(super) fn do_text_event(&mut self, ctx: &mut EventCtx<'_>, _props: &mut PropertiesMut<'_>, event: &TextEvent) {
-        // Tab normally indents in the editor. On a *visible fence header* it
-        // instead reaches the Copy button; once a Copy child has focus, Tab
-        // must also bubble unhandled so Masonry can traverse to the next one.
-        // Keep indentation unchanged in prose and fenced code bodies.
-        if let TextEvent::Keyboard(key) = event
-            && matches!(&key.key, masonry::core::keyboard::Key::Named(masonry::core::keyboard::NamedKey::Tab))
-            && !key.modifiers.ctrl() && !key.modifiers.alt() && !key.modifiers.meta()
-        {
-            let from_copy_button = self.access_code_buttons.iter()
-                .any(|button| button.widget.id() == ctx.target());
-            let header_start = self.doc.paragraph(self.doc.at_offset(self.focus)).start;
-            let on_visible_header = !key.modifiers.shift()
-                && self.selection().is_empty()
-                && ctx.is_focus_target()
-                && self.access_code_buttons.iter().any(|button| button.opener == header_start);
-            if from_copy_button || on_visible_header {
-                // Masonry handles Tab/Shift+Tab after an unhandled text event.
-                // Do not let the editable parent's Indent/Outdent binding run.
-                return;
-            }
+        if self.yields_copy_tab(ctx, event) {
+            return;
         }
         self.restart_blink(ctx);
         if !matches!(event, TextEvent::WindowFocusChange(_)) {
@@ -178,5 +122,74 @@ impl TextEditor {
             TextEvent::WindowFocusChange(_) => ctx.request_render(),
             _ => {}
         }
+    }
+
+    fn pointer_primary_down(&mut self, ctx: &mut EventCtx<'_>, state: &masonry::core::PointerState) {
+        self.close_suggest();
+        #[cfg(all(windows, any(feature = "video-ui-e2e", feature = "video-tools-gui-e2e")))]
+        crate::video::ui_acceptance::mark("WINDOW_POINTER_DOWN");
+        let point = ctx.local_position(state.position);
+        let new_tab = crate::ui::keymap::action(state.modifiers);
+        if self.code_header_press(ctx, point)
+            || self.table_press(ctx, point, state.modifiers.shift(), new_tab, state.count)
+            || self.media_press(ctx, point, state.count)
+            || self.card_click(ctx, point, new_tab)
+            || self.toggle_task(ctx, point)
+            || self.open_link(ctx, point, new_tab)
+        {
+            return;
+        }
+        if state.count == 1 && !state.modifiers.shift() && !state.modifiers.alt() && !state.modifiers.ctrl() && !state.modifiers.meta() && self.open_annotation_hit(ctx, point) { return; } if state.modifiers.alt() {
+            let (offset, _) = self.hit(point);
+            self.add_cursor_at(offset);
+        } else if !state.modifiers.shift() {
+            self.clear_extra_cursors();
+            self.select_at(point, state.count, false);
+        } else {
+            self.select_at(point, state.count, true);
+        }
+        ctx.request_focus();
+        ctx.capture_pointer();
+        self.restart_blink(ctx);
+        self.refresh(ctx);
+    }
+
+    fn pointer_secondary_down(&mut self, ctx: &mut EventCtx<'_>, state: &masonry::core::PointerState) {
+        let point = ctx.local_position(state.position);
+        if !self.media_context(ctx, point) && !self.table_context(ctx, point) {
+            if let Some(resolver) = &self.doc.resolver {
+                let at = ctx.window_transform() * point;
+                resolver.request(crate::ui::editor::resolve::Request::ContextMenu {
+                    at,
+                    has_selection: !self.selection().is_empty(),
+                    code: self.fenced_code_start_at(point).map(|opener| (ctx.widget_id(), opener)),
+                });
+            }
+        }
+    }
+
+    fn yields_copy_tab(&self, ctx: &EventCtx<'_>, event: &TextEvent) -> bool {
+        // Tab normally indents in the editor. On a *visible fence header* it
+        // instead reaches the Copy button; once a Copy child has focus, Tab
+        // must also bubble unhandled so Masonry can traverse to the next one.
+        // Keep indentation unchanged in prose and fenced code bodies.
+        if let TextEvent::Keyboard(key) = event
+            && matches!(&key.key, masonry::core::keyboard::Key::Named(masonry::core::keyboard::NamedKey::Tab))
+            && !key.modifiers.ctrl() && !key.modifiers.alt() && !key.modifiers.meta()
+        {
+            let from_copy_button = self.access_code_buttons.iter()
+                .any(|button| button.widget.id() == ctx.target());
+            let header_start = self.doc.paragraph(self.doc.at_offset(self.focus)).start;
+            let on_visible_header = !key.modifiers.shift()
+                && self.selection().is_empty()
+                && ctx.is_focus_target()
+                && self.access_code_buttons.iter().any(|button| button.opener == header_start);
+            if from_copy_button || on_visible_header {
+                // Masonry handles Tab/Shift+Tab after an unhandled text event.
+                // Do not let the editable parent's Indent/Outdent binding run.
+                return true;
+            }
+        }
+        false
     }
 }

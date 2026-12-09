@@ -60,23 +60,8 @@ impl TextEditor {
             if content.trim().is_empty() {
                 continue;
             }
-            if matches!(block, Block::Code { .. }) {
-                let indent = content.bytes().take_while(|b| matches!(*b, b' ' | b'\t')).count();
-                let mut nested = false;
-                for guide in &mut open {
-                    let parent_indent = self.doc.block(guide.parent).item().map_or(0, |item| item.indent());
-                    if indent > parent_indent {
-                        // The fenced code is still inside the list branch.
-                        // It cannot begin a guide by itself without a nested item.
-                        if guide.end.is_some() {
-                            guide.end = Some(line);
-                        }
-                        nested = true;
-                    }
-                }
-                if nested {
-                    continue;
-                }
+            if matches!(block, Block::Code { .. }) && self.extend_code_guides(&content, line, &mut open) {
+                continue;
             }
             close(&mut open, &mut done);
         }
@@ -84,6 +69,23 @@ impl TextEditor {
         done.retain(|(parent, end)| *parent <= last && *end >= first);
         done.sort_unstable_by_key(|(parent, _)| *parent);
         done
+    }
+
+    fn extend_code_guides(&self, content: &str, line: usize, open: &mut [OpenGuide]) -> bool {
+        let indent = content.bytes().take_while(|b| matches!(*b, b' ' | b'\t')).count();
+        let mut nested = false;
+        for guide in open {
+            let parent_indent = self.doc.block(guide.parent).item().map_or(0, |item| item.indent());
+            if indent > parent_indent {
+                // The fenced code is still inside the list branch.
+                // It cannot begin a guide by itself without a nested item.
+                if guide.end.is_some() {
+                    guide.end = Some(line);
+                }
+                nested = true;
+            }
+        }
+        nested
     }
 
     fn list_guide_rects(&self, first: usize, last: usize) -> Vec<Rect> {

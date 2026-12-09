@@ -49,3 +49,18 @@ fn vertical_gesture_over_wide_table_scrolls_the_page() {
     let offset = root.get_widget_with_tag(PAGE).expect("страница").inner().offset();
     assert!(offset >= 50.0, "жест над таблицей не прокрутил страницу: смещение {offset}");
 }
+
+
+#[test]
+fn table_navigation_and_backspace_keep_edits_inside_the_active_cell() {
+    let mut root = markdown_root("| a | b |\n| --- | --- |\n| 1 | 2 |\nпосле");
+    click(&mut root, 60.0, 50.0);
+    typing(&mut root, "Я");
+    assert!(text(&root).starts_with("| aЯ | b |"));
+    named(&mut root, NamedKey::Backspace);
+    assert!(text(&root).starts_with("| a | b |"));
+    named(&mut root, NamedKey::Tab);
+    typing(&mut root, "Ю");
+    assert!(text(&root).starts_with("| a | bЮ |"));
+    assert!(text(&root).ends_with("после"));
+}

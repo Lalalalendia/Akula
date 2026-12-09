@@ -21,24 +21,7 @@ impl Session {
 
     fn track(&mut self, view: &TableView, p: Point) -> (Outcome, Line) {
         match self.drag {
-            Drag::Cells { from, at, moved } => {
-                let far = moved || (p - at).hypot() >= DRAG_THRESHOLD;
-                if let Hit::Cell(r, c, local) = view.hit(p, self.scroll_x) {
-                    if far && (r, c) != from {
-                        self.drag = Drag::Cells { from, at, moved: true };
-                        self.range_anchor = Some(from);
-                        self.select(view, Range2::span(from, (r, c)));
-                        return (Outcome::Repaint, Line::None);
-                    }
-                    if self.active == Some((r, c))
-                        && let Some(cell) = view.cell(r, c)
-                    {
-                        self.caret = caret_in(cell, view.model.value(r, c), local);
-                        return (Outcome::Repaint, Line::None);
-                    }
-                }
-                (Outcome::None, Line::None)
-            }
+            Drag::Cells { from, at, moved } => self.track_cells(view, p, from, at, moved),
             Drag::Strip { rows, block, at, moved, .. } => {
                 let far = moved || (p - at).hypot() >= DRAG_THRESHOLD;
                 if !far {
@@ -55,20 +38,7 @@ impl Session {
                 };
                 (Outcome::Repaint, line)
             }
-            Drag::Resize { rows, index, at, start } => {
-                let mut model = view.model.clone();
-                if rows {
-                    model.heights[index] = (start + p.y - at.y).max(MIN_ROW).round();
-                } else {
-                    if !model.explicit {
-                        model.widths = view.widths().iter().map(|w| w.round()).collect();
-                        model.explicit = true;
-                    }
-                    model.widths[index] = (start + p.x - at.x).max(MIN_COL).round();
-                }
-                let line = if rows { view.border_line(Hit::RowBorder(index), self.scroll_x) } else { view.resized_line(index, model.widths[index], self.scroll_x) };
-                (Outcome::Write(model), line)
-            }
+            Drag::Resize { rows, index, at, start } => self.track_resize(view, p, rows, index, at, start),
             Drag::Bar => {
                 if let Some(next) = view.bar_span(self.scroll_x).and_then(|span| self.bar.drag(p, &span)) {
                     self.scroll_x = next;
@@ -87,6 +57,40 @@ impl Session {
                 (Outcome::None, line)
             }
         }
+    }
+
+    fn track_cells(&mut self, view: &TableView, p: Point, from: (usize, usize), at: Point, moved: bool) -> (Outcome, Line) {
+        let far = moved || (p - at).hypot() >= DRAG_THRESHOLD;
+        if let Hit::Cell(r, c, local) = view.hit(p, self.scroll_x) {
+            if far && (r, c) != from {
+                self.drag = Drag::Cells { from, at, moved: true };
+                self.range_anchor = Some(from);
+                self.select(view, Range2::span(from, (r, c)));
+                return (Outcome::Repaint, Line::None);
+            }
+            if self.active == Some((r, c))
+                && let Some(cell) = view.cell(r, c)
+            {
+                self.caret = caret_in(cell, view.model.value(r, c), local);
+                return (Outcome::Repaint, Line::None);
+            }
+        }
+        (Outcome::None, Line::None)
+    }
+
+    fn track_resize(&mut self, view: &TableView, p: Point, rows: bool, index: usize, at: Point, start: f64) -> (Outcome, Line) {
+        let mut model = view.model.clone();
+        if rows {
+            model.heights[index] = (start + p.y - at.y).max(MIN_ROW).round();
+        } else {
+            if !model.explicit {
+                model.widths = view.widths().iter().map(|w| w.round()).collect();
+                model.explicit = true;
+            }
+            model.widths[index] = (start + p.x - at.x).max(MIN_COL).round();
+        }
+        let line = if rows { view.border_line(Hit::RowBorder(index), self.scroll_x) } else { view.resized_line(index, model.widths[index], self.scroll_x) };
+        (Outcome::Write(model), line)
     }
 
     pub fn release(&mut self, view: &TableView) -> Outcome {
