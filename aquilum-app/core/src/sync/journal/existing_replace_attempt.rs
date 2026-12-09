@@ -50,51 +50,11 @@ impl SqliteSyncJournal {
         intent: &OperationIntent,
         protected: &BoundProtectedOriginal,
     ) -> JournalResult<ReadOnlyExistingReplaceAttempt> {
-        if intent.action != JournalAction::StageDownload
-            || intent.remote_guard.is_some()
-            || intent.expected_baseline.is_none()
-            || protected.original.operation_id != intent.operation_id
-            || protected.original.path != intent.path
-            || protected.root.device == 0 || protected.root.file == 0
-            || protected.file.device == 0 || protected.file.file == 0
-            || protected.original.bytes.len() > 32 * 1024 * 1024
-            || blake3::hash(&protected.original.bytes).to_hex().as_str()
-                != protected.original.content_hash
-        {
-            return Err(JournalError::InvalidTransition);
-        }
+        validate_replace_attempt_input(intent, protected)?;
         let tx = self.connection.transaction_with_behavior(
             TransactionBehavior::Immediate,
         )?;
-        let record = read_operation(&tx,intent.operation_id)?
-            .ok_or(JournalError::MissingOperation)?;
-        if record.phase != JournalPhase::Staged
-            || record.intent != *intent
-            || record.staged_hash.as_deref()
-                != Some(intent.expected_content_hash.as_str())
-        {
-            return Err(JournalError::InvalidTransition);
-        }
-        let baseline = load_baseline(&tx,intent.vault_id,intent.document_id)?
-            .ok_or(JournalError::BaselineChanged)?;
-        if intent.expected_baseline != Some(baseline.revision_id)
-            || baseline.profile_id != intent.profile_id
-            || baseline.content_hash != protected.original.content_hash
-        {
-            return Err(JournalError::BaselineChanged);
-        }
-        let first = read_operation(&tx,baseline.operation_id)?
-            .ok_or(JournalError::CorruptedRecord)?;
-        if first.phase != JournalPhase::Committed
-            || first.intent.path != intent.path
-            || first.intent.vault_id != intent.vault_id
-            || first.intent.document_id != intent.document_id
-            || first.intent.revision_id != baseline.revision_id
-            || first.intent.profile_id != baseline.profile_id
-            || first.intent.expected_content_hash != baseline.content_hash
-        {
-            return Err(JournalError::BaselineChanged);
-        }
+        let baseline = validate_replace_baseline(&tx, intent, protected)?;
         let intent_digest = blake3::hash(&serde_json::to_vec(intent)?)
             .to_hex().to_string();
         let evidence = ReadOnlyExistingReplaceAttempt {
@@ -192,26 +152,84 @@ impl SqliteSyncJournal {
             || saved.document_id.to_string()!=doc
             || saved.path.collision_key()!=path_key
             || saved.baseline_revision.to_string()!=rev
-            || saved.vault_id!=operation.intent.vault_id
-            || saved.document_id!=operation.intent.document_id
-            || saved.path!=operation.intent.path
-            || Some(saved.baseline_revision)!=operation.intent.expected_baseline
-            || saved.target_hash!=operation.intent.expected_content_hash
-            || saved.intent_digest!=blake3::hash(
-                &serde_json::to_vec(&operation.intent)?
-               ).to_hex().to_string()
-            || operation.intent.action!=JournalAction::StageDownload
-            || saved.preimage_hash.len()!=64
-            || saved.root.device==0 || saved.root.file==0
-            || saved.original_file.device==0 || saved.original_file.file==0
-            || saved.original_length>32*1024*1024
         {
             return Err(JournalError::CorruptedRecord);
         }
+        validate_saved_attempt(&saved, &operation)?;
         Ok(Some(saved))
     }
 }
 
+
+fn validate_replace_attempt_input(intent: &OperationIntent, protected: &BoundProtectedOriginal) -> JournalResult<()> {
+    if intent.action != JournalAction::StageDownload
+        || intent.remote_guard.is_some()
+        || intent.expected_baseline.is_none()
+        || protected.original.operation_id != intent.operation_id
+        || protected.original.path != intent.path
+        || protected.root.device == 0 || protected.root.file == 0
+        || protected.file.device == 0 || protected.file.file == 0
+        || protected.original.bytes.len() > 32 * 1024 * 1024
+        || blake3::hash(&protected.original.bytes).to_hex().as_str()
+            != protected.original.content_hash
+    {
+        return Err(JournalError::InvalidTransition);
+    }
+    Ok(())
+}
+
+fn validate_replace_baseline(tx: &Connection, intent: &OperationIntent, protected: &BoundProtectedOriginal) -> JournalResult<ConfirmedBaseline> {
+    let record = read_operation(tx,intent.operation_id)?
+        .ok_or(JournalError::MissingOperation)?;
+    if record.phase != JournalPhase::Staged
+        || record.intent != *intent
+        || record.staged_hash.as_deref()
+            != Some(intent.expected_content_hash.as_str())
+    {
+        return Err(JournalError::InvalidTransition);
+    }
+    let baseline = load_baseline(tx,intent.vault_id,intent.document_id)?
+        .ok_or(JournalError::BaselineChanged)?;
+    if intent.expected_baseline != Some(baseline.revision_id)
+        || baseline.profile_id != intent.profile_id
+        || baseline.content_hash != protected.original.content_hash
+    {
+        return Err(JournalError::BaselineChanged);
+    }
+    let first = read_operation(tx,baseline.operation_id)?
+        .ok_or(JournalError::CorruptedRecord)?;
+    if first.phase != JournalPhase::Committed
+        || first.intent.path != intent.path
+        || first.intent.vault_id != intent.vault_id
+        || first.intent.document_id != intent.document_id
+        || first.intent.revision_id != baseline.revision_id
+        || first.intent.profile_id != baseline.profile_id
+        || first.intent.expected_content_hash != baseline.content_hash
+    {
+        return Err(JournalError::BaselineChanged);
+    }
+    Ok(baseline)
+}
+
+fn validate_saved_attempt(saved: &ReadOnlyExistingReplaceAttempt, operation: &JournalRecord) -> JournalResult<()> {
+    if saved.vault_id!=operation.intent.vault_id
+        || saved.document_id!=operation.intent.document_id
+        || saved.path!=operation.intent.path
+        || Some(saved.baseline_revision)!=operation.intent.expected_baseline
+        || saved.target_hash!=operation.intent.expected_content_hash
+        || saved.intent_digest!=blake3::hash(
+            &serde_json::to_vec(&operation.intent)?
+           ).to_hex().to_string()
+        || operation.intent.action!=JournalAction::StageDownload
+        || saved.preimage_hash.len()!=64
+        || saved.root.device==0 || saved.root.file==0
+        || saved.original_file.device==0 || saved.original_file.file==0
+        || saved.original_length>32*1024*1024
+    {
+        return Err(JournalError::CorruptedRecord);
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {

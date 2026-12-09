@@ -207,31 +207,7 @@ impl SharedHostCustodyRegistry {
         }
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         configure(&conn)?;
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version != SCHEMA_VERSION {
-            return Err(HostCustodyError::UnsupportedSchema);
-        }
-        let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
-        if check != "ok" {
-            return Err(HostCustodyError::DamagedRegistry);
-        }
-        // Validate ALL durable rows, not just those matching a later
-        // requested workspace. A corrupted root_key/path could otherwise
-        // disappear from a lookup and be mistaken for "not enrolled".
-        let mut count = 0usize;
-        {
-            let mut statement = conn.prepare(
-                "SELECT root_key, root_path, record_json, record_blake3 FROM shared_custody"
-            )?;
-            let mut rows = statement.query([])?;
-            while let Some(row) = rows.next()? {
-                count += 1;
-                if count > MAX_HOST_RECORDS {
-                    return Err(HostCustodyError::DamagedRegistry);
-                }
-                decode_row(row)?;
-            }
-        }
+        validate_open_registry(&conn)?;
         identity.recheck()?;
         if let Some(expected) = expected {
             identity.require_expected(expected)?;
@@ -265,10 +241,7 @@ impl SharedHostCustodyRegistry {
             if previous != *record {
                 return Err(HostCustodyError::ConflictingEnrollment);
             }
-            self.identity.recheck()?;
-            if self.identity.sidecars()? != sidecars {
-                return Err(HostCustodyError::InvalidHostLocation);
-            }
+            require_same_registry_sidecars(&self.identity, sidecars)?;
             tx.commit()?;
             self.identity.recheck()?;
             return Ok(());
@@ -286,10 +259,7 @@ impl SharedHostCustodyRegistry {
              VALUES (?1, ?2, ?3, ?4)",
             params![key, record.root_path, bytes, digest],
         )?;
-        self.identity.recheck()?;
-        if self.identity.sidecars()? != sidecars {
-            return Err(HostCustodyError::InvalidHostLocation);
-        }
+        require_same_registry_sidecars(&self.identity, sidecars)?;
         tx.commit()?;
         self.identity.recheck()?;
         Ok(())
@@ -328,15 +298,9 @@ impl SharedHostCustodyRegistry {
         // Fail closed if the shared host ledger or WAL/SHM name changed while
         // the primary note and HistoryService were in flight. The caller must
         // treat an error after operation() as ambiguous/NeedsReview, not retry.
-        self.identity.recheck()?;
-        if self.identity.sidecars()? != sidecars {
-            return Err(HostCustodyError::InvalidHostLocation);
-        }
+        require_same_registry_sidecars(&self.identity, sidecars)?;
         transaction.commit()?;
-        self.identity.recheck()?;
-        if self.identity.sidecars()? != sidecars {
-            return Err(HostCustodyError::InvalidHostLocation);
-        }
+        require_same_registry_sidecars(&self.identity, sidecars)?;
         Ok(outcome)
     }
 
@@ -359,7 +323,6 @@ impl SharedHostCustodyRegistry {
         Ok(found)
     }
 }
-
 
 fn normalized_root_for_lookup(root_path: &Path) -> Result<String, HostCustodyError> {
     // Refuse symlink/junction leaves; a full production admission must also
@@ -453,6 +416,43 @@ fn decode_row(row: &rusqlite::Row<'_>) -> Result<HostCustodyRecord, HostCustodyE
         return Err(HostCustodyError::DamagedRegistry);
     }
     Ok(record)
+}
+
+fn validate_open_registry(conn: &Connection) -> Result<(), HostCustodyError> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version != SCHEMA_VERSION {
+        return Err(HostCustodyError::UnsupportedSchema);
+    }
+    let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        return Err(HostCustodyError::DamagedRegistry);
+    }
+    // Validate ALL durable rows, not just those matching a later
+    // requested workspace. A corrupted root_key/path could otherwise
+    // disappear from a lookup and be mistaken for "not enrolled".
+    let mut count = 0usize;
+    {
+        let mut statement = conn.prepare(
+            "SELECT root_key, root_path, record_json, record_blake3 FROM shared_custody"
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            count += 1;
+            if count > MAX_HOST_RECORDS {
+                return Err(HostCustodyError::DamagedRegistry);
+            }
+            decode_row(row)?;
+        }
+    }
+    Ok(())
+}
+
+fn require_same_registry_sidecars(identity: &HostLedgerIdentity, sidecars: super::host_ledger_identity::SidecarIds) -> Result<(), HostCustodyError> {
+    identity.recheck()?;
+    if identity.sidecars()? != sidecars {
+        return Err(HostCustodyError::InvalidHostLocation);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -74,43 +74,11 @@ impl SqliteSyncJournal {
         &self,
         obs: &NativeLocalPublicationObservation,
     ) -> JournalResult<()> {
-        if obs.parent.device == 0
-            || obs.parent.file == 0
-            || obs.final_file.device == 0
-            || obs.final_file.file == 0
-            || obs.byte_length > 32 * 1024 * 1024
-            || obs.expected_content_hash.len() != 64
-        {
+        if invalid_native_observation_identity(obs) || obs.expected_content_hash.len() != 64 {
             return Err(JournalError::InvalidTransition);
         }
-        let record = self
-            .get(obs.operation_id)?
-            .ok_or(JournalError::MissingOperation)?;
-        if record.phase != JournalPhase::Staged
-            || record.intent.action != JournalAction::StageDownload
-            || record.intent.remote_guard.is_some()
-            || record.intent.expected_baseline.is_some()
-            || record.intent.vault_id != obs.vault_id
-            || record.intent.path != obs.path
-            || record.intent.expected_content_hash != obs.expected_content_hash
-            || record.staged_hash.as_deref() != Some(obs.expected_content_hash.as_str())
-            || self
-                .baseline(obs.vault_id, record.intent.document_id)?
-                .is_some()
-        {
-            return Err(JournalError::InvalidTransition);
-        }
-        let claim = self
-            .local_publication_review_queue()?
-            .into_iter()
-            .find(|row| row.operation_id == obs.operation_id)
-            .ok_or(JournalError::InvalidTransition)?;
-        if claim.vault_id != obs.vault_id
-            || claim.path != obs.path
-            || claim.expected_content_hash != obs.expected_content_hash
-        {
-            return Err(JournalError::CorruptedRecord);
-        }
+        self.require_staged_native_observation(obs)?;
+        self.require_native_publication_claim(obs, JournalError::InvalidTransition)?;
         let payload = serde_json::to_vec(obs)?;
         let digest = blake3::hash(&payload).to_hex().to_string();
         let n = self.connection.execute(
@@ -134,12 +102,27 @@ impl SqliteSyncJournal {
         if n != 1 {
             return Err(JournalError::NativePublicationObservationAlreadyRecorded);
         }
-        if self
-            .read_native_local_publication_observation(obs.operation_id)?
-            .as_ref()
-            != Some(obs)
+        if self.read_native_local_publication_observation(obs.operation_id)?.as_ref() != Some(obs)
         {
             return Err(JournalError::CorruptedRecord);
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn require_staged_native_observation(&self, obs: &NativeLocalPublicationObservation) -> JournalResult<()> {
+        let record = self.get(obs.operation_id)?.ok_or(JournalError::MissingOperation)?;
+        if record.phase != JournalPhase::Staged
+            || record.intent.action != JournalAction::StageDownload
+            || record.intent.remote_guard.is_some()
+            || record.intent.expected_baseline.is_some()
+            || record.intent.vault_id != obs.vault_id
+            || record.intent.path != obs.path
+            || record.intent.expected_content_hash != obs.expected_content_hash
+            || record.staged_hash.as_deref() != Some(obs.expected_content_hash.as_str())
+            || self.baseline(obs.vault_id, record.intent.document_id)?.is_some()
+        {
+            return Err(JournalError::InvalidTransition);
         }
         Ok(())
     }
@@ -168,32 +151,8 @@ impl SqliteSyncJournal {
         let obs: NativeLocalPublicationObservation =
             serde_json::from_slice(&bytes).map_err(|_| JournalError::CorruptedRecord)?;
         let rec = self.get(operation)?.ok_or(JournalError::CorruptedRecord)?;
-        if obs.operation_id != operation
-            || rec.phase != JournalPhase::Staged
-            || rec.intent.action != JournalAction::StageDownload
-            || rec.intent.vault_id != obs.vault_id
-            || rec.intent.path != obs.path
-            || rec.intent.expected_content_hash != obs.expected_content_hash
-            || rec.staged_hash.as_deref() != Some(obs.expected_content_hash.as_str())
-            || obs.parent.device == 0
-            || obs.parent.file == 0
-            || obs.final_file.device == 0
-            || obs.final_file.file == 0
-            || obs.byte_length > 32 * 1024 * 1024
-        {
-            return Err(JournalError::CorruptedRecord);
-        }
-        let claim = self
-            .local_publication_review_queue()?
-            .into_iter()
-            .find(|row| row.operation_id == operation)
-            .ok_or(JournalError::CorruptedRecord)?;
-        if claim.vault_id != obs.vault_id
-            || claim.path != obs.path
-            || claim.expected_content_hash != obs.expected_content_hash
-        {
-            return Err(JournalError::CorruptedRecord);
-        }
+        validate_native_observation_readback(&obs, operation, &rec)?;
+        self.require_native_publication_claim(&obs, JournalError::CorruptedRecord)?;
         Ok(Some(obs))
     }
 
@@ -231,36 +190,49 @@ impl SqliteSyncJournal {
         })?;
         let mut result = Vec::new();
         for row in rows {
-            let (raw_id, raw_vault, key, raw_path, hash, digest) = row?;
-            let id: OperationId = raw_id.parse().map_err(|_| JournalError::CorruptedRecord)?;
-            let stored_vault: VaultId = raw_vault
-                .parse()
-                .map_err(|_| JournalError::CorruptedRecord)?;
-            let record = self.get(id)?.ok_or(JournalError::CorruptedRecord)?;
-            let parsed_path =
-                SyncRelativePath::parse(&raw_path).map_err(|_| JournalError::CorruptedRecord)?;
-            if record.intent.vault_id != stored_vault
-                || record.intent.path != parsed_path
-                || record.intent.path.as_str() != raw_path
-                || record.intent.path.collision_key() != key
-                || record.intent.expected_content_hash != hash
-                || blake3::hash(&serde_json::to_vec(&record.intent)?)
-                    .to_hex()
-                    .as_str()
-                    != digest
-                || record.intent.action != JournalAction::StageDownload
-                || record.phase != JournalPhase::Staged
-            {
-                return Err(JournalError::CorruptedRecord);
-            }
-            result.push(LocalPublicationReview {
-                operation_id: id,
-                vault_id: stored_vault,
-                path: parsed_path,
-                expected_content_hash: hash,
-            });
+            result.push(self.decode_publication_review_row(row?)?);
         }
         Ok(result)
+    }
+    fn decode_publication_review_row(&self, row: (String, String, String, String, String, String)) -> JournalResult<LocalPublicationReview> {
+        let (raw_id, raw_vault, key, raw_path, hash, digest) = row;
+        let id: OperationId = raw_id.parse().map_err(|_| JournalError::CorruptedRecord)?;
+        let stored_vault: VaultId = raw_vault.parse().map_err(|_| JournalError::CorruptedRecord)?;
+        let record = self.get(id)?.ok_or(JournalError::CorruptedRecord)?;
+        let parsed_path =
+            SyncRelativePath::parse(&raw_path).map_err(|_| JournalError::CorruptedRecord)?;
+        if record.intent.vault_id != stored_vault
+            || record.intent.path != parsed_path
+            || record.intent.path.as_str() != raw_path
+            || record.intent.path.collision_key() != key
+            || record.intent.expected_content_hash != hash
+            || blake3::hash(&serde_json::to_vec(&record.intent)?)
+                .to_hex()
+                .as_str()
+                != digest
+            || record.intent.action != JournalAction::StageDownload
+            || record.phase != JournalPhase::Staged
+        {
+            return Err(JournalError::CorruptedRecord);
+        }
+        Ok(LocalPublicationReview {
+            operation_id: id,
+            vault_id: stored_vault,
+            path: parsed_path,
+            expected_content_hash: hash,
+        })
+    }
+
+    fn require_native_publication_claim(&self, obs: &NativeLocalPublicationObservation, missing: JournalError) -> JournalResult<()> {
+        let claim = self.local_publication_review_queue()?.into_iter()
+            .find(|row| row.operation_id == obs.operation_id).ok_or(missing)?;
+        if claim.vault_id != obs.vault_id
+            || claim.path != obs.path
+            || claim.expected_content_hash != obs.expected_content_hash
+        {
+            return Err(JournalError::CorruptedRecord);
+        }
+        Ok(())
     }
 
     /// Compare a proposed non-authoritative incident snapshot with the
@@ -672,4 +644,25 @@ impl SqliteSyncJournal {
         tx.commit()?;
         Ok(event)
     }
+}
+
+fn validate_native_observation_readback(obs: &NativeLocalPublicationObservation, operation: OperationId, rec: &JournalRecord) -> JournalResult<()> {
+    if obs.operation_id != operation
+        || rec.phase != JournalPhase::Staged
+        || rec.intent.action != JournalAction::StageDownload
+        || rec.intent.vault_id != obs.vault_id
+        || rec.intent.path != obs.path
+        || rec.intent.expected_content_hash != obs.expected_content_hash
+        || rec.staged_hash.as_deref() != Some(obs.expected_content_hash.as_str())
+        || invalid_native_observation_identity(obs)
+    {
+        return Err(JournalError::CorruptedRecord);
+    }
+    Ok(())
+}
+
+fn invalid_native_observation_identity(obs: &NativeLocalPublicationObservation) -> bool {
+    obs.parent.device == 0 || obs.parent.file == 0
+        || obs.final_file.device == 0 || obs.final_file.file == 0
+        || obs.byte_length > 32 * 1024 * 1024
 }

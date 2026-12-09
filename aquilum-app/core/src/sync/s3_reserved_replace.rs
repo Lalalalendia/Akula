@@ -120,15 +120,7 @@ impl ReservedS3Replace<'_> {
         journal: &SqliteSyncJournal,
         protected: &SqliteProtectionStore,
     ) -> Result<(), FileCommandError> {
-        admission.recheck_registered_root().map_err(refused)?;
-        if !std::ptr::eq(self.core, admission.registered_core())
-            || self.workspace_id != admission.registered_workspace_id()
-            || root_identity(&self.pinned)? != self.original.root
-            || admission.registered_root_identity_for_profile().map_err(refused)?
-                != (self.original.root.device, self.original.root.file)
-        {
-            return Err(refused("different registered Core or physical root"));
-        }
+        self.check_registered_evidence_root(admission)?;
         journal.require_appdata_outside_vault(admission.registered_root_path())
             .map_err(refused)?;
         profile_binding::validate_appdata_location(admission, protected.database_path())
@@ -147,6 +139,19 @@ impl ReservedS3Replace<'_> {
                 .map_err(refused)?.as_ref() != Some(&self.original)
         {
             return Err(refused("prepared evidence changed; do not acknowledge or retry"));
+        }
+        Ok(())
+    }
+
+    fn check_registered_evidence_root(&self, admission: &RegisteredReadAdmission<'_>) -> Result<(), FileCommandError> {
+        admission.recheck_registered_root().map_err(refused)?;
+        if !std::ptr::eq(self.core, admission.registered_core())
+            || self.workspace_id != admission.registered_workspace_id()
+            || root_identity(&self.pinned)? != self.original.root
+            || admission.registered_root_identity_for_profile().map_err(refused)?
+                != (self.original.root.device, self.original.root.file)
+        {
+            return Err(refused("different registered Core or physical root"));
         }
         Ok(())
     }
@@ -198,6 +203,26 @@ pub(crate) fn prepare_reserved_s3_replace<'a>(
         .map_err(refused)?;
     let binding = bindings.load_for_registered(admission).map_err(refused)?
         .ok_or_else(|| refused("missing registered S3 profile"))?;
+    validate_reserved_update(&binding, profile, keyspace, planned, new_content)?;
+    let (target, baseline, original) = load_reserved_inputs(journal, cache, protected, planned, new_content, expected_local_hash)?;
+    let _reservation = core.documents.reserve_sync_closed_document(
+        &admission.registered_root_path().join(planned.path.as_str()),
+    ).map_err(refused)?;
+    let _gate = core.file_mutations.lock().map_err(|_| refused("File Gate poisoned"))?;
+    let pinned = verify_reserved_original(admission, planned, &original, expected_local_hash)?;
+    // The existing V7 transaction validates the committed baseline, exact
+    // Staged intent, portable path/document uniqueness and original digest.
+    let claim = journal.record_existing_replace_attempt_once(planned, &original).map_err(refused)?;
+    let prepared = ReservedS3Replace {
+        _reservation, core, workspace_id: admission.registered_workspace_id(),
+        pinned, binding, baseline, intent: planned.clone(), original, target, claim,
+    };
+    prepared.check_original()?;
+    prepared.check_evidence(admission, bindings, journal, protected)?;
+    Ok(prepared)
+}
+
+fn validate_reserved_update(binding: &RegisteredS3Binding, profile: &S3ConnectionProfile, keyspace: &S3Keyspace, planned: &OperationIntent, new_content: &str) -> Result<(), FileCommandError> {
     if !binding.matches_remote(profile, keyspace)
         || planned.vault_id != binding.vault_id || planned.profile_id != binding.profile_id
         || planned.action != super::JournalAction::StageDownload
@@ -205,7 +230,10 @@ pub(crate) fn prepare_reserved_s3_replace<'a>(
         || planned.expected_baseline == Some(planned.revision_id)
         || new_content.len() > MAX_PROTECTED_ORIGINAL_BYTES
         || blake3::hash(new_content.as_bytes()).to_hex().as_str() != planned.expected_content_hash
-        || planned.path.as_str().split('/').any(|part|
+    {
+        return Err(refused("foreign or unsupported S3 operation/content"));
+    }
+    if planned.path.as_str().split('/').any(|part|
             part.eq_ignore_ascii_case(".aquilum") || part.eq_ignore_ascii_case(".trash")
                 || part.eq_ignore_ascii_case(".git"))
         || planned.remote_object_id != keyspace.immutable_blob_key(
@@ -214,6 +242,10 @@ pub(crate) fn prepare_reserved_s3_replace<'a>(
     {
         return Err(refused("foreign or unsupported S3 operation/content"));
     }
+    Ok(())
+}
+
+fn load_reserved_inputs(journal: &SqliteSyncJournal, cache: &SqliteDagStore, protected: &SqliteProtectionStore, planned: &OperationIntent, new_content: &str, expected_local_hash: &str) -> Result<(Vec<u8>, ConfirmedBaseline, BoundProtectedOriginal), FileCommandError> {
     let target = cache.verified_blob(&planned.expected_content_hash).map_err(refused)?;
     if target != new_content.as_bytes() {
         return Err(refused("proposed text differs from verified private cache"));
@@ -227,10 +259,10 @@ pub(crate) fn prepare_reserved_s3_replace<'a>(
     {
         return Err(refused("protected original does not match requested local source"));
     }
-    let _reservation = core.documents.reserve_sync_closed_document(
-        &admission.registered_root_path().join(planned.path.as_str()),
-    ).map_err(refused)?;
-    let _gate = core.file_mutations.lock().map_err(|_| refused("File Gate poisoned"))?;
+    Ok((target, baseline, original))
+}
+
+fn verify_reserved_original(admission: &RegisteredReadAdmission<'_>, planned: &OperationIntent, original: &BoundProtectedOriginal, expected_local_hash: &str) -> Result<PinnedReadOnlyRoot, FileCommandError> {
     let pinned = PinnedReadOnlyRoot::open(admission.registered_root_path()).map_err(refused)?;
     if root_identity(&pinned)? != original.root {
         return Err(refused("protected root physical identity changed"));
@@ -244,16 +276,7 @@ pub(crate) fn prepare_reserved_s3_replace<'a>(
     {
         return Err(refused("local original changed before attempt claim"));
     }
-    // The existing V7 transaction validates the committed baseline, exact
-    // Staged intent, portable path/document uniqueness and original digest.
-    let claim = journal.record_existing_replace_attempt_once(planned, &original).map_err(refused)?;
-    let prepared = ReservedS3Replace {
-        _reservation, core, workspace_id: admission.registered_workspace_id(),
-        pinned, binding, baseline, intent: planned.clone(), original, target, claim,
-    };
-    prepared.check_original()?;
-    prepared.check_evidence(admission, bindings, journal, protected)?;
-    Ok(prepared)
+    Ok(pinned)
 }
 
 #[cfg(test)]
