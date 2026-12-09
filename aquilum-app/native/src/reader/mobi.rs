@@ -5,6 +5,28 @@ use super::epub::{self, Epub};
 use super::{Book, Section};
 
 pub fn open(data: Vec<u8>) -> Option<Book> {
+    let record_offsets = record_offsets(&data)?;
+    if let Some(book) = embedded_epub(&data, &record_offsets) {
+        return Some(book);
+    }
+    let decompressed = decompress_records(&data, &record_offsets)?;
+    if decompressed.is_empty() {
+        return None;
+    }
+
+    let dom = epub::document(&decompressed).or_else(|| {
+        let mut wrapped = Vec::with_capacity(decompressed.len() + 100);
+        wrapped.extend_from_slice(b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>");
+        wrapped.extend_from_slice(&decompressed);
+        wrapped.extend_from_slice(b"</body></html>");
+        epub::document(&wrapped)
+    })?;
+
+    let sections = vec![Section { base: "epubcfi(/6/2)".to_owned(), dom: OnceCell::from(Some(dom)) }];
+    Some(Book { epub: None, binaries: std::collections::HashMap::new(), sections })
+}
+
+fn record_offsets(data: &[u8]) -> Option<Vec<usize>> {
     if data.len() < 78 {
         return None;
     }
@@ -19,9 +41,12 @@ pub fn open(data: Vec<u8>) -> Option<Book> {
         let offset = u32::from_be_bytes([data[base], data[base + 1], data[base + 2], data[base + 3]]) as usize;
         record_offsets.push(offset);
     }
+    Some(record_offsets)
+}
 
+fn embedded_epub(data: &[u8], record_offsets: &[usize]) -> Option<Book> {
     // Проверяем, есть ли встроенный EPUB ZIP (стандартный формат AZW3/KF8)
-    for &offset in &record_offsets {
+    for &offset in record_offsets {
         if offset + 4 <= data.len() && &data[offset..offset + 4] == b"PK\x03\x04" {
             let zip_data = data[offset..].to_vec();
             if let Some(epub) = Epub::open(zip_data) {
@@ -30,7 +55,11 @@ pub fn open(data: Vec<u8>) -> Option<Book> {
             }
         }
     }
+    None
+}
 
+fn decompress_records(data: &[u8], record_offsets: &[usize]) -> Option<Vec<u8>> {
+    let num_records = record_offsets.len();
     let rec0_offset = record_offsets[0];
     let rec0_end = if num_records > 1 { record_offsets[1].min(data.len()) } else { data.len() };
     if rec0_offset >= data.len() || rec0_end <= rec0_offset {
@@ -61,21 +90,7 @@ pub fn open(data: Vec<u8>) -> Option<Book> {
             _ => return None,
         }
     }
-
-    if decompressed.is_empty() {
-        return None;
-    }
-
-    let dom = epub::document(&decompressed).or_else(|| {
-        let mut wrapped = Vec::with_capacity(decompressed.len() + 100);
-        wrapped.extend_from_slice(b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>");
-        wrapped.extend_from_slice(&decompressed);
-        wrapped.extend_from_slice(b"</body></html>");
-        epub::document(&wrapped)
-    })?;
-
-    let sections = vec![Section { base: "epubcfi(/6/2)".to_owned(), dom: OnceCell::from(Some(dom)) }];
-    Some(Book { epub: None, binaries: std::collections::HashMap::new(), sections })
+    Some(decompressed)
 }
 
 fn strip_trailing(mut record: &[u8], flags: u16) -> &[u8] {

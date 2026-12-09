@@ -4,22 +4,7 @@ impl ReaderView {
     pub(super) fn draw(&mut self, ctx: &mut PaintCtx<'_>, painter: &mut Painter<'_>) {
         let tm = theme::current();
         let window = ctx.content_box();
-        painter.fill(window, tm.bg_canvas).draw();
-        let header = Rect::new(0.0, 0.0, window.width(), self.header);
-        painter.fill(header, tm.bg_surface).draw();
-        let border = self.header + size::BORDER_1 / 2.0;
-        painter.stroke(&Segment::new((0.0, border), (window.width(), border)), &Stroke::new(size::BORDER_1), tm.border_subtle).draw();
-
-        let line = Self::line_height();
-        let side = size::SPACE_12 + size::SIZE_32 * 3.0 + size::SPACE_4 * 2.0 + size::SPACE_12;
-        let inner = (window.width() - side * 2.0).max(1.0);
-        let top = ((self.header - line * 2.0 - size::SPACE_2) / 2.0).round();
-        let title = if self.title.is_empty() { t("reader.book") } else { self.title.clone() };
-        let layout = self.title_line.layout(ctx, &title, inner, Style::ui(line));
-        render_text(painter, Affine::translate(((window.width() - f64::from(layout.width())) / 2.0, top)), layout, &[tm.text_primary.into()], true);
-        let pages = format!("{}/{}", self.current(), self.total);
-        let layout = self.pages_line.layout(ctx, &pages, inner, Style::ui(line));
-        render_text(painter, Affine::translate(((window.width() - f64::from(layout.width())) / 2.0, top + line + size::SPACE_2)), layout, &[tm.text_secondary.into()], true);
+        self.draw_header(ctx, painter, window, &tm);
 
         let body = self.body;
         let offset = body.origin().to_vec2();
@@ -85,6 +70,40 @@ impl ReaderView {
             self.labels.push((Rect::from_origin_size(at, Size::new(f64::from(layout.width()), mark_size)).inflate(4.0, 4.0), cfi.clone()));
         }
 
+        self.draw_navigation(painter, body, &tm);
+        self.draw_footer(painter, window, &tm);
+        self.draw_overlays(ctx, painter, &tm);
+        // Diagnostic-only: the reader actually painted visible text with
+        // nontrivial intro opacity. Merely constructing a ReaderView or
+        // presenting the app's first window does not satisfy this condition.
+        #[cfg(feature = "memory-probe")]
+        if self.intro.value() >= 0.25
+            && self.session.visible().iter().any(|(_, _, col)| col.pieces.iter().any(|piece| self.session.layout(piece.item).is_some()))
+        {
+            crate::memory_probe::mark_text_painted();
+        }
+    }
+
+    fn draw_header(&mut self, ctx: &mut PaintCtx<'_>, painter: &mut Painter<'_>, window: Rect, tm: &crate::ui::tokens::Theme) {
+        painter.fill(window, tm.bg_canvas).draw();
+        let header = Rect::new(0.0, 0.0, window.width(), self.header);
+        painter.fill(header, tm.bg_surface).draw();
+        let border = self.header + size::BORDER_1 / 2.0;
+        painter.stroke(&Segment::new((0.0, border), (window.width(), border)), &Stroke::new(size::BORDER_1), tm.border_subtle).draw();
+
+        let line = Self::line_height();
+        let side = size::SPACE_12 + size::SIZE_32 * 3.0 + size::SPACE_4 * 2.0 + size::SPACE_12;
+        let inner = (window.width() - side * 2.0).max(1.0);
+        let top = ((self.header - line * 2.0 - size::SPACE_2) / 2.0).round();
+        let title = if self.title.is_empty() { t("reader.book") } else { self.title.clone() };
+        let layout = self.title_line.layout(ctx, &title, inner, Style::ui(line));
+        render_text(painter, Affine::translate(((window.width() - f64::from(layout.width())) / 2.0, top)), layout, &[tm.text_primary.into()], true);
+        let pages = format!("{}/{}", self.current(), self.total);
+        let layout = self.pages_line.layout(ctx, &pages, inner, Style::ui(line));
+        render_text(painter, Affine::translate(((window.width() - f64::from(layout.width())) / 2.0, top + line + size::SPACE_2)), layout, &[tm.text_secondary.into()], true);
+    }
+
+    fn draw_navigation(&self, painter: &mut Painter<'_>, body: Rect, tm: &crate::ui::tokens::Theme) {
         if self.zones.iter().any(|z| z.value() > 0.0) {
             let hover = self.hover.flatten();
             let nav = nav_width(body.width());
@@ -100,14 +119,18 @@ impl ReaderView {
                 icon.draw(painter, zone.center() - Vec2::new(glyph / 2.0, glyph / 2.0), glyph, 2.0, color);
             }
         }
+    }
 
+    fn draw_footer(&self, painter: &mut Painter<'_>, window: Rect, tm: &crate::ui::tokens::Theme) {
         let footer = window.height() - PROGRESS - size::BORDER_1;
         painter.fill(Rect::new(0.0, footer, window.width(), window.height()), tm.bg_surface).draw();
         painter.stroke(&Segment::new((0.0, footer + 0.5), (window.width(), footer + 0.5)), &Stroke::new(size::BORDER_1), tm.border_subtle).draw();
         let bar = Rect::new(0.0, window.height() - PROGRESS, window.width(), window.height());
         painter.fill(bar, tm.bg_surface_subtle).draw();
         painter.fill(Rect::new(0.0, bar.y0, bar.width() * self.bar.value(), bar.y1), tm.text_primary.multiply_alpha(0.45)).draw();
+    }
 
+    fn draw_overlays(&mut self, ctx: &mut PaintCtx<'_>, painter: &mut Painter<'_>, tm: &crate::ui::tokens::Theme) {
         if self.quote_button.is_some() && self.ordered().is_some() && !self.selecting {
             let shape = RoundedRect::from_rect(self.toolbar, size::RADIUS_XL);
             box_shadow(painter, shape, tm.elevation_md);
@@ -125,15 +148,6 @@ impl ReaderView {
             box_shadow(painter, shape, tm.elevation_float);
             box_shadow(painter, shape, tm.shadow_ring);
             painter.fill(shape, tm.dialog_bg).draw();
-        }
-        // Diagnostic-only: the reader actually painted visible text with
-        // nontrivial intro opacity. Merely constructing a ReaderView or
-        // presenting the app's first window does not satisfy this condition.
-        #[cfg(feature = "memory-probe")]
-        if self.intro.value() >= 0.25
-            && self.session.visible().iter().any(|(_, _, col)| col.pieces.iter().any(|piece| self.session.layout(piece.item).is_some()))
-        {
-            crate::memory_probe::mark_text_painted();
         }
     }
 }

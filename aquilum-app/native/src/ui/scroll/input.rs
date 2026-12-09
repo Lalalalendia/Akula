@@ -13,31 +13,7 @@ impl<W: Widget> ScrollArea<W> {
     }
     pub(super) fn pointer(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         match event {
-            PointerEvent::Scroll(PointerScrollEvent { delta, state, .. }) => {
-                let before = (self.offset, self.glide.map(|g| g.to));
-                let shift = state.modifiers.shift();
-                match *delta {
-                    ScrollDelta::LineDelta(x, y) => {
-                        if self.glide_by(-self.wheel_delta(f64::from(x), f64::from(y), shift) * LINE) {
-                            ctx.request_anim_frame();
-                        }
-                    }
-                    ScrollDelta::PixelDelta(p) => {
-                        let d = self.wheel_delta(p.x, p.y, shift);
-                        self.jump(self.offset - d / ctx.scale_factor());
-                    }
-                    ScrollDelta::PageDelta(x, y) => {
-                        if self.glide_by(-self.wheel_delta(f64::from(x), f64::from(y), shift) * self.view()) {
-                            ctx.request_anim_frame();
-                        }
-                    }
-                }
-                if (self.offset, self.glide.map(|g| g.to)) != before {
-                    ctx.request_compose();
-                    ctx.request_post_paint();
-                    ctx.set_handled();
-                }
-            }
+            PointerEvent::Scroll(PointerScrollEvent { delta, state, .. }) => self.pointer_scroll(ctx, delta, state.modifiers.shift()),
             PointerEvent::Down(e) if e.button == Some(PointerButton::Primary) && self.overflow => {
                 let at = ctx.local_position(e.state.position);
                 let span = self.span();
@@ -76,6 +52,31 @@ impl<W: Widget> ScrollArea<W> {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn pointer_scroll(&mut self, ctx: &mut EventCtx<'_>, delta: &ScrollDelta, shift: bool) {
+        let before = (self.offset, self.glide.map(|g| g.to));
+        match *delta {
+            ScrollDelta::LineDelta(x, y) => {
+                if self.glide_by(-self.wheel_delta(f64::from(x), f64::from(y), shift) * LINE) {
+                    ctx.request_anim_frame();
+                }
+            }
+            ScrollDelta::PixelDelta(p) => {
+                let d = self.wheel_delta(p.x, p.y, shift);
+                self.jump(self.offset - d / ctx.scale_factor());
+            }
+            ScrollDelta::PageDelta(x, y) => {
+                if self.glide_by(-self.wheel_delta(f64::from(x), f64::from(y), shift) * self.view()) {
+                    ctx.request_anim_frame();
+                }
+            }
+        }
+        if (self.offset, self.glide.map(|g| g.to)) != before {
+            ctx.request_compose();
+            ctx.request_post_paint();
+            ctx.set_handled();
         }
     }
 }

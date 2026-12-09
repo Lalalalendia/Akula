@@ -58,71 +58,13 @@ impl CanvasPage {
         match event {
             PointerEvent::Down(down) if down.button.is_none_or(|b| b == PointerButton::Primary) => {
                 let p = ctx.local_position(down.state.position);
-                if self.toggle_connect_mode(ctx, p) { return; }
-                if let Some(action) = self.toolbar_action(p) {
-                    self.connect_from = None; ctx.submit_action::<CanvasAction>(action);
-                    ctx.set_handled(); return;
-                }
-                // Disabled toolbar buttons must never start card dragging.
-                if self.editable && (0..7).any(|i| self.control_rect(i).contains(p)) {
-                    ctx.set_handled();
-                    return;
-                }
-                if self.finish_connection(ctx, p) { return; }
-                if let Some(index) = self.resize_target(p) {
-                    self.drag = Some(CanvasDrag::Resize { index, from: p, original: self.board.cards[index].rect });
-                    ctx.capture_pointer(); ctx.set_handled(); return;
-                }
-                if down.state.count == 2 {
-                    self.fit(); self.drag = None; ctx.request_paint_only(); ctx.set_handled(); return;
-                }
-                let hit = self.node_at(p).or_else(|| self.group_outline_at(p));
-                self.selected = hit.map(|index| self.board.cards[index].id.clone());
-                ctx.request_paint_only(); self.drag = match hit {
-                    Some(index) => Some(CanvasDrag::Node {
-                        index, from: p, original: self.board.cards[index].rect,
-                    }),
-                    None => Some(CanvasDrag::Pan { last: p }),
-                };
-                ctx.capture_pointer(); ctx.set_handled();
+                self.canvas_pointer_down(ctx, p, down.state.count == 2);
             }
             PointerEvent::Move(update) => {
                 let p = ctx.local_position(update.current.position);
-                if self.preview_resize(p) { ctx.request_paint_only(); return; }
-                match &mut self.drag {
-                    Some(CanvasDrag::Pan { last }) => {
-                        self.origin += p - *last;
-                        *last = p;
-                        ctx.request_paint_only();
-                    }
-                    Some(CanvasDrag::Node { index, from, original }) => {
-                        let delta = (p - *from) / self.zoom;
-                        self.board.cards[*index].rect = Rect::new(
-                            original.x0 + delta.x, original.y0 + delta.y,
-                            original.x1 + delta.x, original.y1 + delta.y,
-                        );
-                        ctx.request_paint_only();
-                    }
-                    _ => {}
-                }
+                self.canvas_pointer_move(ctx, p);
             }
-            PointerEvent::Up(up) => {
-                if self.finish_resize(ctx, up) { return; }
-                if let Some(CanvasDrag::Node { index, from, original }) = self.drag.take() {
-                    let p = ctx.local_position(up.state.position);
-                    let delta = (p - from) / self.zoom;
-                    // No-op click does not create an undo entry.
-                    let travel = p - from;
-                    if travel.x.abs() + travel.y.abs() > DRAG_THRESHOLD {
-                        let x = (original.x0 + delta.x).round() as i64;
-                        let y = (original.y0 + delta.y).round() as i64;
-                        ctx.submit_action::<CanvasAction>(CanvasAction::MoveNode(self.board.cards[index].id.clone(), x, y));
-                        ctx.set_handled();
-                    } else {
-                        self.board.cards[index].rect = original;
-                    }
-                } else { self.drag = None; }
-            }
+            PointerEvent::Up(up) => self.canvas_pointer_up(ctx, up),
             PointerEvent::Cancel(_) => {
                 if self.cancel_resize(ctx) { return; }
                 if let Some(CanvasDrag::Node { index, original, .. }) = self.drag.take() {
@@ -145,6 +87,74 @@ impl CanvasPage {
             _ => {}
         }
     }
+    fn canvas_pointer_down(&mut self, ctx: &mut EventCtx<'_>, p: Point, double_click: bool) {
+        if self.toggle_connect_mode(ctx, p) { return; }
+        if let Some(action) = self.toolbar_action(p) {
+            self.connect_from = None; ctx.submit_action::<CanvasAction>(action);
+            ctx.set_handled(); return;
+        }
+        // Disabled toolbar buttons must never start card dragging.
+        if self.editable && (0..7).any(|i| self.control_rect(i).contains(p)) {
+            ctx.set_handled();
+            return;
+        }
+        if self.finish_connection(ctx, p) { return; }
+        if let Some(index) = self.resize_target(p) {
+            self.drag = Some(CanvasDrag::Resize { index, from: p, original: self.board.cards[index].rect });
+            ctx.capture_pointer(); ctx.set_handled(); return;
+        }
+        if double_click {
+            self.fit(); self.drag = None; ctx.request_paint_only(); ctx.set_handled(); return;
+        }
+        let hit = self.node_at(p).or_else(|| self.group_outline_at(p));
+        self.selected = hit.map(|index| self.board.cards[index].id.clone());
+        ctx.request_paint_only(); self.drag = match hit {
+            Some(index) => Some(CanvasDrag::Node {
+                index, from: p, original: self.board.cards[index].rect,
+            }),
+            None => Some(CanvasDrag::Pan { last: p }),
+        };
+        ctx.capture_pointer(); ctx.set_handled();
+    }
+
+    fn canvas_pointer_move(&mut self, ctx: &mut EventCtx<'_>, p: Point) {
+        if self.preview_resize(p) { ctx.request_paint_only(); return; }
+        match &mut self.drag {
+            Some(CanvasDrag::Pan { last }) => {
+                self.origin += p - *last;
+                *last = p;
+                ctx.request_paint_only();
+            }
+            Some(CanvasDrag::Node { index, from, original }) => {
+                let delta = (p - *from) / self.zoom;
+                self.board.cards[*index].rect = Rect::new(
+                    original.x0 + delta.x, original.y0 + delta.y,
+                    original.x1 + delta.x, original.y1 + delta.y,
+                );
+                ctx.request_paint_only();
+            }
+            _ => {}
+        }
+    }
+
+    fn canvas_pointer_up(&mut self, ctx: &mut EventCtx<'_>, up: &masonry::core::PointerButtonEvent) {
+        if self.finish_resize(ctx, up) { return; }
+        if let Some(CanvasDrag::Node { index, from, original }) = self.drag.take() {
+            let p = ctx.local_position(up.state.position);
+            let delta = (p - from) / self.zoom;
+            // No-op click does not create an undo entry.
+            let travel = p - from;
+            if travel.x.abs() + travel.y.abs() > DRAG_THRESHOLD {
+                let x = (original.x0 + delta.x).round() as i64;
+                let y = (original.y0 + delta.y).round() as i64;
+                ctx.submit_action::<CanvasAction>(CanvasAction::MoveNode(self.board.cards[index].id.clone(), x, y));
+                ctx.set_handled();
+            } else {
+                self.board.cards[index].rect = original;
+            }
+        } else { self.drag = None; }
+    }
+
     pub(super) fn paint_controls(&mut self, ctx: &mut PaintCtx<'_>, painter: &mut Painter<'_>) {
         let tm = theme::current();
         for (i, label) in ["+ Text", "Undo", "Redo", "Save", "Delete", "Connect", "+ Group"].into_iter().enumerate() {
