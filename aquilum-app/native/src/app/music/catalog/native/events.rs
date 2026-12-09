@@ -21,34 +21,16 @@ impl Page{
         }
         if event.downcast_ref::<Pressed>().is_none(){return false;}
         let Some(action)=self.actions.iter().find(|(widget,_)|*widget==id).map(|(_,a)|*a) else{return false;};
-        if matches!(action,Action::Back){return true;}
-        if matches!(action,Action::Authorize){
-            if self.code.is_some(){crate::system::open_url(VERIFICATION_URL);}
-            return false;
-        }
-        match action{
-            Action::Audio(command)=>{self.audio(command);return false;}
-            Action::Skip(delta)=>{self.skip(delta);return false;}
-            Action::Next|Action::Previous=>{if self.navigate(matches!(action,Action::Previous)){self.rebuild(root,layer);}return false;}
-            _=>{}
-        }
+        if let Some(close)=self.immediate_action(root,layer,action){return close;}
         if self.due.is_some(){return false;}
+        if self.delayed_action(action){self.rebuild(root,layer);}
+        false
+    }
+
+    fn delayed_action(&mut self,action:Action)->bool{
         match action{
-            Action::Configure if self.account.is_none()=>{
-                use crate::yandex_credentials::{prompt_music_oauth,SaveOutcome};
-                match prompt_music_oauth(&t("musicNative.configure"),&t("musicNative.configurationHelp")){
-                    Ok(SaveOutcome::Saved)=>self.message="musicNative.configured",
-                    Ok(SaveOutcome::Cancelled)=>return false,
-                    Err(_)=>self.message="musicNative.failed",
-                }
-            }
-            Action::ConfigureStream if self.account.is_none()=>{
-                use crate::yandex_credentials::{prompt_music_stream,SaveOutcome};
-                match prompt_music_stream(&t("musicNative.configureStream"),&t("musicNative.streamHelp")){
-                    Ok(SaveOutcome::Saved)=>self.message="musicNative.configured",
-                    Ok(SaveOutcome::Cancelled)=>return false,
-                    Err(_)=>self.message="musicNative.failed",
-                }
+            Action::Configure|Action::ConfigureStream if self.account.is_none()=>{
+                if !self.configure_action(action){return false;}
             }
             Action::Play(index)=>self.play(index),
             Action::Login if self.account.is_none()=>self.start(Start::Login),
@@ -57,6 +39,44 @@ impl Page{
             Action::Logout if self.account.is_some()=>self.send(Request::Logout,"musicNative.waiting"),
             _=>return false,
         }
-        self.rebuild(root,layer);false
+        true
+    }
+
+    fn configure_action(&mut self,action:Action)->bool{
+        match action{
+            Action::Configure=>{
+                use crate::yandex_credentials::{prompt_music_oauth,SaveOutcome};
+                match prompt_music_oauth(&t("musicNative.configure"),&t("musicNative.configurationHelp")){
+                    Ok(SaveOutcome::Saved)=>self.message="musicNative.configured",
+                    Ok(SaveOutcome::Cancelled)=>return false,
+                    Err(_)=>self.message="musicNative.failed",
+                }
+            }
+            Action::ConfigureStream=>{
+                use crate::yandex_credentials::{prompt_music_stream,SaveOutcome};
+                match prompt_music_stream(&t("musicNative.configureStream"),&t("musicNative.streamHelp")){
+                    Ok(SaveOutcome::Saved)=>self.message="musicNative.configured",
+                    Ok(SaveOutcome::Cancelled)=>return false,
+                    Err(_)=>self.message="musicNative.failed",
+                }
+            }
+            _=>return false,
+        }
+        true
+    }
+
+    fn immediate_action(&mut self,root:&mut RenderRoot,layer:WidgetId,action:Action)->Option<bool>{
+        if matches!(action,Action::Back){return Some(true);}
+        if matches!(action,Action::Authorize){
+            if self.code.is_some(){crate::system::open_url(VERIFICATION_URL);}
+            return Some(false);
+        }
+        match action{
+            Action::Audio(command)=>{self.audio(command);return Some(false);}
+            Action::Skip(delta)=>{self.skip(delta);return Some(false);}
+            Action::Next|Action::Previous=>{if self.navigate(matches!(action,Action::Previous)){self.rebuild(root,layer);}return Some(false);}
+            _=>{}
+        }
+        None
     }
 }

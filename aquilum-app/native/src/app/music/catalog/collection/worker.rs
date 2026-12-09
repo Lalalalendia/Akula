@@ -78,20 +78,24 @@ fn run(source:String,cancel:&AtomicBool)->Result<Reply,()> {
         output.take((MAX_REPLY+1) as u64).read_to_end(&mut bytes).map(|_|bytes)
     });
     let end=Instant::now()+LIMIT;
-    let status=loop {
-        if reader.is_err() || cancel.load(Ordering::Acquire) || Instant::now()>=end {break Err(());}
-        match child.0.try_wait() {
-            Ok(Some(status))=>break if status.success(){Ok(())}else{Err(())},
-            Ok(None)=>thread::sleep(Duration::from_millis(25)),
-            Err(_)=>break Err(()),
-        }
-    };
+    let status=wait_for_child(&mut child.0,cancel,reader.is_err(),end);
     // Close the job before joining the two bounded pipe owners, including
     // the timeout/cancellation path. No inherited descendant may hold pipes.
     drop(job);drop(child);
     let wrote=writer.join().map_err(|_|())?.map_err(|_|());
     let bytes=reader.map_err(|_|())?.join().map_err(|_|())?.map_err(|_|())?;
     status?;wrote?;protocol::decode(&bytes)
+}
+
+fn wait_for_child(child:&mut Child,cancel:&AtomicBool,reader_failed:bool,end:Instant)->Result<(),()> {
+    loop {
+        if reader_failed || cancel.load(Ordering::Acquire) || Instant::now()>=end {break Err(());}
+        match child.try_wait() {
+            Ok(Some(status))=>break if status.success(){Ok(())}else{Err(())},
+            Ok(None)=>thread::sleep(Duration::from_millis(25)),
+            Err(_)=>break Err(()),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -31,8 +31,7 @@ impl History {
     pub(super) fn deadline(&self)->Option<Instant> {self.due}
     pub(super) fn busy(&self)->bool {self.writer.is_some()}
     pub(super) fn can_sample(&self)->bool {
-        self.writer.is_none() || (self.view.phase==Phase::Recording &&
-            self.pending.is_none() && self.view.admitted==self.view.committed)
+        self.writer.is_none() || self.ready_for_idle()
     }
     pub(super) fn start(&mut self,now:Instant)->bool {
         let Some(dir)=self.directory.clone() else{return false;};
@@ -71,6 +70,13 @@ impl History {
         self.view.phase=if ok {Phase::Saved}else{Phase::Failed};
     }
 
+    fn ready_for_idle(&self)->bool {
+        self.view.phase==Phase::Recording && self.pending.is_none() && self.view.admitted==self.view.committed
+    }
+    fn clean_stop(&self)->bool {
+        self.stopping && !self.failed && self.pending.is_none() && self.view.committed==self.view.admitted
+    }
+
     pub(super) fn poll(&mut self,now:Instant) {
         if self.due.is_none_or(|at|now<at){return;}
         let Some(w)=self.writer.as_mut() else {self.due=None;return;};
@@ -90,7 +96,7 @@ impl History {
             Some(State::Opening)=>{if self.stopping && self.pending.is_none(){w.close();}}
             Some(State::Closed(prefix))=>{
                 self.view.committed=prefix.seq;
-                let ok=self.stopping && !self.failed && self.pending.is_none() && self.view.committed==self.view.admitted;
+                let ok=self.clean_stop();
                 self.finish(ok);return;
             }
             Some(State::Failed(prefix,_))=>{self.view.committed=prefix.seq;self.finish(false);return;}
@@ -98,7 +104,6 @@ impl History {
         }
         // A panic does not publish a terminal state. Detect without joining a live thread.
         if w.join_finished().is_err(){self.finish(false);return;}
-        self.due=if self.view.phase==Phase::Recording && self.pending.is_none() && self.view.admitted==self.view.committed
-            {None}else{Some(now+CHECK)};
+        self.due=if self.ready_for_idle(){None}else{Some(now+CHECK)};
     }
 }

@@ -13,31 +13,7 @@ struct CoreChanges {
 
 impl App {
     pub fn on_core_events(&mut self, root: &mut RenderRoot) -> bool {
-        let mut title = false;
-        while let Ok(picked) = self.picked_rx.try_recv() {
-            title |= self.on_picked(root, picked);
-        }
-        self.on_transfer_picked(root);
-        self.refresh_covers(root);
-        let requests = self.embeds.as_ref().map(embeds::Embeds::take_requests).unwrap_or_default();
-        for request in requests {
-            title |= self.on_editor_request(root, request);
-        }
-        if self.embeds.as_ref().is_some_and(embeds::Embeds::take_changed)
-            && let Some(ids) = &self.note_ids
-        {
-            ids.body.edit(root, |mut body| crate::ui::editor::TextEditor::refresh_embeds(&mut body));
-        }
-        self.tree.poll(root);
-        self.on_panel_results(root);
-        self.on_search_results(root);
-        self.on_home_resolved(root);
-        self.on_link_titles(root);
-        self.on_graph_results(root);
-        self.poll_update_and_server_probe(root);
-        self.on_retention_done(root);
-        #[cfg(feature = "dropbox-readonly-preview")] self.poll_dropbox_settings(root); #[cfg(feature = "yandex-disk-readonly-preview")] self.poll_yandex_disk_settings(root);
-        self.poll_find(root);
+        let mut title = self.poll_ui_events(root);
         let CoreChanges { title: event_title, links_changed, history_changed, changed, edited, rescan, navigations } = self.drain_core_changes(root);
         title |= event_title;
         if rescan || !changed.is_empty() || !edited.is_empty() {
@@ -74,6 +50,35 @@ impl App {
         if history_changed && self.panel_mode() == crate::links::Mode::History && self.panel_visible() {
             self.load_history(root);
         }
+        title
+    }
+
+    fn poll_ui_events(&mut self, root: &mut RenderRoot) -> bool {
+        let mut title = false;
+        while let Ok(picked) = self.picked_rx.try_recv() {
+            title |= self.on_picked(root, picked);
+        }
+        self.on_transfer_picked(root);
+        self.refresh_covers(root);
+        let requests = self.embeds.as_ref().map(embeds::Embeds::take_requests).unwrap_or_default();
+        for request in requests {
+            title |= self.on_editor_request(root, request);
+        }
+        if self.embeds.as_ref().is_some_and(embeds::Embeds::take_changed)
+            && let Some(ids) = &self.note_ids
+        {
+            ids.body.edit(root, |mut body| crate::ui::editor::TextEditor::refresh_embeds(&mut body));
+        }
+        self.tree.poll(root);
+        self.on_panel_results(root);
+        self.on_search_results(root);
+        self.on_home_resolved(root);
+        self.on_link_titles(root);
+        self.on_graph_results(root);
+        self.poll_update_and_server_probe(root);
+        self.on_retention_done(root);
+        #[cfg(feature = "dropbox-readonly-preview")] self.poll_dropbox_settings(root); #[cfg(feature = "yandex-disk-readonly-preview")] self.poll_yandex_disk_settings(root);
+        self.poll_find(root);
         title
     }
 
