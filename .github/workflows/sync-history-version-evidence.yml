@@ -4,8 +4,10 @@ on:
   pull_request:
     paths:
       - 'aquilum-app/core/src/history/service.rs'
+      - 'aquilum-app/core/src/history/service/save_steps.rs'
       - 'aquilum-app/core/src/history/milestone.rs'
       - 'aquilum-app/core/src/history/store.rs'
+      - 'aquilum-app/core/src/history/store/migration.rs'
       - 'aquilum-app/core/src/history/store/integrity.rs'
       - 'aquilum-app/core/tests/history_integrity_seal_contract.rs'
       - '.github/workflows/sync-history-version-evidence.yml'
