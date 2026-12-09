@@ -86,46 +86,13 @@ pub fn style(builder: &mut RangedBuilder<'_, BrushIndex>, block: &Block, text: &
             decor.x = LIST_START + LIST_LEVEL * *level as f64 + f64::from(fonts.ch) * *width as f64;
             hide(builder, 0..*lead, 0.0);
         }
-        Block::Quote { marker, callout, item, .. } => {
-            decor.x = QUOTE_BAR;
-            let inside = caret.is_some();
-            push(builder, StyleProperty::Brush(if inside { SYNTAX } else { HIDDEN }), 0..*marker);
-            match callout {
-                Some((range, Callout::Quote)) if !inside => hide(builder, range.clone(), 0.0),
-                Some((range, Callout::Typed(tone))) if !inside => {
-                    push(builder, StyleProperty::Brush(BrushIndex(TOKENS + usize::from(*tone))), range.clone());
-                }
-                Some((range, _)) if inside => push(builder, StyleProperty::Brush(SYNTAX), range.clone()),
-                _ => {}
-            }
-            if let Some(Block::Heading { level, marker: hashes }) = blocks::heading(&text[*marker..]) {
-                style_heading(builder, text, *marker, level, hashes, inside, fonts);
-            }
-            decor.hang = Some(*marker);
-            if let Some(item) = item {
-                style_item(builder, item, *marker, caret, fonts, &mut decor);
-            }
-        }
+        Block::Quote { marker, callout, item, .. } => style_quote(builder, text, *marker, callout, item, caret, fonts, &mut decor),
         Block::Rule => {
             push(builder, StyleProperty::Brush(if caret.is_some() { SYNTAX } else { HIDDEN }), 0..text.len());
             return decor;
         }
         Block::Code { first, last, fence, lang } => {
-            decor.x = CODE_PADDING;
-            decor.inset = CODE_PADDING * 2.0;
-            decor.pad = (if *first { CODE_PADDING } else { 0.0 }, if *last { CODE_PADDING } else { 0.0 });
-            push(builder, StyleProperty::FontFamily(fonts.mono.clone()), 0..text.len());
-            if *fence {
-                let ticks = text.len() - text.trim_start_matches([' ', '`', '~', '$']).len();
-                push(builder, StyleProperty::Brush(SYNTAX), 0..ticks);
-            } else if let Some(lang) = lang.filter(|lang| *lang != Lang::Math) {
-                for (range, token) in highlight::tokens(text, lang) {
-                    push(builder, StyleProperty::Brush(token_brush(token)), range.clone());
-                    if token == Token::Comment {
-                        push(builder, StyleProperty::FontStyle(FontStyle::Italic), range);
-                    }
-                }
-            }
+            style_code(builder, text, (*first, *last, *fence), *lang, fonts, &mut decor);
             return decor;
         }
     }
@@ -135,4 +102,43 @@ pub fn style(builder: &mut RangedBuilder<'_, BrushIndex>, block: &Block, text: &
     let room = width.map_or(f64::INFINITY, |w| f64::from(w) - decor.inset);
     style_spans(builder, text, content, caret, context, room, &mut decor);
     decor
+}
+
+fn style_quote(builder: &mut RangedBuilder<'_, BrushIndex>, text: &str, marker: usize, callout: &Option<(std::ops::Range<usize>, Callout)>, item: &Option<Item>, caret: Option<usize>, fonts: &Fonts, decor: &mut Decor) {
+    decor.x = QUOTE_BAR;
+    let inside = caret.is_some();
+    push(builder, StyleProperty::Brush(if inside { SYNTAX } else { HIDDEN }), 0..marker);
+    match callout {
+        Some((range, Callout::Quote)) if !inside => hide(builder, range.clone(), 0.0),
+        Some((range, Callout::Typed(tone))) if !inside => {
+            push(builder, StyleProperty::Brush(BrushIndex(TOKENS + usize::from(*tone))), range.clone());
+        }
+        Some((range, _)) if inside => push(builder, StyleProperty::Brush(SYNTAX), range.clone()),
+        _ => {}
+    }
+    if let Some(Block::Heading { level, marker: hashes }) = blocks::heading(&text[marker..]) {
+        style_heading(builder, text, marker, level, hashes, inside, fonts);
+    }
+    decor.hang = Some(marker);
+    if let Some(item) = item {
+        style_item(builder, item, marker, caret, fonts, decor);
+    }
+}
+
+fn style_code(builder: &mut RangedBuilder<'_, BrushIndex>, text: &str, (first, last, fence): (bool, bool, bool), lang: Option<Lang>, fonts: &Fonts, decor: &mut Decor) {
+    decor.x = CODE_PADDING;
+    decor.inset = CODE_PADDING * 2.0;
+    decor.pad = (if first { CODE_PADDING } else { 0.0 }, if last { CODE_PADDING } else { 0.0 });
+    push(builder, StyleProperty::FontFamily(fonts.mono.clone()), 0..text.len());
+    if fence {
+        let ticks = text.len() - text.trim_start_matches([' ', '`', '~', '$']).len();
+        push(builder, StyleProperty::Brush(SYNTAX), 0..ticks);
+    } else if let Some(lang) = lang.filter(|lang| *lang != Lang::Math) {
+        for (range, token) in highlight::tokens(text, lang) {
+            push(builder, StyleProperty::Brush(token_brush(token)), range.clone());
+            if token == Token::Comment {
+                push(builder, StyleProperty::FontStyle(FontStyle::Italic), range);
+            }
+        }
+    }
 }
