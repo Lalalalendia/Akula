@@ -45,6 +45,36 @@ impl Editor {
             let preview = Preview::new(self.playback.clone(), cues);
             NewWidget::new(SizedBox::new(preview).height(Length::px(136.0)))
         });
+        let controls = self.page_controls(number, pages, busy, editing);
+        let list = self.cue_list(rows, busy, editing);
+
+        let mut body = Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch);
+        if let Some(source) = source {
+            body = body.with_fixed(message(&source));
+        }
+        if let Some(preview) = preview {
+            body = body.with_fixed(preview);
+        }
+        if self.page.is_some() {
+            body = body.with_fixed(spaced(controls));
+        }
+        if let Some(status) = self.message() {
+            body = body.with_fixed(message(&status));
+        }
+        if self.can_install_video() {
+            body = body.with_fixed(message(&label("installHint"))).with_fixed(
+                self.button(Button::Install, label("installTools"), Variant::Primary),
+            );
+        }
+        body = body.with(list, 1.0);
+        if let Some((row, draft)) = self.edit.as_ref() {
+            let at = stamp(row.cue.start_ms);
+            body = body.with_fixed(self.edit_form(&at, busy, draft.clone()));
+        }
+        NewWidget::new(top.with(spaced(body), 1.0))
+    }
+
+    fn page_controls(&mut self, number: i64, pages: i64, busy: bool, editing: bool) -> Flex {
         let count = t_with(
             "settings.system.speech.transcriptPage",
             &[
@@ -82,7 +112,10 @@ impl Editor {
                 Variant::Ghost,
             ));
         }
+        controls
+    }
 
+    fn cue_list(&mut self, rows: Vec<aquilum_core::background_jobs::speech::edits::Row>, busy: bool, editing: bool) -> NewWidget<ScrollArea<Flex>> {
         let empty = rows.is_empty();
         let mut list = Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch);
         for row in rows {
@@ -117,33 +150,8 @@ impl Editor {
         }
         let list = NewWidget::new(ScrollArea::new(spaced(list)));
         self.scroll = Some(Handle::of(&list));
-
-        let mut body = Flex::column().cross_axis_alignment(CrossAxisAlignment::Stretch);
-        if let Some(source) = source {
-            body = body.with_fixed(message(&source));
-        }
-        if let Some(preview) = preview {
-            body = body.with_fixed(preview);
-        }
-        if self.page.is_some() {
-            body = body.with_fixed(spaced(controls));
-        }
-        if let Some(status) = self.message() {
-            body = body.with_fixed(message(&status));
-        }
-        if self.can_install_video() {
-            body = body.with_fixed(message(&label("installHint"))).with_fixed(
-                self.button(Button::Install, label("installTools"), Variant::Primary),
-            );
-        }
-        body = body.with(list, 1.0);
-        if let Some((row, draft)) = self.edit.as_ref() {
-            let at = stamp(row.cue.start_ms);
-            body = body.with_fixed(self.edit_form(&at, busy, draft.clone()));
-        }
-        NewWidget::new(top.with(spaced(body), 1.0))
+        list
     }
-
 }
 
 pub(super) fn message(text: &str) -> NewWidget<crate::ui::widgets::Label> {
