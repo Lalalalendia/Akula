@@ -106,18 +106,7 @@ impl BoundLogin {
 
 /// Only a relative GET with one valid Host is acceptable.
 fn read_request(stream: &mut TcpStream, port: u16) -> Result<Option<String>, ()> {
-    let mut buf = Zeroizing::new(Vec::with_capacity(1024));
-    let mut chunk = [0u8; 1024];
-    let end = loop {
-        if buf.len() > MAX_HEADER { return Err(()); }
-        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break end + 4;
-        }
-        let n = stream.read(&mut chunk).map_err(|_| ())?;
-        if n == 0 { return Err(()); }
-        buf.extend_from_slice(&chunk[..n]);
-    };
-    if end > MAX_HEADER || buf.len() != end { return Err(()); }
+    let buf = read_header(stream)?;
     let raw = std::str::from_utf8(&buf).map_err(|_| ())?;
     let mut lines = raw.split("\r\n");
     let request = lines.next().ok_or(())?;
@@ -141,6 +130,22 @@ fn read_request(stream: &mut TcpStream, port: u16) -> Result<Option<String>, ()>
         return Ok(None);
     }
     Ok(Some(target.to_owned()))
+}
+
+fn read_header(stream: &mut TcpStream) -> Result<Zeroizing<Vec<u8>>, ()> {
+    let mut buf = Zeroizing::new(Vec::with_capacity(1024));
+    let mut chunk = [0u8; 1024];
+    let end = loop {
+        if buf.len() > MAX_HEADER { return Err(()); }
+        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break end + 4;
+        }
+        let n = stream.read(&mut chunk).map_err(|_| ())?;
+        if n == 0 { return Err(()); }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+    if end > MAX_HEADER || buf.len() != end { return Err(()); }
+    Ok(buf)
 }
 
 fn reply(stream: &mut TcpStream, status: u16, body: &str) {

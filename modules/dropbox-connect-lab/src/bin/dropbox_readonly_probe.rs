@@ -37,6 +37,32 @@ struct RawOptions {
 fn parse_args<I: IntoIterator<Item = String>>(args: I)
     -> Result<Options, ParseError>
 {
+    let raw = parse_raw_args(args)?;
+    let app_key = raw.app_key.ok_or(ParseError::Missing)?;
+    let account = raw.account_id.ok_or(ParseError::Missing)?;
+    let root = raw.root_namespace.ok_or(ParseError::Missing)?;
+    let vault = raw.vault_id.ok_or(ParseError::Missing)?;
+    let profile = raw.profile_id.ok_or(ParseError::Missing)?;
+    let port: u16 = raw.port.ok_or(ParseError::Missing)?.parse()
+        .map_err(|_| ParseError::Invalid)?;
+    if port == 0 { return Err(ParseError::Invalid); }
+    let head_pin = TrustedBlake3::parse(
+        &raw.trusted_head.ok_or(ParseError::Missing)?,
+    ).map_err(|_| ParseError::Invalid)?;
+    let scope = Scope::new(&account, &root, &vault, &profile)
+        .map_err(|_| ParseError::Invalid)?;
+    CredentialScope::new(&account, &root, &vault, &profile, &app_key)
+        .map_err(|_| ParseError::Invalid)?;
+    Ok(Options {
+        scope,
+        oauth_app_key: app_key,
+        registered_port: port,
+        head_pin,
+        dry_run: raw.dry_run,
+    })
+}
+
+fn parse_raw_args(args: impl IntoIterator<Item = String>) -> Result<RawOptions, ParseError> {
     let mut raw = RawOptions::default();
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
@@ -62,28 +88,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I)
         }
         *slot = Some(value);
     }
-    let app_key = raw.app_key.ok_or(ParseError::Missing)?;
-    let account = raw.account_id.ok_or(ParseError::Missing)?;
-    let root = raw.root_namespace.ok_or(ParseError::Missing)?;
-    let vault = raw.vault_id.ok_or(ParseError::Missing)?;
-    let profile = raw.profile_id.ok_or(ParseError::Missing)?;
-    let port: u16 = raw.port.ok_or(ParseError::Missing)?.parse()
-        .map_err(|_| ParseError::Invalid)?;
-    if port == 0 { return Err(ParseError::Invalid); }
-    let head_pin = TrustedBlake3::parse(
-        &raw.trusted_head.ok_or(ParseError::Missing)?,
-    ).map_err(|_| ParseError::Invalid)?;
-    let scope = Scope::new(&account, &root, &vault, &profile)
-        .map_err(|_| ParseError::Invalid)?;
-    CredentialScope::new(&account, &root, &vault, &profile, &app_key)
-        .map_err(|_| ParseError::Invalid)?;
-    Ok(Options {
-        scope,
-        oauth_app_key: app_key,
-        registered_port: port,
-        head_pin,
-        dry_run: raw.dry_run,
-    })
+    Ok(raw)
 }
 
 const USAGE: &str = "\

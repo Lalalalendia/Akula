@@ -105,6 +105,21 @@ fn exchange_at(endpoint: &str, exchange: TokenExchange)
     if raw.len() > MAX_REPLY { return Err(ExchangeError::OversizedResponse); }
     let wire: WireTokens =
         serde_json::from_slice(&raw).map_err(|_| ExchangeError::InvalidResponse)?;
+    validate_token_shape(&wire)?;
+    let scopes: HashSet<&str> = wire.scope.split_whitespace().collect();
+    let required: HashSet<&str> = READ_SCOPES.split_whitespace().collect();
+    if scopes != required { return Err(ExchangeError::UnexpectedScope); }
+    let seconds = wire.expires_in.parse()
+        .filter(|&x| x > 0 && x <= 86400).ok_or(ExchangeError::InvalidResponse)?;
+    Ok(ReadOnlyTokens {
+        access: Zeroizing::new(wire.access_token.clone()),
+        refresh: Zeroizing::new(wire.refresh_token.as_ref().unwrap().clone()),
+        account_id: wire.account_id.clone(),
+        expires_in_seconds: seconds,
+    })
+}
+
+fn validate_token_shape(wire: &WireTokens) -> Result<(), ExchangeError> {
     if !wire.token_type.eq_ignore_ascii_case("bearer")
         || wire.access_token.is_empty() || wire.access_token.len() > 8192
         || !wire.access_token.bytes().all(|b| b.is_ascii_graphic())
@@ -117,17 +132,7 @@ fn exchange_at(endpoint: &str, exchange: TokenExchange)
     {
         return Err(ExchangeError::InvalidResponse);
     }
-    let scopes: HashSet<&str> = wire.scope.split_whitespace().collect();
-    let required: HashSet<&str> = READ_SCOPES.split_whitespace().collect();
-    if scopes != required { return Err(ExchangeError::UnexpectedScope); }
-    let seconds = wire.expires_in.parse()
-        .filter(|&x| x > 0 && x <= 86400).ok_or(ExchangeError::InvalidResponse)?;
-    Ok(ReadOnlyTokens {
-        access: Zeroizing::new(wire.access_token.clone()),
-        refresh: Zeroizing::new(wire.refresh_token.as_ref().unwrap().clone()),
-        account_id: wire.account_id.clone(),
-        expires_in_seconds: seconds,
-    })
+    Ok(())
 }
 
 #[cfg(test)]
