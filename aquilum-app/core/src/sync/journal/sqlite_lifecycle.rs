@@ -62,7 +62,32 @@ impl SqliteSyncJournal {
         )?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         match version {
-            0 => connection.execute_batch(
+            0 => connection.execute_batch(UPGRADE_0_TO_V6)?,
+            1 => connection.execute_batch(UPGRADE_1_TO_V6)?,
+            2 => connection.execute_batch(UPGRADE_2_TO_V6)?,
+            3 => connection.execute_batch(UPGRADE_3_TO_V6)?,
+            4 => connection.execute_batch(UPGRADE_4_TO_V6)?,
+            5 => connection.execute_batch(UPGRADE_5_TO_V6)?,
+            6 | 7 | SCHEMA_VERSION => {}
+            other => return Err(JournalError::UnsupportedSchema(other)),
+        }
+        // Older migrations still reach v6. Upgrade atomically on the next
+        // writer-open; read-only Settings never creates or migrates tables.
+        if version < 7 {
+            connection.execute_batch(UPGRADE_TO_V7)?;
+        }
+        // V8 is an additive, write-once *forensic candidate*, not an S3
+        // permission or cross-filesystem atomic transaction. A read-only
+        // connection never creates or migrates this table.
+        if version < 8 {
+            connection.execute_batch(UPGRADE_TO_V8)?;
+        }
+        Ok(Self { connection })
+    }
+}
+
+// Keep each existing migration transaction byte-for-byte unchanged.
+const UPGRADE_0_TO_V6: &str =
                 "BEGIN IMMEDIATE;
                  CREATE TABLE sync_operations (
                     operation_id TEXT PRIMARY KEY NOT NULL,
@@ -124,9 +149,9 @@ impl SqliteSyncJournal {
                      observation_digest TEXT NOT NULL
                  );
                  PRAGMA user_version = 6;
-                 COMMIT;",
-            )?,
-            1 => connection.execute_batch(
+                 COMMIT;";
+
+const UPGRADE_1_TO_V6: &str =
                 "BEGIN IMMEDIATE;
                  CREATE TABLE sync_local_publication_attempts (
                      operation_id TEXT PRIMARY KEY NOT NULL
@@ -167,9 +192,9 @@ impl SqliteSyncJournal {
                      observation_digest TEXT NOT NULL
                  );
                  PRAGMA user_version = 6;
-                 COMMIT;",
-            )?,
-            2 => connection.execute_batch(
+                 COMMIT;";
+
+const UPGRADE_2_TO_V6: &str =
                 "BEGIN IMMEDIATE;
                  CREATE TABLE sync_local_recovery_evidence (
                      operation_id TEXT PRIMARY KEY NOT NULL
@@ -200,9 +225,9 @@ impl SqliteSyncJournal {
                      observation_digest TEXT NOT NULL
                  );
                  PRAGMA user_version = 6;
-                 COMMIT;",
-            )?,
-            3 => connection.execute_batch(
+                 COMMIT;";
+
+const UPGRADE_3_TO_V6: &str =
                 "BEGIN IMMEDIATE;
                  CREATE TABLE sync_local_recovery_copies (
                      operation_id TEXT PRIMARY KEY NOT NULL
@@ -227,9 +252,9 @@ impl SqliteSyncJournal {
                      observation_digest TEXT NOT NULL
                  );
                  PRAGMA user_version = 6;
-                 COMMIT;",
-            )?,
-            4 => connection.execute_batch(
+                 COMMIT;";
+
+const UPGRADE_4_TO_V6: &str =
                 "BEGIN IMMEDIATE;
                  CREATE TABLE sync_local_recovery_reviews (
                      operation_id TEXT NOT NULL
@@ -246,9 +271,9 @@ impl SqliteSyncJournal {
                      observation_digest TEXT NOT NULL
                  );
                  PRAGMA user_version = 6;
-                 COMMIT;",
-            )?,
-            5 => connection.execute_batch(
+                 COMMIT;";
+
+const UPGRADE_5_TO_V6: &str =
                 "BEGIN IMMEDIATE;
                  CREATE TABLE sync_local_native_publication_observations (
                      operation_id TEXT PRIMARY KEY NOT NULL
@@ -257,15 +282,9 @@ impl SqliteSyncJournal {
                      observation_digest TEXT NOT NULL
                  );
                  PRAGMA user_version = 6;
-                 COMMIT;",
-            )?,
-            6 | 7 | SCHEMA_VERSION => {}
-            other => return Err(JournalError::UnsupportedSchema(other)),
-        }
-        // Older migrations still reach v6. Upgrade atomically on the next
-        // writer-open; read-only Settings never creates or migrates tables.
-        if version < 7 {
-            connection.execute_batch(
+                 COMMIT;";
+
+const UPGRADE_TO_V7: &str =
                 "BEGIN IMMEDIATE;
                  CREATE TABLE sync_existing_replace_attempts (
                      operation_id TEXT PRIMARY KEY NOT NULL
@@ -279,14 +298,9 @@ impl SqliteSyncJournal {
                      UNIQUE(vault_id,path_collision_key,baseline_revision)
                  );
                  PRAGMA user_version = 7;
-                 COMMIT;",
-            )?;
-        }
-        // V8 is an additive, write-once *forensic candidate*, not an S3
-        // permission or cross-filesystem atomic transaction. A read-only
-        // connection never creates or migrates this table.
-        if version < 8 {
-            connection.execute_batch(
+                 COMMIT;";
+
+const UPGRADE_TO_V8: &str =
                 "BEGIN IMMEDIATE;
                  CREATE TABLE sync_existing_replace_receipt_candidates (
                      operation_id TEXT PRIMARY KEY NOT NULL
@@ -295,9 +309,4 @@ impl SqliteSyncJournal {
                      candidate_digest TEXT NOT NULL
                  );
                  PRAGMA user_version = 8;
-                 COMMIT;",
-            )?;
-        }
-        Ok(Self { connection })
-    }
-}
+                 COMMIT;";

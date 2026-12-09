@@ -6,7 +6,7 @@
 //! not a complete ACL/effective-access or immutable-custody proof.
 //! Neither this module nor its callers may enable File Gate writes.
 
-use super::filegate_lock_probe::PinnedProbeRoot;
+use super::filegate_lock_probe::{HeldProbeLock, PinnedProbeRoot};
 use super::VaultPortError;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -142,32 +142,9 @@ pub(crate) fn with_cooperative_scope_lock<T>(
     operation: impl FnOnce(CustodyObservation) -> T,
 ) -> Result<T, VaultPortError> {
     recheck_registration()?;
-    require_no_alias_ancestors(candidate_scope)?;
-    let selected = fs::symlink_metadata(candidate_scope).map_err(io)?;
-    if selected.file_type().is_symlink() || !selected.is_dir() {
-        return Err(reject());
-    }
-    let expected_leaf = scoped_leaf(expected_root_id);
-    if candidate_scope.file_name().and_then(|name| name.to_str())
-        != Some(expected_leaf.as_str())
-    {
-        return Err(reject());
-    }
-    require_outside_registered_roots(candidate_scope, &current_registered_roots()?)?;
+    validate_scope_location(candidate_scope, expected_root_id, &current_registered_roots)?;
 
-    let workspace = PinnedProbeRoot::open(selected_root).map_err(io)?;
-    if workspace.identity() != expected_root_id {
-        return Err(VaultPortError::FileChanged);
-    }
-    let external = PinnedProbeRoot::open(candidate_scope).map_err(io)?;
-    if external.identity() == expected_root_id {
-        return Err(reject());
-    }
-
-    #[cfg(unix)]
-    require_private_unix(&external.opened_root_metadata().map_err(io)?, 0o700)?;
-    #[cfg(windows)]
-    external.audit_windows_acl().map_err(io)?;
+    let (workspace, external) = open_custody_roots(selected_root, candidate_scope, expected_root_id)?;
 
     // A competing cooperating process receives a refusal rather than a
     // blocking loop; no ambiguous partial acquisition can start a write.
@@ -178,12 +155,8 @@ pub(crate) fn with_cooperative_scope_lock<T>(
     #[cfg(windows)]
     held.audit_windows_acl().map_err(io)?;
 
-    recheck_registration()?;
-    workspace.recheck_root().map_err(io)?;
-    external.recheck_root().map_err(io)?;
-    held.recheck_held_name(&external).map_err(io)?;
-    require_no_alias_ancestors(candidate_scope)?;
-    require_outside_registered_roots(candidate_scope, &current_registered_roots()?)?;
+    recheck_locked_scope(&workspace, &external, &held, candidate_scope,
+        &current_registered_roots, &recheck_registration)?;
 
     #[cfg(unix)]
     let permission_evidence = CustodyPermissionEvidence::UnixPrivateModeOnly;
@@ -204,12 +177,8 @@ pub(crate) fn with_cooperative_scope_lock<T>(
 
     // Postflight is only a DETECTION aid. If it refuses, the operation may
     // already have committed and must not be silently retried or rolled back.
-    recheck_registration()?;
-    workspace.recheck_root().map_err(io)?;
-    external.recheck_root().map_err(io)?;
-    held.recheck_held_name(&external).map_err(io)?;
-    require_no_alias_ancestors(candidate_scope)?;
-    require_outside_registered_roots(candidate_scope, &current_registered_roots()?)?;
+    recheck_locked_scope(&workspace, &external, &held, candidate_scope,
+        &current_registered_roots, &recheck_registration)?;
     #[cfg(unix)]
     {
         require_private_unix(&external.opened_root_metadata().map_err(io)?, 0o700)?;
@@ -221,4 +190,47 @@ pub(crate) fn with_cooperative_scope_lock<T>(
         held.audit_windows_acl().map_err(io)?;
     }
     Ok(outcome)
+}
+
+fn validate_scope_location(candidate_scope: &Path, expected_root_id: (u64, u64), current_registered_roots: &impl Fn() -> Result<Vec<PathBuf>, VaultPortError>) -> Result<(), VaultPortError> {
+    require_no_alias_ancestors(candidate_scope)?;
+    let selected = fs::symlink_metadata(candidate_scope).map_err(io)?;
+    if selected.file_type().is_symlink() || !selected.is_dir() {
+        return Err(reject());
+    }
+    let expected_leaf = scoped_leaf(expected_root_id);
+    if candidate_scope.file_name().and_then(|name| name.to_str())
+        != Some(expected_leaf.as_str())
+    {
+        return Err(reject());
+    }
+    require_outside_registered_roots(candidate_scope, &current_registered_roots()?)?;
+    Ok(())
+}
+
+fn open_custody_roots(selected_root: &Path, candidate_scope: &Path, expected_root_id: (u64, u64)) -> Result<(PinnedProbeRoot, PinnedProbeRoot), VaultPortError> {
+    let workspace = PinnedProbeRoot::open(selected_root).map_err(io)?;
+    if workspace.identity() != expected_root_id {
+        return Err(VaultPortError::FileChanged);
+    }
+    let external = PinnedProbeRoot::open(candidate_scope).map_err(io)?;
+    if external.identity() == expected_root_id {
+        return Err(reject());
+    }
+
+    #[cfg(unix)]
+    require_private_unix(&external.opened_root_metadata().map_err(io)?, 0o700)?;
+    #[cfg(windows)]
+    external.audit_windows_acl().map_err(io)?;
+    Ok((workspace, external))
+}
+
+fn recheck_locked_scope(workspace: &PinnedProbeRoot, external: &PinnedProbeRoot, held: &HeldProbeLock, candidate_scope: &Path, current_registered_roots: &impl Fn() -> Result<Vec<PathBuf>, VaultPortError>, recheck_registration: &impl Fn() -> Result<(), VaultPortError>) -> Result<(), VaultPortError> {
+    recheck_registration()?;
+    workspace.recheck_root().map_err(io)?;
+    external.recheck_root().map_err(io)?;
+    held.recheck_held_name(external).map_err(io)?;
+    require_no_alias_ancestors(candidate_scope)?;
+    require_outside_registered_roots(candidate_scope, &current_registered_roots()?)?;
+    Ok(())
 }
