@@ -27,9 +27,14 @@ pub(super) fn parse(line: &str) -> Option<((String, Step), Duration)> {
     let pause = Duration::from_millis(words.next()?.parse().ok()?);
     let action = words.next()?;
     let arg = words.next().unwrap_or("").to_owned();
-    let step = match action {
-        "open" => Step::OpenNote(arg.clone().into()),
-        "same" => Step::Same(arg.clone().into()),
+    let step = parse_action(action, &arg)?;
+    Some(((arg, step), pause))
+}
+
+fn parse_action(action: &str, arg: &str) -> Option<Step> {
+    Some(match action {
+        "open" => Step::OpenNote(arg.to_owned().into()),
+        "same" => Step::Same(arg.to_owned().into()),
         "tab" => Step::Tab(arg.parse().ok()?),
         "settings" => Step::OpenSettings,
         "close-settings" => Step::CloseSettings,
@@ -38,13 +43,12 @@ pub(super) fn parse(line: &str) -> Option<((String, Step), Duration)> {
         "scroll" => Step::Scroll(arg.parse().ok()?),
         "video" => Step::Video,
         "wait" => Step::Wait,
-        "mark" => Step::Mark(arg.clone()),
-        "evict" => Step::Evict(arg.clone()),
+        "mark" => Step::Mark(arg.to_owned()),
+        "evict" => Step::Evict(arg.to_owned()),
         "minimize" => Step::Minimize(true),
         "restore" => Step::Minimize(false),
-        _ => reader_step(action, &arg)?,
-    };
-    Some(((arg, step), pause))
+        _ => reader_step(action, arg)?,
+    })
 }
 
 fn reader_step(action: &str, arg: &str) -> Option<Step> {
