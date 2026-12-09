@@ -34,8 +34,17 @@ fn apply_input(
     match flag {
         "--vault" => args.vault = Some(value()?.into()),
         "--data-dir" => args.data_dir = Some(value()?.into()),
-        "--size" => {,
-        "--file" => {,
+        "--size" => {
+            let v = value()?;
+            let (w, h) = v.split_once('x').ok_or("--size: нужно ШxВ, например 2881x1717")?;
+            let parse = |s: &str| s.parse::<u32>().map_err(|e| format!("--size: {e}"));
+            args.size = Some(PhysicalSize::new(parse(w)?, parse(h)?));
+        }
+        "--file" => {
+            let path = value()?;
+            args.text = std::fs::read_to_string(&path).map_err(|e| format!("--file {path}: {e}"))?;
+            args.restore = false;
+        }
         "--open" => args.open = Some(value()?.into()),
         #[cfg(feature = "dicom-preview")]
         "--open-dicom" => args.open_dicom = Some(value()?.into()),
