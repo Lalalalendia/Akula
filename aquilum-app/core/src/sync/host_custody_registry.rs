@@ -298,15 +298,9 @@ impl SharedHostCustodyRegistry {
         // Fail closed if the shared host ledger or WAL/SHM name changed while
         // the primary note and HistoryService were in flight. The caller must
         // treat an error after operation() as ambiguous/NeedsReview, not retry.
-        self.identity.recheck()?;
-        if self.identity.sidecars()? != sidecars {
-            return Err(HostCustodyError::InvalidHostLocation);
-        }
+        require_same_registry_sidecars(&self.identity, sidecars)?;
         transaction.commit()?;
-        self.identity.recheck()?;
-        if self.identity.sidecars()? != sidecars {
-            return Err(HostCustodyError::InvalidHostLocation);
-        }
+        require_same_registry_sidecars(&self.identity, sidecars)?;
         Ok(outcome)
     }
 
@@ -329,7 +323,6 @@ impl SharedHostCustodyRegistry {
         Ok(found)
     }
 }
-
 
 fn normalized_root_for_lookup(root_path: &Path) -> Result<String, HostCustodyError> {
     // Refuse symlink/junction leaves; a full production admission must also

@@ -137,22 +137,11 @@ pub(crate) fn capture_registered_s3_update_preimage(
         admission, protected.database_path(),
     ).map_err(|_| S3ProtectedPreimageError::UnsafeAppdata)?;
     let binding = require_update_binding(admission, bindings, profile, keyspace)?;
-    let original_record = eligible_update(
-        journal, operation, &binding, keyspace, expected_local_hash,
-    )?;
+    let original_record = eligible_update(journal, operation, &binding, keyspace, expected_local_hash)?;
     let outcome = custody.with_cooperative_writer_lifetime(
         admission, binding.vault_id, custody_scope, || {
-            if bindings.load_for_registered(admission).ok().flatten().as_ref()
-                != Some(&binding)
-            {
-                return Err(S3ProtectedPreimageError::InvalidRegisteredProfile);
-            }
-            if eligible_update(
-                journal, operation, &binding, keyspace, expected_local_hash,
-            )?.intent != original_record.intent
-            {
-                return Err(S3ProtectedPreimageError::InvalidStagedUpdate);
-            }
+            require_unchanged_preparation(admission, bindings, journal, &binding, keyspace,
+                operation, expected_local_hash, &original_record)?;
             let saved = admission.preserve_closed_original(
                 &original_record.intent.path, expected_local_hash,
                 operation, protected,
@@ -161,8 +150,7 @@ pub(crate) fn capture_registered_s3_update_preimage(
             if eligible_update(
                 journal, operation, &binding, keyspace, expected_local_hash,
             )?.intent != original_record.intent
-                || bindings.load_for_registered(admission).ok().flatten().as_ref()
-                    != Some(&binding)
+                || bindings.load_for_registered(admission).ok().flatten().as_ref() != Some(&binding)
             {
                 return Err(S3ProtectedPreimageError::PreviousBaselineChanged);
             }
@@ -172,7 +160,6 @@ pub(crate) fn capture_registered_s3_update_preimage(
     )?;
     outcome
 }
-
 
 /// Register an irreversible, read-only update attempt AFTER a durable
 /// protected original and verified staged S3 blob already exist.
@@ -206,22 +193,12 @@ pub(crate) fn fence_registered_s3_replace_attempt_once(
     ).map_err(|_| S3ProtectedPreimageError::UnsafeAppdata)?;
 
     let binding = require_update_binding(admission, bindings, profile, keyspace)?;
-    let record = eligible_update(
-        journal,operation,&binding,keyspace,expected_local_hash,
-    )?;
+    let record = eligible_update(journal, operation, &binding, keyspace, expected_local_hash)?;
     let _staged = verify_staged_replace_blob(cache, &record)?;
     let result = custody.with_cooperative_writer_lifetime(
         admission,binding.vault_id,custody_scope,|| {
-            if bindings.load_for_registered(admission).ok().flatten().as_ref()
-                != Some(&binding)
-            {
-                return Err(S3ProtectedPreimageError::InvalidRegisteredProfile);
-            }
-            if eligible_update(
-                journal,operation,&binding,keyspace,expected_local_hash,
-            )?.intent != record.intent {
-                return Err(S3ProtectedPreimageError::InvalidStagedUpdate);
-            }
+            require_unchanged_preparation(admission, bindings, journal, &binding, keyspace,
+                operation, expected_local_hash, &record)?;
             // Core reserves a CLOSED editor document and uses pinned OS
             // reads under the real File Gate for exact file identity.
             admission.revalidate_bound_preimage(
@@ -229,9 +206,7 @@ pub(crate) fn fence_registered_s3_replace_attempt_once(
             )?;
             let preimage=protected.read_bound_preimage(operation)?
                 .ok_or(ProtectionStoreError::UnboundOriginal)?;
-            let claim=journal.record_existing_replace_attempt_once(
-                &record.intent,&preimage,
-            )?;
+            let claim = journal.record_existing_replace_attempt_once(&record.intent, &preimage)?;
             // Uncertainty after claim does NOT release the fence.
             admission.revalidate_bound_preimage(
                 &record.intent.path,expected_local_hash,operation,protected,
@@ -248,9 +223,8 @@ pub(crate) fn fence_registered_s3_replace_attempt_once(
 }
 
 fn validate_previous_update_baseline(journal: &SqliteSyncJournal, intent: &super::OperationIntent, expected_local_hash: &str) -> Result<(), S3ProtectedPreimageError> {
-    let baseline: ConfirmedBaseline = journal.baseline(
-        intent.vault_id, intent.document_id,
-    )?.ok_or(S3ProtectedPreimageError::PreviousBaselineChanged)?;
+    let baseline: ConfirmedBaseline = journal.baseline(intent.vault_id, intent.document_id)?
+        .ok_or(S3ProtectedPreimageError::PreviousBaselineChanged)?;
     if Some(baseline.revision_id) != intent.expected_baseline
         || baseline.profile_id != intent.profile_id
         || baseline.content_hash != expected_local_hash
@@ -288,17 +262,28 @@ fn require_update_binding(admission: &RegisteredReadAdmission<'_>, bindings: &Sq
     Ok(binding)
 }
 
+fn require_unchanged_preparation(
+    admission: &RegisteredReadAdmission<'_>, bindings: &SqliteRegisteredS3Bindings,
+    journal: &SqliteSyncJournal, binding: &RegisteredS3Binding, keyspace: &S3Keyspace,
+    operation: OperationId, expected_local_hash: &str, record: &JournalRecord,
+) -> Result<(), S3ProtectedPreimageError> {
+    if bindings.load_for_registered(admission).ok().flatten().as_ref() != Some(binding) {
+        return Err(S3ProtectedPreimageError::InvalidRegisteredProfile);
+    }
+    if eligible_update(journal, operation, binding, keyspace, expected_local_hash)?.intent != record.intent {
+        return Err(S3ProtectedPreimageError::InvalidStagedUpdate);
+    }
+    Ok(())
+}
+
 fn verify_protected_copy(protected: &SqliteProtectionStore, operation: OperationId, original_record: &JournalRecord, expected_local_hash: &str) -> Result<(), S3ProtectedPreimageError> {
     let copy = protected.read_bound_preimage(operation)?
         .ok_or(ProtectionStoreError::UnboundOriginal)?;
     if copy.original.path != original_record.intent.path
         || copy.original.content_hash != expected_local_hash
-        || blake3::hash(&copy.original.bytes).to_hex().as_str()
-            != expected_local_hash
+        || blake3::hash(&copy.original.bytes).to_hex().as_str() != expected_local_hash
     {
-        return Err(S3ProtectedPreimageError::Protection(
-            ProtectionStoreError::CorruptedRecord
-        ));
+        return Err(S3ProtectedPreimageError::Protection(ProtectionStoreError::CorruptedRecord));
     }
     Ok(())
 }
@@ -309,8 +294,7 @@ fn verify_staged_replace_blob(cache: &SqliteDagStore, record: &JournalRecord) ->
     let staged = cache.verified_blob(&record.intent.expected_content_hash)
         .map_err(|_| S3ProtectedPreimageError::InvalidStagedUpdate)?;
     if staged.len() > super::protection_store::MAX_PROTECTED_ORIGINAL_BYTES
-        || blake3::hash(&staged).to_hex().as_str()
-            != record.intent.expected_content_hash
+        || blake3::hash(&staged).to_hex().as_str() != record.intent.expected_content_hash
     {
         return Err(S3ProtectedPreimageError::InvalidStagedUpdate);
     }

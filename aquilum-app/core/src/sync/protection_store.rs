@@ -181,11 +181,7 @@ impl SqliteProtectionStore {
             self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let old = load_one(&transaction, operation_id)?;
         let outcome = if let Some(existing) = old {
-            if existing.path != *path || existing.content_hash != expected_hash
-                || existing.bytes != bytes
-            {
-                return Err(ProtectionStoreError::OperationCollision);
-            }
+            require_matching_original(&existing, path, expected_hash, bytes, ProtectionStoreError::OperationCollision)?;
             let provenance = load_binding(&transaction, operation_id)?;
             if provenance != Some((root, file)) {
                 return Err(ProtectionStoreError::OperationCollision);
@@ -221,11 +217,8 @@ impl SqliteProtectionStore {
     fn verify_committed_preimage(&self, operation_id: OperationId, path: &SyncRelativePath, expected_hash: &str, bytes: &[u8], root: PinnedFileIdentity, file: PinnedFileIdentity) -> ProtectionResult<()> {
         let verified = self.read_bound_preimage(operation_id)?
             .ok_or(ProtectionStoreError::CorruptedRecord)?;
-        if verified.original.path != *path
-            || verified.original.content_hash != expected_hash
-            || verified.original.bytes != bytes
-            || verified.root != root
-            || verified.file != file
+        require_matching_original(&verified.original, path, expected_hash, bytes, ProtectionStoreError::CorruptedRecord)?;
+        if verified.root != root || verified.file != file
         {
             return Err(ProtectionStoreError::CorruptedRecord);
         }
@@ -269,11 +262,7 @@ impl SqliteProtectionStore {
         let transaction =
             self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(existing) = load_one(&transaction, operation_id)? {
-            if existing.path != *path || existing.content_hash != expected_hash
-                || existing.bytes != bytes
-            {
-                return Err(ProtectionStoreError::OperationCollision);
-            }
+            require_matching_original(&existing, path, expected_hash, bytes, ProtectionStoreError::OperationCollision)?;
             return Ok(ProtectionOutcome::AlreadyStored);
         }
         transaction.execute(
@@ -294,9 +283,7 @@ impl SqliteProtectionStore {
         // before any higher-level host may rely on this persistence result.
         let after = load_one(&self.connection, operation_id)?
             .ok_or(ProtectionStoreError::CorruptedRecord)?;
-        if after.path != *path || after.content_hash != expected_hash || after.bytes != bytes {
-            return Err(ProtectionStoreError::CorruptedRecord);
-        }
+        require_matching_original(&after, path, expected_hash, bytes, ProtectionStoreError::CorruptedRecord)?;
         Ok(ProtectionOutcome::Stored)
     }
 
@@ -307,6 +294,13 @@ impl SqliteProtectionStore {
     ) -> ProtectionResult<Option<ProtectedOriginal>> {
         load_one(&self.connection, operation_id)
     }
+}
+
+fn require_matching_original(original: &ProtectedOriginal, path: &SyncRelativePath, expected_hash: &str, bytes: &[u8], error: ProtectionStoreError) -> ProtectionResult<()> {
+    if original.path != *path || original.content_hash != expected_hash || original.bytes != bytes {
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn encode_id(value: u64) -> String {
