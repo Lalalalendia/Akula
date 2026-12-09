@@ -22,11 +22,7 @@ impl Document {
         #[cfg(test)]
         let (mut shape_time, mut rebreak_time) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
         let (len, mut next) = (self.lines.count(), 0);
-        let indices = spans.iter().flat_map(|r| r.clone()).filter(|&i| {
-            let fresh = i >= next && i < len;
-            next = next.max(i + 1);
-            fresh
-        });
+        let indices = spans.iter().flat_map(|r| r.clone()).filter(|&i| fresh_index(i, len, &mut next));
         for i in indices {
             let (composing, current, no_wrap) = self.measurement_state(i, compose, caret, rebreak);
             match self.laid.get_mut(i).filter(|_| current) {
@@ -42,9 +38,7 @@ impl Document {
                     if rebreak {
                         #[cfg(test)]
                         let begun = tracing.then(std::time::Instant::now);
-                        let width = self.width.map(|w| (w - laid.decor.inset as f32).max(0.0));
-                        laid.layout.break_all_lines(if no_wrap { None } else { width });
-                        laid.layout.align(Alignment::Start, AlignmentOptions::default());
+                        rebreak_measured(laid, self.width, no_wrap);
                         self.heights.set_text(i, laid.height());
                         #[cfg(test)]
                         if let Some(begun) = begun {
@@ -101,4 +95,16 @@ impl Document {
         if near { self.laid.insert(i, laid); }
         changed
     }
+}
+
+fn fresh_index(i: usize, len: usize, next: &mut usize) -> bool {
+    let fresh = i >= *next && i < len;
+    *next = (*next).max(i + 1);
+    fresh
+}
+
+fn rebreak_measured(laid: &mut Laid, width: Option<f32>, no_wrap: bool) {
+    let width = width.map(|w| (w - laid.decor.inset as f32).max(0.0));
+    laid.layout.break_all_lines(if no_wrap { None } else { width });
+    laid.layout.align(Alignment::Start, AlignmentOptions::default());
 }
