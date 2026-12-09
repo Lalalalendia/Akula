@@ -64,93 +64,99 @@ pub fn dataview(grid: &Fetch<Grid>, available: f64, make: &mut dyn FnMut(&Spec) 
         body.push(Item::Fill(Rect::new(PAD, y - 1.0, PAD + span, y).to_rounded_rect(0.0), Tone::Divider));
     }
     match widths {
-        Some(widths) => {
-            let m = widths.len();
-            let mut xs = vec![PAD];
-            for w in &widths {
-                xs.push(xs.last().copied().unwrap_or(PAD) + w);
-            }
-            let mut rows: Vec<Vec<Vec<Part>>> = Vec::new();
-            if !grid.columns.is_empty() {
-                rows.push(grid.columns.iter().map(|c| vec![Part::Text(c.clone())]).collect());
-            }
-            rows.extend(grid.rows.iter().cloned());
-            let count = rows.len();
-            for (r, row) in rows.iter().enumerate() {
-                let header = r == 0 && !grid.columns.is_empty();
-                let mut height: f64 = 0.0;
-                let mut cells = Vec::new();
-                for (c, parts) in row.iter().enumerate().take(m) {
-                    let w = widths[c] - CELL_X * 2.0;
-                    if let Some(Part::Progress(p)) = parts.iter().find(|p| matches!(p, Part::Progress(_))) {
-                        height = height.max(BAR_HEIGHT + CELL_Y * 4.0);
-                        cells.push((c, None, Some(*p), None));
-                        continue;
-                    }
-                    let check = task(parts);
-                    let (text, links) = cell_text(parts);
-                    let ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
-                    let wrap = if check.is_some() { w - CHECK - CHECK_GAP } else { w };
-                    let layout = make(&Spec { bold: header, links: &ranges, wrap: Some(wrap.max(1.0)), ..Spec::plain(&text, Font::Editor, if header { SECONDARY } else { TEXT }) });
-                    height = height.max(f64::from(layout.height()).max(if check.is_some() { CHECK } else { 0.0 }) + CELL_Y * 2.0);
-                    cells.push((c, Some((layout, links, text)), None, check));
-                }
-                for (c, layout, progress, check) in cells {
-                    let x = xs[c] + CELL_X;
-                    if let Some(p) = progress {
-                        let w = widths[c] - CELL_X * 2.0;
-                        let bar = Rect::new(x, y + (height - BAR_HEIGHT) / 2.0, x + w, y + (height + BAR_HEIGHT) / 2.0);
-                        body.push(Item::Fill(bar.to_rounded_rect(BAR_HEIGHT / 2.0), Tone::AccentSubtle));
-                        let fill = Rect::new(bar.x0, bar.y0, bar.x0 + bar.width() * (p / 100.0).clamp(0.0, 1.0), bar.y1);
-                        body.push(Item::Fill(fill.to_rounded_rect(BAR_HEIGHT / 2.0), Tone::Accent));
-                    }
-                    let mut tx = x;
-                    if let Some((done, action)) = check {
-                        let rect = Rect::new(x, y + CELL_Y, x + CHECK, y + CELL_Y + CHECK);
-                        body.push(Item::Check(rect, done));
-                        hits.push((rect, action, None));
-                        tx += CHECK + CHECK_GAP;
-                    }
-                    if let Some((layout, links, text)) = layout {
-                        let at = Point::new(tx, y + CELL_Y);
-                        hits.extend(link_hits(&layout, at, &links));
-                        body.push(Item::Text(at, layout, text));
-                    }
-                }
-                y += height;
-                if r + 1 < count {
-                    body.push(Item::Fill(Rect::new(PAD, y - 1.0, PAD + span, y).to_rounded_rect(0.0), Tone::Divider));
-                }
-            }
-        }
-        None => {
-            for row in &grid.rows {
-                let parts: Vec<Part> = row.iter().flatten().cloned().collect();
-                let check = task(&parts);
-                let (text, links) = cell_text(&parts);
-                let ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
-                let indent = if grid.shape == Shape::Tasks { CHECK + CHECK_GAP } else { BULLET_INDENT * 2.0 };
-                let layout = make(&Spec { links: &ranges, wrap: Some((inner - indent).max(1.0)), ..Spec::plain(&text, Font::Editor, TEXT) });
-                let h = f64::from(layout.height()).max(if check.is_some() { CHECK } else { 0.0 }) + CELL_Y * 2.0;
-                match check {
-                    Some((done, action)) => {
-                        let rect = Rect::new(PAD, y + (h - CHECK) / 2.0, PAD + CHECK, y + (h + CHECK) / 2.0);
-                        body.push(Item::Check(rect, done));
-                        hits.push((rect, action, None));
-                    }
-                    None => body.push(Item::Bullet(Point::new(PAD + BULLET_INDENT, y + CELL_Y + f64::from(layout.lines().next().map_or(0.0, |l| (l.metrics().block_min_coord + l.metrics().block_max_coord) / 2.0))))),
-                }
-                let at = Point::new(PAD + indent, y + CELL_Y);
-                hits.extend(link_hits(&layout, at, &links));
-                body.push(Item::Text(at, layout, text));
-                y += h;
-            }
-        }
+        Some(widths) => y = table_rows(grid, widths, span, y, make, &mut body, &mut hits),
+        None => y = list_rows(grid, inner, y, make, &mut body, &mut hits),
     }
     let height = y + PAD;
     items.extend(card(span + PAD * 2.0, height));
     items.extend(body);
     Drawing { height, items, hits }
+}
+
+fn table_rows(grid: &Grid, widths: Vec<f64>, span: f64, mut y: f64, make: &mut dyn FnMut(&Spec) -> Layout<BrushIndex>, body: &mut Vec<Item>, hits: &mut Vec<(Rect, Action, Option<f64>)>) -> f64 {
+    let m = widths.len();
+    let mut xs = vec![PAD];
+    for w in &widths {
+        xs.push(xs.last().copied().unwrap_or(PAD) + w);
+    }
+    let mut rows: Vec<Vec<Vec<Part>>> = Vec::new();
+    if !grid.columns.is_empty() {
+        rows.push(grid.columns.iter().map(|c| vec![Part::Text(c.clone())]).collect());
+    }
+    rows.extend(grid.rows.iter().cloned());
+    let count = rows.len();
+    for (r, row) in rows.iter().enumerate() {
+        let header = r == 0 && !grid.columns.is_empty();
+        let mut height: f64 = 0.0;
+        let mut cells = Vec::new();
+        for (c, parts) in row.iter().enumerate().take(m) {
+            let w = widths[c] - CELL_X * 2.0;
+            if let Some(Part::Progress(p)) = parts.iter().find(|p| matches!(p, Part::Progress(_))) {
+                height = height.max(BAR_HEIGHT + CELL_Y * 4.0);
+                cells.push((c, None, Some(*p), None));
+                continue;
+            }
+            let check = task(parts);
+            let (text, links) = cell_text(parts);
+            let ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
+            let wrap = if check.is_some() { w - CHECK - CHECK_GAP } else { w };
+            let layout = make(&Spec { bold: header, links: &ranges, wrap: Some(wrap.max(1.0)), ..Spec::plain(&text, Font::Editor, if header { SECONDARY } else { TEXT }) });
+            height = height.max(f64::from(layout.height()).max(if check.is_some() { CHECK } else { 0.0 }) + CELL_Y * 2.0);
+            cells.push((c, Some((layout, links, text)), None, check));
+        }
+        for (c, layout, progress, check) in cells {
+            let x = xs[c] + CELL_X;
+            if let Some(p) = progress {
+                let w = widths[c] - CELL_X * 2.0;
+                let bar = Rect::new(x, y + (height - BAR_HEIGHT) / 2.0, x + w, y + (height + BAR_HEIGHT) / 2.0);
+                body.push(Item::Fill(bar.to_rounded_rect(BAR_HEIGHT / 2.0), Tone::AccentSubtle));
+                let fill = Rect::new(bar.x0, bar.y0, bar.x0 + bar.width() * (p / 100.0).clamp(0.0, 1.0), bar.y1);
+                body.push(Item::Fill(fill.to_rounded_rect(BAR_HEIGHT / 2.0), Tone::Accent));
+            }
+            let mut tx = x;
+            if let Some((done, action)) = check {
+                let rect = Rect::new(x, y + CELL_Y, x + CHECK, y + CELL_Y + CHECK);
+                body.push(Item::Check(rect, done));
+                hits.push((rect, action, None));
+                tx += CHECK + CHECK_GAP;
+            }
+            if let Some((layout, links, text)) = layout {
+                let at = Point::new(tx, y + CELL_Y);
+                hits.extend(link_hits(&layout, at, &links));
+                body.push(Item::Text(at, layout, text));
+            }
+        }
+        y += height;
+        if r + 1 < count {
+            body.push(Item::Fill(Rect::new(PAD, y - 1.0, PAD + span, y).to_rounded_rect(0.0), Tone::Divider));
+        }
+    }
+    y
+}
+
+fn list_rows(grid: &Grid, inner: f64, mut y: f64, make: &mut dyn FnMut(&Spec) -> Layout<BrushIndex>, body: &mut Vec<Item>, hits: &mut Vec<(Rect, Action, Option<f64>)>) -> f64 {
+    for row in &grid.rows {
+        let parts: Vec<Part> = row.iter().flatten().cloned().collect();
+        let check = task(&parts);
+        let (text, links) = cell_text(&parts);
+        let ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
+        let indent = if grid.shape == Shape::Tasks { CHECK + CHECK_GAP } else { BULLET_INDENT * 2.0 };
+        let layout = make(&Spec { links: &ranges, wrap: Some((inner - indent).max(1.0)), ..Spec::plain(&text, Font::Editor, TEXT) });
+        let h = f64::from(layout.height()).max(if check.is_some() { CHECK } else { 0.0 }) + CELL_Y * 2.0;
+        match check {
+            Some((done, action)) => {
+                let rect = Rect::new(PAD, y + (h - CHECK) / 2.0, PAD + CHECK, y + (h + CHECK) / 2.0);
+                body.push(Item::Check(rect, done));
+                hits.push((rect, action, None));
+            }
+            None => body.push(Item::Bullet(Point::new(PAD + BULLET_INDENT, y + CELL_Y + f64::from(layout.lines().next().map_or(0.0, |l| (l.metrics().block_min_coord + l.metrics().block_max_coord) / 2.0))))),
+        }
+        let at = Point::new(PAD + indent, y + CELL_Y);
+        hits.extend(link_hits(&layout, at, &links));
+        body.push(Item::Text(at, layout, text));
+        y += h;
+    }
+    y
 }
 
 fn column_widths(grid: &Grid, inner: f64, make: &mut dyn FnMut(&Spec) -> Layout<BrushIndex>) -> Vec<f64> {
