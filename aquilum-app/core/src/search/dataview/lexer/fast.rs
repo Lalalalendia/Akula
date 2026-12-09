@@ -37,7 +37,14 @@ pub(super) fn read_text(rest: &str) -> Result<(String, usize), String> {
 
 pub(super) fn read_symbol(rest: &str) -> Option<(Symbol, usize)> {
     let bytes = rest.as_bytes();
-    let double = match bytes {
+    if let Some(symbol) = double_symbol(bytes) {
+        return Some((symbol, 2));
+    }
+    single_symbol(*bytes.first()?).map(|symbol| (symbol, 1))
+}
+
+fn double_symbol(bytes: &[u8]) -> Option<Symbol> {
+    match bytes {
         [b'=', b'>', ..] => Some(Symbol::Arrow),
         [b'!', b'=', ..] => Some(Symbol::NotEqual),
         [b'>', b'=', ..] => Some(Symbol::GreaterOrEqual),
@@ -45,11 +52,11 @@ pub(super) fn read_symbol(rest: &str) -> Option<(Symbol, usize)> {
         [b'&', b'&', ..] => Some(Symbol::AmpAmp),
         [b'|', b'|', ..] => Some(Symbol::PipePipe),
         _ => None,
-    };
-    if let Some(symbol) = double {
-        return Some((symbol, 2));
     }
-    let single = match bytes.first()? {
+}
+
+fn single_symbol(byte: u8) -> Option<Symbol> {
+    Some(match byte {
         b'(' => Symbol::OpenParen,
         b')' => Symbol::CloseParen,
         b'[' => Symbol::OpenBracket,
@@ -68,8 +75,7 @@ pub(super) fn read_symbol(rest: &str) -> Option<(Symbol, usize)> {
         b'&' => Symbol::AmpAmp,
         b'|' => Symbol::PipePipe,
         _ => return None,
-    };
-    Some((single, 1))
+    })
 }
 
 #[cfg(test)]

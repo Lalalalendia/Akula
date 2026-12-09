@@ -106,18 +106,7 @@ pub fn match_and_read_through(
             }
 
             prefix.push_str(line);
-            let mut lines_after = usize::from(prefix.len() > first.byte);
-            while prefix.len() < first.byte.saturating_add(after) || lines_after < 2 {
-                let Some(next) = lines.next()? else {
-                    return Ok(MatchWindow { first: Some(first), text: prefix, ended: true });
-                };
-                prefix.push_str(next);
-                if prefix.len() > first.byte {
-                    lines_after += 1;
-                }
-            }
-            let ended = lines.reader.fill_buf()?.is_empty();
-            return Ok(MatchWindow { first: Some(first), text: prefix, ended });
+            return finish_match_window(&mut lines, prefix, first, after);
         }
 
         if cancel.is_cancelled() {
@@ -138,6 +127,26 @@ pub fn match_and_read_through(
         }
     }
     Ok(MatchWindow { first: None, text: prefix, ended: !prefix_complete || prefix_ended })
+}
+
+fn finish_match_window(
+    lines: &mut NoteLines,
+    mut prefix: String,
+    first: FirstMatch,
+    after: usize,
+) -> io::Result<MatchWindow> {
+    let mut lines_after = usize::from(prefix.len() > first.byte);
+    while prefix.len() < first.byte.saturating_add(after) || lines_after < 2 {
+        let Some(next) = lines.next()? else {
+            return Ok(MatchWindow { first: Some(first), text: prefix, ended: true });
+        };
+        prefix.push_str(next);
+        if prefix.len() > first.byte {
+            lines_after += 1;
+        }
+    }
+    let ended = lines.reader.fill_buf()?.is_empty();
+    Ok(MatchWindow { first: Some(first), text: prefix, ended })
 }
 
 // Keep the old two-open implementation only for differential tests and the
