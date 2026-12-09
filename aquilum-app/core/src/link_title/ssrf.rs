@@ -4,17 +4,26 @@ use std::io;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 use ureq::{Agent, AgentBuilder};
+// Keep the socket-level allow/deny policy unchanged; split only the pure IPv4 predicates.
+fn nonpublic_ipv4(a: u8, b: u8, c: u8) -> bool {
+    a == 0 || a == 10 || a == 127 || a >= 224
+        || a == 100 && (64..=127).contains(&b)
+        || a == 169 && b == 254
+        || a == 172 && (16..=31).contains(&b)
+        || reserved_ipv4_blocks(a, b, c)
+}
+
+fn reserved_ipv4_blocks(a: u8, b: u8, c: u8) -> bool {
+    a == 192 && (b == 0 || b == 168 || b == 88 && c == 99)
+        || a == 198 && (b == 18 || b == 19 || b == 51 && c == 100)
+        || a == 203 && b == 0 && c == 113
+}
+
 fn public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let [a, b, c, _] = v4.octets();
-            !(a == 0 || a == 10 || a == 127 || a >= 224
-                || a == 100 && (64..=127).contains(&b)
-                || a == 169 && b == 254
-                || a == 172 && (16..=31).contains(&b)
-                || a == 192 && (b == 0 || b == 168 || b == 88 && c == 99)
-                || a == 198 && (b == 18 || b == 19 || b == 51 && c == 100)
-                || a == 203 && b == 0 && c == 113)
+            !nonpublic_ipv4(a, b, c)
         }
         IpAddr::V6(v6) => {
             let segments = v6.segments();

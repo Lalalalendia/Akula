@@ -55,6 +55,65 @@ impl Drop for RemoveScratch {
     }
 }
 
+fn checked_destination_parent(destination: &Path) -> Result<&Path, InboxError> {
+    let Some(name) = destination.file_name() else {
+        return Err(InboxError::InvalidDestination);
+    };
+    if name.is_empty() {
+        return Err(InboxError::InvalidDestination);
+    }
+    let parent = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    // A caller chooses the destination. Reject a symlinked immediate parent,
+    // but do not claim that all ancestor path races are solved by this check.
+    let parent_info = fs::symlink_metadata(parent)?;
+    if !parent_info.is_dir() || parent_info.file_type().is_symlink() {
+        return Err(InboxError::InvalidDestination);
+    }
+    // Catch existing destinations including dangling symlinks. hard_link below
+    // enforces the same no-replace rule atomically if another writer races us.
+    match fs::symlink_metadata(destination) {
+        Ok(_) => return Err(InboxError::AlreadyExists),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(parent)
+}
+
+fn copy_verified_stage(
+    stage: &mut File,
+    scratch: &mut File,
+    expected_bytes: u64,
+    expected_root: [u8; 32],
+) -> Result<(), InboxError> {
+    let mut buffer = [0u8; COPY_BUFFER_BYTES];
+    let mut hasher = blake3::Hasher::new();
+    let mut copied = 0u64;
+    loop {
+        let got = stage.read(&mut buffer)?;
+        if got == 0 {
+            break;
+        }
+        copied = copied
+            .checked_add(got as u64)
+            .ok_or(InboxError::SizeMismatch)?;
+        if copied > expected_bytes {
+            return Err(InboxError::SizeMismatch);
+        }
+        hasher.update(&buffer[..got]);
+        scratch.write_all(&buffer[..got])?;
+    }
+    if copied != expected_bytes || stage.metadata()?.len() != expected_bytes {
+        return Err(InboxError::SizeMismatch);
+    }
+    if *hasher.finalize().as_bytes() != expected_root {
+        return Err(InboxError::DigestMismatch);
+    }
+    Ok(())
+}
+
 /// Save exactly one user-accepted, hash-pinned staged file at a user-selected
 /// NEW path. The caller retains ownership of the opened `File` and MUST obtain
 /// the expected root/size from independently authenticated Akula consent,
@@ -79,29 +138,7 @@ pub fn save_verified_stage_as_new(
     if expected_bytes == 0 || expected_bytes > MAX_INBOX_ITEM_BYTES || expected_root == [0; 32] {
         return Err(InboxError::InvalidManifest);
     }
-    let Some(name) = destination.file_name() else {
-        return Err(InboxError::InvalidDestination);
-    };
-    if name.is_empty() {
-        return Err(InboxError::InvalidDestination);
-    }
-    let parent = destination
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    // A caller chooses the destination. Reject a symlinked immediate parent,
-    // but do not claim that all ancestor path races are solved by this check.
-    let parent_info = fs::symlink_metadata(parent)?;
-    if !parent_info.is_dir() || parent_info.file_type().is_symlink() {
-        return Err(InboxError::InvalidDestination);
-    }
-    // Catch existing destinations including dangling symlinks. hard_link below
-    // enforces the same no-replace rule atomically if another writer races us.
-    match fs::symlink_metadata(destination) {
-        Ok(_) => return Err(InboxError::AlreadyExists),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
+    let parent = checked_destination_parent(destination)?;
 
     let before = stage.metadata()?;
     if !before.is_file() {
@@ -122,29 +159,7 @@ pub fn save_verified_stage_as_new(
     let mut scratch = options.open(&scratch_path)?;
     let _remove_if_incomplete = RemoveScratch(scratch_path.clone());
 
-    let mut buffer = [0u8; COPY_BUFFER_BYTES];
-    let mut hasher = blake3::Hasher::new();
-    let mut copied = 0u64;
-    loop {
-        let got = stage.read(&mut buffer)?;
-        if got == 0 {
-            break;
-        }
-        copied = copied
-            .checked_add(got as u64)
-            .ok_or(InboxError::SizeMismatch)?;
-        if copied > expected_bytes {
-            return Err(InboxError::SizeMismatch);
-        }
-        hasher.update(&buffer[..got]);
-        scratch.write_all(&buffer[..got])?;
-    }
-    if copied != expected_bytes || stage.metadata()?.len() != expected_bytes {
-        return Err(InboxError::SizeMismatch);
-    }
-    if *hasher.finalize().as_bytes() != expected_root {
-        return Err(InboxError::DigestMismatch);
-    }
+    copy_verified_stage(stage, &mut scratch, expected_bytes, expected_root)?;
     scratch.sync_all()?;
     drop(scratch);
 

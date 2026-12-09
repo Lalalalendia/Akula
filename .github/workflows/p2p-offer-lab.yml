@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'aquilum-app/core/src/p2p_offer_lab.rs'
+      - 'aquilum-app/core/src/p2p_offer_lab/validation.rs'
 
       - '.github/workflows/p2p-offer-lab.yml'
   workflow_dispatch:
@@ -56,7 +57,8 @@ jobs:
               if message.get("level") not in ("warning", "error"):
                   continue
               spans = message.get("spans", [])
-              if any("p2p_offer_lab.rs" in span.get("file_name", "")
+              if any(("p2p_offer_lab.rs" in span.get("file_name", "")
+                      or "p2p_offer_lab/" in span.get("file_name", "").replace("\\", "/"))
                      for span in spans if span.get("is_primary")):
                   failures.append(message["message"])
               else:
