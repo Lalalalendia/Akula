@@ -538,7 +538,7 @@ test('Linux beta source-only, mixed lock and workflow edits remain mandatory wit
 });
 
 
-test('Pinned Read keeps 53 exact sources on both OS, main required and non-main direct only',()=>{
+test('Pinned Read keeps 56 exact sources on both OS, main required and non-main direct only',()=>{
   const route=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const body=fs.readFileSync(path.join(__dirname,'../workflows/sync-pinned-read.yml'),'utf8');
@@ -588,8 +588,11 @@ test('Pinned Read keeps 53 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/files/gate/mod.rs",
   "aquilum-app/core/src/files/trash.rs",
   "aquilum-app/core/src/history/store.rs",
+  "aquilum-app/core/src/history/store/migration.rs",
   "aquilum-app/core/src/history/service.rs",
+  "aquilum-app/core/src/history/service/save_steps.rs",
   "aquilum-app/core/src/history/recovery.rs",
+  "aquilum-app/core/src/history/recovery/validation.rs",
   "aquilum-app/core/src/history/mod.rs",
   "aquilum-app/native/src/app/settings/apply.rs",
   "aquilum-app/native/src/app/settings/mod.rs",
@@ -608,10 +611,10 @@ test('Pinned Read keeps 53 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/sync/mod.rs",
   ".github/workflows/sync-pinned-read.yml"
 ];
-  assert.equal(originalPaths.length,53);
+  assert.equal(originalPaths.length,56);
   assert.deepEqual(configured,originalPaths,'all former paths still trigger non-main PR acceptance');
   assert.deepEqual(route.OWNED_SUITES.owned_pinned_read,originalPaths,
-    'all 53 paths also trigger mandatory main-branch OS checks');
+    'all 56 paths also trigger mandatory main-branch OS checks');
   assert.equal(parse(body).t,'paths');
   for(const source of originalPaths){
     assert.equal(matches(parse(body),source),true,source+' direct for non-main PR');

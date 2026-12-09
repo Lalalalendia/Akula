@@ -16,6 +16,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
+mod save_steps;
+
 const DEVICE_FILE: &str = "device-id";
 
 // Separate from Core File Gate. All HistoryService instances in one process
@@ -487,23 +489,9 @@ impl HistoryService {
                 "participant enrollment occurred before history mutation",
             ));
         }
-        let Some(located) = locate(&mut state, roots, note) else {
-            return if require_verified_version || state.roots.iter()
-                .any(|root| strip_root(root, note).is_some())
-            {
-                Err(HistorySaveFailure::new(
-                    "history owner", "registered note has unsafe or ambiguous version history",
-                ))
-            } else {
-                Ok(HistorySaveOutcome::unchanged())
-            };
+        let Some(located) = save_steps::locate_save_target(&mut state, roots, note, require_verified_version)? else {
+            return Ok(HistorySaveOutcome::unchanged());
         };
-        if history_blocked(&state, &located) {
-            return Err(HistorySaveFailure::new("history relocation pending", "pending or unreadable version-transfer intent; history write refused"));
-        }
-        if !allowed_history_directory(&located.vault, &located.dir) {
-            return Err(HistorySaveFailure::new("history path", "unsafe history directory"));
-        }
         let entry = state
             .notes
             .entry(located.key)
@@ -541,84 +529,10 @@ impl HistoryService {
         );
         #[cfg(feature = "save-stage-probe")]
         let profile_planned = profile_start.elapsed();
-        // A strict receipt request must not mutate history then announce
-        // refusal. Quiet, label-only, revert and mutable latest-version
-        // coalescing are rejected BEFORE *any* history-store filesystem write.
-        // Existing non-strict editor/host APIs retain their legacy semantics.
-        if require_verified_version {
-            const MAX_RECEIPT_HISTORY_BYTES: usize = 32 * 1024 * 1024;
-            // A Source::Me snapshot could later be coalesced in-place by
-            // the ordinary editor, invalidating a claimed immutable ID.
-            // The S3 path is external by definition and must never mint
-            // history evidence through a mutable local-typing milestone.
-            if write.text.len() > MAX_RECEIPT_HISTORY_BYTES
-                || write.source != Source::External
-                || !matches!(&plan, MilestonePlan::CreateNew { .. })
-            {
-                return Err(HistorySaveFailure::new(
-                    "history version proof",
-                    "strict evidence requires bounded external CreateNew snapshot",
-                ));
-            }
-        }
+        save_steps::require_strict_snapshot(require_verified_version, &write, &plan)?;
         let quiet = matches!(&plan, MilestonePlan::Quiet);
         let dir = &located.dir;
-        let outcome = (|| -> Result<HistorySaveEffect, HistorySaveFailure> {
-            match plan {
-                MilestonePlan::Quiet => Ok(HistorySaveEffect::NoChange),
-                MilestonePlan::Skip => match (write.name, versions.last()) {
-                    (Some(name), Some(latest)) => {
-                        self.write_name(dir, &latest.id, name, now)
-                            .map_err(|error| HistorySaveFailure::new("write version name", error))?;
-                        Ok(HistorySaveEffect::LabelOnly)
-                    }
-                    _ => Ok(HistorySaveEffect::NoChange),
-                },
-                MilestonePlan::RevertToPrevious { remove_id } => {
-                    let removed = self.remove_version_and_names(dir, &remove_id);
-                    // A later label deletion may fail after unlinking the
-                    // version. Keep coalescing state aligned with the disk.
-                    if !dir.join(&remove_id).exists() {
-                        entry.last_edit = None;
-                    }
-                    removed.map_err(|error| HistorySaveFailure::new("remove version", error))?;
-                    Ok(HistorySaveEffect::Reverted)
-                }
-                MilestonePlan::UpdateLatest { id } => {
-                    self.update_version(dir, &id, write.text)
-                        .map_err(|error| HistorySaveFailure::new("update version", error))?;
-                    entry.last_edit = Some(now);
-                    if let Some(name) = write.name {
-                        self.write_name(dir, &id, name, now)
-                            .map_err(|error| HistorySaveFailure::new("write version name", error))?;
-                    }
-                    Ok(HistorySaveEffect::Updated)
-                }
-                MilestonePlan::CreateNew { baseline, snapshot } => {
-                    if let Some(baseline) = baseline {
-                        self.write_version(dir, &baseline)
-                            .map_err(|error| HistorySaveFailure::new("write baseline", error))?;
-                    }
-                    let path = self
-                        .write_version(dir, &snapshot)
-                        .map_err(|error| HistorySaveFailure::new("write version", error))?;
-                    entry.last_edit = Some(now);
-                    if let (Some(name), Some(id)) = (
-                        write.name,
-                        path.file_name().and_then(|file| file.to_str()),
-                    ) {
-                        self.write_name(dir, id, name, now)
-                            .map_err(|error| HistorySaveFailure::new("write version name", error))?;
-                    }
-                    let id = path.file_name()
-                        .and_then(|component| component.to_str())
-                        .ok_or_else(|| HistorySaveFailure::new(
-                            "history version identity", "written history ID not UTF-8",
-                        ))?.to_owned();
-                    Ok(HistorySaveEffect::Created(id))
-                }
-            }
-        })();
+        let outcome = self.persist_history_plan(dir, plan, &write, &versions, &mut entry.last_edit, now);
         #[cfg(feature = "save-stage-probe")]
         {
             let profile_done = profile_start.elapsed();
@@ -634,39 +548,7 @@ impl HistoryService {
                 u8::from(outcome.is_ok()),
             );
         }
-        match outcome {
-            Ok(effect) => {
-                // This check stays INSIDE PROCESS_HISTORY_FILES and the
-                // HistoryService state lock, never a later page() observation.
-                // Re-read the exact version created/updated by this call.
-                let verified_version = if require_verified_version {
-                    let id = effect.candidate_version().ok_or_else(|| {
-                        HistorySaveFailure::new(
-                            "history version proof",
-                            "no new or updated snapshot to attest",
-                        )
-                    })?;
-                    Some(Self::verify_history_version(
-                        dir, id, write.text, write.hash,
-                    )?)
-                } else {
-                    None
-                };
-                // A quiet reader update must not discard a failed baseline
-                // awaiting the next real save.
-                if !quiet || entry.pending_before.is_none() {
-                    entry.written_hash = Some(write.hash.to_owned());
-                    entry.pending_before = None;
-                }
-                Ok(HistorySaveOutcome { effect, verified_version })
-            }
-            Err(error) => {
-                if versions.is_empty() && entry.pending_before.is_none() {
-                    entry.pending_before = write.disk_before;
-                }
-                Err(error)
-            }
-        }
+        Self::finish_history_save(dir, entry, write, outcome, require_verified_version, quiet, versions.is_empty())
     }
 
     /// Read back only the precise file ID returned by this mutation. The
@@ -756,7 +638,6 @@ impl HistoryService {
         expected_hash: &str,
         expected_length: u64,
     ) -> Result<InertColdHistoryNote, HistorySaveFailure> {
-        use std::io::Read;
         const LIMIT: u64 = 32 * 1024 * 1024;
         let good_hash = expected_hash.len() == 64
             && expected_hash.bytes().all(|b|
@@ -772,28 +653,7 @@ impl HistoryService {
                 "cold history lock", "history mutex poisoned",
             ));
         };
-        // Cold-read authority uses CURRENT host registration, not previously
-        // cached roots retained by an earlier call to locate().
-        let active_roots=roots();
-        if active_roots.iter().filter(|root|
-            relative_inside(root,note).is_some()
-        ).count()!=1 {
-            return Err(HistorySaveFailure::new(
-                "cold history location", "note not in exactly one active root",
-            ));
-        }
-        state.roots=active_roots.clone();
-        let located = locate(&mut state, &||active_roots.clone(), note)
-            .ok_or_else(||HistorySaveFailure::new(
-                "cold history location", "note outside registered roots",
-            ))?;
-        if history_blocked(&state, &located)
-            || !allowed_history_directory(&located.vault, &located.dir)
-        {
-            return Err(HistorySaveFailure::new(
-                "cold history location", "unsafe or blocked history directory",
-            ));
-        }
+        let located = save_steps::locate_cold_note(&mut state, roots, note)?;
         // Filename and Source::External must BOTH originate from the parser
         // for THIS note's history directory, not from untrusted receipt text.
         let listed = store::versions(&located.dir).into_iter()
@@ -807,77 +667,7 @@ impl HistoryService {
             ));
         }
         let name = located.dir.join(&listed.id);
-        let named = fs::symlink_metadata(&name).map_err(|e|
-            HistorySaveFailure::new("cold history metadata", e)
-        )?;
-        if !named.is_file() || named.file_type().is_symlink() {
-            return Err(HistorySaveFailure::new(
-                "cold history file", "version is not a plain regular file",
-            ));
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            if named.file_attributes() & 0x0000_0400 != 0 {
-                return Err(HistorySaveFailure::new(
-                    "cold history file", "Windows reparse point refused",
-                ));
-            }
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            if named.nlink() != 1 {
-                return Err(HistorySaveFailure::new(
-                    "cold history file", "hardlinked history version refused",
-                ));
-            }
-        }
-        let mut file = fs::File::open(&name).map_err(|e|
-            HistorySaveFailure::new("cold history file open", e)
-        )?;
-        let before = file.metadata().map_err(|e|
-            HistorySaveFailure::new("cold history file metadata", e)
-        )?;
-        if !before.is_file() || before.len() != expected_length {
-            return Err(HistorySaveFailure::new(
-                "cold history bytes", "wrong file type or length",
-            ));
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            if (named.dev(), named.ino()) != (before.dev(), before.ino()) {
-                return Err(HistorySaveFailure::new(
-                    "cold history file", "name and opened handle differ",
-                ));
-            }
-        }
-        let mut bytes=Vec::with_capacity(expected_length as usize);
-        (&mut file).take(LIMIT+1).read_to_end(&mut bytes).map_err(|e|
-            HistorySaveFailure::new("cold history file read", e)
-        )?;
-        let after = file.metadata().map_err(|e|
-            HistorySaveFailure::new("cold history file metadata", e)
-        )?;
-        if bytes.len() as u64 != expected_length
-            || before.len()!=after.len()
-            || std::str::from_utf8(&bytes).is_err()
-            || blake3::hash(&bytes).to_hex().as_str() != expected_hash
-        {
-            return Err(HistorySaveFailure::new(
-                "cold history bytes", "version bytes or digest changed",
-            ));
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            if (before.dev(),before.ino())!=(after.dev(),after.ino()) {
-                return Err(HistorySaveFailure::new(
-                    "cold history file", "opened handle identity changed",
-                ));
-            }
-        }
+        let _file = save_steps::read_cold_history_file(&name, expected_hash, expected_length, LIMIT)?;
         // Bind the readback to the resolved registered location. This is
         // deliberately not the non-Clone VerifiedHistoryVersion write token.
         Ok(InertColdHistoryNote {
