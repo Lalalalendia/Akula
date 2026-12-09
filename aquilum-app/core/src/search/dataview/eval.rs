@@ -305,7 +305,11 @@ fn binary(operator: BinaryOp, left: &Expr, right: &Expr, scope: &Scope<'_>) -> R
 
     let left = evaluate(left, scope)?;
     let right = evaluate(right, scope)?;
-    Ok(match operator {
+    Ok(eager_binary(operator, left, right))
+}
+
+fn eager_binary(operator: BinaryOp, left: Value, right: Value) -> Value {
+    match operator {
         BinaryOp::Equal => Value::Bool(left.equals(&right)),
         BinaryOp::NotEqual => Value::Bool(!left.equals(&right)),
         BinaryOp::Less => Value::Bool(left.compare(&right).is_lt()),
@@ -318,7 +322,7 @@ fn binary(operator: BinaryOp, left: &Expr, right: &Expr, scope: &Scope<'_>) -> R
         BinaryOp::Divide => arithmetic(left, right, |l, r| l / r),
         BinaryOp::Modulo => arithmetic(left, right, |l, r| l % r),
         BinaryOp::And | BinaryOp::Or => unreachable!("обработаны выше"),
-    })
+    }
 }
 
 fn add(left: Value, right: Value) -> Value {
@@ -427,5 +431,24 @@ mod ascii_property_tests {
         assert!(matches!(member(&object, "Name"), Value::Number(1.0)));
         assert!(matches!(member(&object, "name"), Value::Number(2.0)));
         assert!(matches!(member(&object, "NAME"), Value::Number(1.0)));
+    }
+}
+
+
+#[cfg(test)]
+mod binary_dispatch_tests {
+    use super::{binary, BinaryOp, Expr, Scope, Value};
+
+    #[test]
+    fn short_circuit_never_evaluates_unknown_right_hand_function() {
+        let scope = Scope { note: None, vars: &[], local: None };
+        let missing = Expr::Call { name: "unknown_for_short_circuit_test".into(), arguments: Vec::new() };
+        let no = Expr::Literal(Value::Bool(false));
+        let yes = Expr::Literal(Value::Bool(true));
+        assert!(matches!(binary(BinaryOp::And, &no, &missing, &scope), Ok(Value::Bool(false))));
+        assert!(matches!(binary(BinaryOp::Or, &yes, &missing, &scope), Ok(Value::Bool(true))));
+        assert!(binary(BinaryOp::And, &yes, &missing, &scope).is_err());
+        assert!(binary(BinaryOp::Or, &no, &missing, &scope).is_err());
+        assert!(binary(BinaryOp::Add, &yes, &missing, &scope).is_err());
     }
 }

@@ -27,21 +27,8 @@ pub fn query(cursor: &mut Cursor<'_>) -> Result<Query, String> {
                 return Err("«FROM» указан дважды".to_owned());
             }
             source = Some(source_expression(cursor)?);
-        } else if cursor.take_word("where") {
-            clauses.push(Clause::Where(expression(cursor)?));
-        } else if cursor.take_word("sort") {
-            clauses.push(Clause::Sort(sort_keys(cursor)?));
-        } else if cursor.take_word("limit") {
-            clauses.push(Clause::Limit(limit(cursor)?));
-        } else if cursor.take_word("group") {
-            if !cursor.take_word("by") {
-                return Err("После «GROUP» ожидается «BY»".to_owned());
-            }
-            let (value, name) = named_expression(cursor, "key")?;
-            clauses.push(Clause::GroupBy { value, name });
-        } else if cursor.take_word("flatten") {
-            let (value, name) = named_expression(cursor, "flat")?;
-            clauses.push(Clause::Flatten { value, name });
+        } else if let Some(clause) = read_clause(cursor)? {
+            clauses.push(clause);
         } else {
             break;
         }
@@ -54,6 +41,28 @@ pub fn query(cursor: &mut Cursor<'_>) -> Result<Query, String> {
         title,
         refresh,
     })
+}
+
+fn read_clause(cursor: &mut Cursor<'_>) -> Result<Option<Clause>, String> {
+    let clause = if cursor.take_word("where") {
+        Clause::Where(expression(cursor)?)
+    } else if cursor.take_word("sort") {
+        Clause::Sort(sort_keys(cursor)?)
+    } else if cursor.take_word("limit") {
+        Clause::Limit(limit(cursor)?)
+    } else if cursor.take_word("group") {
+        if !cursor.take_word("by") {
+            return Err("После «GROUP» ожидается «BY»".to_owned());
+        }
+        let (value, name) = named_expression(cursor, "key")?;
+        Clause::GroupBy { value, name }
+    } else if cursor.take_word("flatten") {
+        let (value, name) = named_expression(cursor, "flat")?;
+        Clause::Flatten { value, name }
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(clause))
 }
 
 const MIN_REFRESH_SECONDS: u32 = 1;
@@ -318,6 +327,17 @@ SORT file.ctime DESC"#;
         assert!(matches!(query.clauses[0], Clause::Where(_)));
         assert!(matches!(query.clauses[1], Clause::Sort(_)));
         assert!(matches!(query.clauses[2], Clause::Limit(10)));
+    }
+
+    #[test]
+    fn headers_and_clauses_can_interleave_without_reordering_clauses() {
+        let query = parse("LIST FROM #книги WHERE rating > 3 TITLE \"Подборка\" FLATTEN tags AS tag EVERY 5 seconds GROUP BY tag LIMIT 10").unwrap();
+        assert_eq!(query.title.as_deref(), Some("Подборка"));
+        assert_eq!(query.refresh, Some(5));
+        assert!(matches!(query.clauses.as_slice(), [Clause::Where(_), Clause::Flatten { .. }, Clause::GroupBy { .. }, Clause::Limit(10)]));
+        assert_eq!(parse("LIST TITLE \"one\" WHERE true TITLE \"two\"").unwrap_err(), "«TITLE» указан дважды");
+        assert_eq!(parse("LIST FROM #one LIMIT 1 FROM #two").unwrap_err(), "«FROM» указан дважды");
+        assert_eq!(parse("LIST GROUP title").unwrap_err(), "После «GROUP» ожидается «BY»");
     }
 
     #[test]

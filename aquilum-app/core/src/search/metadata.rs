@@ -41,6 +41,15 @@ const REINDEX_FOR_FIELDS: &str = "UPDATE documents SET analyzer_version=0";
 pub fn open(path: &Path) -> Result<Connection, SearchError> {
     let connection = Connection::open(path)?;
     let version = connection.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
+    configure_connection(&connection)?;
+    migrate_documents(&connection, version)?;
+    super::wiki::open_schema(&connection)?;
+    super::fields::open_schema(&connection)?;
+    super::tasks::open_schema(&connection)?;
+    Ok(connection)
+}
+
+fn configure_connection(connection: &Connection) -> Result<(), SearchError> {
     let auto_vacuum = connection.query_row("PRAGMA auto_vacuum", [], |row| row.get::<_, i64>(0))?;
     if auto_vacuum != 2 {
         connection.execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM;")?;
@@ -54,6 +63,10 @@ pub fn open(path: &Path) -> Result<Connection, SearchError> {
          PRAGMA journal_size_limit=33554432;
          {DOCUMENTS_DDL};"
     ))?;
+    Ok(())
+}
+
+fn migrate_documents(connection: &Connection, version: i64) -> Result<(), SearchError> {
     if version < 9 {
         connection.execute_batch(&format!(
             "DROP TABLE IF EXISTS wiki_links;
@@ -76,10 +89,7 @@ pub fn open(path: &Path) -> Result<Connection, SearchError> {
         }
         connection.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))?;
     }
-    super::wiki::open_schema(&connection)?;
-    super::fields::open_schema(&connection)?;
-    super::tasks::open_schema(&connection)?;
-    Ok(connection)
+    Ok(())
 }
 
 pub fn maintain(connection: &Connection) -> Result<(), SearchError> {
