@@ -96,18 +96,7 @@ fn check_canonical_owner_binding(
 pub(super) fn prepare_provisioned_commit_intent_once(
     stream: &mut UnixStream,
 ) -> Result<InertRootCommitIntent, OwnerIpcError> {
-    if rustix::process::geteuid().as_raw() != 0 {
-        return Err(OwnerIpcError::Trust(RootEnrollmentError::NotRoot));
-    }
-    crate::server_root_v3_trust::inspect_provisioned_running_helper_hold()
-        .map_err(|_| OwnerIpcError::InvalidFrame)?;
-    let trust = open_fixed_trust_fd()?;
-    let uid = read_allowed_peer(&trust)?;
-    enrollment::fixed_service_account_matches(uid).map_err(OwnerIpcError::PeerEnrollment)?;
-    let peer = verified_peer_uid(stream).map_err(OwnerIpcError::Peer)?;
-    if peer == 0 || peer != uid {
-        return Err(OwnerIpcError::WrongPeer);
-    }
+    let trust = open_verified_intent_peer(stream)?;
     let now_unix = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| OwnerIpcError::Trust(RootEnrollmentError::InvalidOwnerClock))?
@@ -155,6 +144,22 @@ pub(super) fn prepare_provisioned_commit_intent_once(
         checked_b1d0,
         requires_independent_b1d0_cas: true,
     })
+}
+
+fn open_verified_intent_peer(stream: &UnixStream) -> Result<std::fs::File, OwnerIpcError> {
+    if rustix::process::geteuid().as_raw() != 0 {
+        return Err(OwnerIpcError::Trust(RootEnrollmentError::NotRoot));
+    }
+    crate::server_root_v3_trust::inspect_provisioned_running_helper_hold()
+        .map_err(|_| OwnerIpcError::InvalidFrame)?;
+    let trust = open_fixed_trust_fd()?;
+    let uid = read_allowed_peer(&trust)?;
+    enrollment::fixed_service_account_matches(uid).map_err(OwnerIpcError::PeerEnrollment)?;
+    let peer = verified_peer_uid(stream).map_err(OwnerIpcError::Peer)?;
+    if peer == 0 || peer != uid {
+        return Err(OwnerIpcError::WrongPeer);
+    }
+    Ok(trust)
 }
 
 #[cfg(test)]

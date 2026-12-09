@@ -89,6 +89,10 @@ mod linux {
         file.read_exact(&mut body).map_err(|e| e.to_string())?;
         strict_file(&file, 0o600, Some(POLICY_LEN as u64))?;
 
+        decode_root_policy(&body)
+    }
+
+    fn decode_root_policy(body: &[u8; POLICY_LEN]) -> Result<RootTrustedPolicy, String> {
         if !body.starts_with(DOMAIN) {
             return Err("wrong pinned policy version/domain".into());
         }
@@ -99,15 +103,15 @@ mod linux {
             *pos = end;
             data.try_into().map_err(|_| "policy fixed field size".into())
         }
-        let uid = u32::from_be_bytes(take::<4>(&body, &mut p)?);
-        let k = take::<32>(&body, &mut p)?;
-        let install = take::<16>(&body, &mut p)?;
-        let plan = take::<32>(&body, &mut p)?;
-        let host = take::<32>(&body, &mut p)?;
-        let manifest = take::<32>(&body, &mut p)?;
-        let pkg = take::<32>(&body, &mut p)?;
-        let seq = u64::from_be_bytes(take::<8>(&body, &mut p)?);
-        let revision = u64::from_be_bytes(take::<8>(&body, &mut p)?);
+        let uid = u32::from_be_bytes(take::<4>(body, &mut p)?);
+        let k = take::<32>(body, &mut p)?;
+        let install = take::<16>(body, &mut p)?;
+        let plan = take::<32>(body, &mut p)?;
+        let host = take::<32>(body, &mut p)?;
+        let manifest = take::<32>(body, &mut p)?;
+        let pkg = take::<32>(body, &mut p)?;
+        let seq = u64::from_be_bytes(take::<8>(body, &mut p)?);
+        let revision = u64::from_be_bytes(take::<8>(body, &mut p)?);
         if p != POLICY_LEN || uid == 0 || k == [0;32] || install == [0;16]
             || plan == [0;32] || host == [0;32] || manifest == [0;32]
             || pkg == [0;32] || seq == 0

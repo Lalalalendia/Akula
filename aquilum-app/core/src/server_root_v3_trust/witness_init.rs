@@ -111,60 +111,13 @@ pub(super) fn initialize_once(lib: &File, stop: Stop) -> Result<(), WitnessGenes
         if stop == Stop::AfterDirectories {
             return Err(WitnessGenesisError::ExistingOrInterrupted);
         }
-        // Entropy comes from the host OS, NEVER a client-provided seed or CI
-        // fixture. The private seed is stored only on a 0600 UID0 inode.
-        let mut seed = [0u8; 32];
-        SystemRandom::new()
-            .fill(&mut seed)
-            .map_err(|_| WitnessGenesisError::Entropy)?;
-        if seed == [0; 32] {
-            seed.zeroize();
-            return Err(WitnessGenesisError::Entropy);
-        }
-        let pair = Ed25519KeyPair::from_seed_unchecked(&seed);
-        let public = pair
-            .as_ref()
-            .map_err(|_| WitnessGenesisError::Entropy)?
-            .public_key()
-            .as_ref()
-            .to_vec();
-        let stored = write_new(&trust, SEED, &seed);
-        seed.zeroize();
-        stored?;
-        if stop == Stop::AfterSeed {
-            return Err(WitnessGenesisError::ExistingOrInterrupted);
-        }
-        write_new(&trust, PUB, &public)?;
-        if stop == Stop::AfterPublic {
-            return Err(WitnessGenesisError::ExistingOrInterrupted);
-        }
+        let public = create_witness_keys(&trust, stop)?;
         // The exact journal directory has just been created exclusively;
         // no prior or injected CAS revision can be silently adopted.
         if !root_dir_ok(&journal.metadata()?, 0o700) {
             return Err(WitnessGenesisError::InvalidWitness);
         }
-        // Reopen both root-owned files and independently rederive the key
-        // before the final marker is allowed to exist.
-        let mut seed_readback =
-            read_root_file(&trust, SEED, 32).map_err(|_| WitnessGenesisError::InvalidWitness)?;
-        let matches_seed = Ed25519KeyPair::from_seed_unchecked(&seed_readback)
-            .map(|pair| pair.public_key().as_ref() == public.as_slice())
-            .unwrap_or(false);
-        seed_readback.zeroize();
-        if !matches_seed
-            || read_root_file(&trust, PUB, 32).map_err(|_| WitnessGenesisError::InvalidWitness)?
-                != public
-        {
-            return Err(WitnessGenesisError::InvalidWitness);
-        }
-        // Marker last: no interrupted key or directory is ever accepted as
-        // an authorized signing witness by OsWitnessLab.
-        write_new(&trust, MARKER, WITNESS_ENROLLMENT)?;
-        if read_root_file(&trust, MARKER, 128).map_err(|_| WitnessGenesisError::InvalidWitness)?
-            != WITNESS_ENROLLMENT
-        {
-            return Err(WitnessGenesisError::InvalidWitness);
-        }
+        verify_keys_and_publish_marker(&trust, &public)?;
         // The journal is empty and the enrollment marker now exists;
         // OsWitnessLab must separately inspect the exact protected paths.
         Ok(())
@@ -172,6 +125,63 @@ pub(super) fn initialize_once(lib: &File, stop: Stop) -> Result<(), WitnessGenes
     let unlock = flock(lib, FlockOperation::Unlock).map_err(syscall);
     unlock?;
     result
+}
+
+fn create_witness_keys(trust: &File, stop: Stop) -> Result<Vec<u8>, WitnessGenesisError> {
+    // Entropy comes from the host OS, NEVER a client-provided seed or CI
+    // fixture. The private seed is stored only on a 0600 UID0 inode.
+    let mut seed = [0u8; 32];
+    SystemRandom::new()
+        .fill(&mut seed)
+        .map_err(|_| WitnessGenesisError::Entropy)?;
+    if seed == [0; 32] {
+        seed.zeroize();
+        return Err(WitnessGenesisError::Entropy);
+    }
+    let pair = Ed25519KeyPair::from_seed_unchecked(&seed);
+    let public = pair
+        .as_ref()
+        .map_err(|_| WitnessGenesisError::Entropy)?
+        .public_key()
+        .as_ref()
+        .to_vec();
+    let stored = write_new(trust, SEED, &seed);
+    seed.zeroize();
+    stored?;
+    if stop == Stop::AfterSeed {
+        return Err(WitnessGenesisError::ExistingOrInterrupted);
+    }
+    write_new(trust, PUB, &public)?;
+    if stop == Stop::AfterPublic {
+        return Err(WitnessGenesisError::ExistingOrInterrupted);
+    }
+    Ok(public)
+}
+
+fn verify_keys_and_publish_marker(trust: &File, public: &[u8]) -> Result<(), WitnessGenesisError> {
+    // Reopen both root-owned files and independently rederive the key
+    // before the final marker is allowed to exist.
+    let mut seed_readback =
+        read_root_file(trust, SEED, 32).map_err(|_| WitnessGenesisError::InvalidWitness)?;
+    let matches_seed = Ed25519KeyPair::from_seed_unchecked(&seed_readback)
+        .map(|pair| pair.public_key().as_ref() == public)
+        .unwrap_or(false);
+    seed_readback.zeroize();
+    if !matches_seed
+        || read_root_file(trust, PUB, 32).map_err(|_| WitnessGenesisError::InvalidWitness)?
+            != public
+    {
+        return Err(WitnessGenesisError::InvalidWitness);
+    }
+    // Marker last: no interrupted key or directory is ever accepted as
+    // an authorized signing witness by OsWitnessLab.
+    write_new(trust, MARKER, WITNESS_ENROLLMENT)?;
+    if read_root_file(trust, MARKER, 128).map_err(|_| WitnessGenesisError::InvalidWitness)?
+        != WITNESS_ENROLLMENT
+    {
+        return Err(WitnessGenesisError::InvalidWitness);
+    }
+    Ok(())
 }
 
 /// Fixed /var/lib parent; this function neither accepts arbitrary paths

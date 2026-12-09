@@ -230,9 +230,30 @@ pub(crate) fn commit_signed_node_locked(
         return Err(FixedNodeError::InjectedStop);
     }
 
+    let tmp = write_pending_node(dest, pinned, now_unix, stop)?;
+    drop(tmp);
+    let _candidate = publish_pending_node(dest, pinned, now_unix, stop)?;
+    let _final_file = read_published_node(dest, pinned)?;
+    if actor.current_checkpoint().map_err(FixedNodeError::Witness)? != after {
+        return Err(FixedNodeError::ExistingOrInterrupted);
+    }
+    Ok(FixedNodeReceipt {
+        witness_revision: after.revision,
+        installed_byte_length: pinned.receipt.byte_length,
+        installed_sha256: pinned.receipt.package_sha256,
+        no_activation_was_performed: true,
+    })
+}
+
+fn write_pending_node(
+    dest: &File,
+    pinned: &RootVerifiedFd,
+    now_unix: u64,
+    stop: CoreStop,
+) -> Result<File, FixedNodeError> {
     // CREATE|EXCL makes any existing crash partial file a hard refusal.
     let mut tmp = File::from(openat(
-        &dest, PENDING_NAME, OFlags::WRONLY | OFlags::CREATE |
+        dest, PENDING_NAME, OFlags::WRONLY | OFlags::CREATE |
             OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::RUSR | Mode::WUSR,
     ).map_err(os)?);
@@ -246,9 +267,17 @@ pub(crate) fn commit_signed_node_locked(
     if stop == CoreStop::AfterPendingSync {
         return Err(FixedNodeError::InjectedStop);
     }
-    drop(tmp);
+    Ok(tmp)
+}
+
+fn publish_pending_node(
+    dest: &File,
+    pinned: &RootVerifiedFd,
+    now_unix: u64,
+    stop: CoreStop,
+) -> Result<File, FixedNodeError> {
     let mut candidate = File::from(openat(
-        &dest, PENDING_NAME,
+        dest, PENDING_NAME,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     ).map_err(os)?);
@@ -259,18 +288,22 @@ pub(crate) fn commit_signed_node_locked(
     // The package FD must still refer to the identical signed inode before
     // the target name is atomically published.
     pinned.valid_at(now_unix).map_err(FixedNodeError::Pin)?;
-    absent(&dest, FINAL_NAME)?;
+    absent(dest, FINAL_NAME)?;
     renameat_with(
-        &dest, PENDING_NAME, &dest, FINAL_NAME,
+        dest, PENDING_NAME, dest, FINAL_NAME,
         RenameFlags::NOREPLACE,
     ).map_err(os)?;
     dest.sync_all()?;
     if stop == CoreStop::AfterRename {
         return Err(FixedNodeError::InjectedStop);
     }
+    Ok(candidate)
+}
+
+fn read_published_node(dest: &File, pinned: &RootVerifiedFd) -> Result<File, FixedNodeError> {
     // Read back the durable namespace entry after the rename.
     let mut final_file = File::from(openat(
-        &dest, FINAL_NAME,
+        dest, FINAL_NAME,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     ).map_err(os)?);
@@ -278,13 +311,5 @@ pub(crate) fn commit_signed_node_locked(
         return Err(FixedNodeError::ReadbackMismatch);
     }
     verify_readback(&mut final_file, &pinned.receipt)?;
-    if actor.current_checkpoint().map_err(FixedNodeError::Witness)? != after {
-        return Err(FixedNodeError::ExistingOrInterrupted);
-    }
-    Ok(FixedNodeReceipt {
-        witness_revision: after.revision,
-        installed_byte_length: pinned.receipt.byte_length,
-        installed_sha256: pinned.receipt.package_sha256,
-        no_activation_was_performed: true,
-    })
+    Ok(final_file)
 }

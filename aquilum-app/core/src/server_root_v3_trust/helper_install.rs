@@ -163,6 +163,31 @@ fn publish_signed_hold(
     }
     absent(destination, EXECUTABLE_LEAF)?;
     absent(destination, PENDING_LEAF)?;
+    let (source, before) = open_signed_source(stage, verified)?;
+
+    let (_pending, pending_meta) = prepare_pending_helper(destination, &source, &before, verified)?;
+    renameat_with(
+        destination,
+        PENDING_LEAF,
+        destination,
+        EXECUTABLE_LEAF,
+        RenameFlags::NOREPLACE,
+    )
+    .map_err(|_| HelperInstallError::ExistingOrInterrupted)?;
+    destination.sync_all()?;
+
+    verify_published_helper(destination, &pending_meta, verified)?;
+    Ok(InstalledHelperHold {
+        sha256: verified.sha256,
+        size: verified.size,
+        remains_hold: true,
+    })
+}
+
+fn open_signed_source(
+    stage: &File,
+    verified: &bootstrap_helper::BootstrapHelperHold,
+) -> Result<(File, Metadata), HelperInstallError> {
     let source = File::from(
         openat(
             stage,
@@ -179,7 +204,15 @@ fn publish_signed_hold(
     {
         return Err(HelperInstallError::InvalidSignedStage);
     }
+    Ok((source, before))
+}
 
+fn prepare_pending_helper(
+    destination: &File,
+    source: &File,
+    before: &Metadata,
+    verified: &bootstrap_helper::BootstrapHelperHold,
+) -> Result<(File, Metadata), HelperInstallError> {
     // O_EXCL and RENAME_NOREPLACE make interruption/collision permanent HOLD.
     // Source bytes are copied, NEVER linked to a potentially changing stage.
     let mut pending = File::from(
@@ -210,7 +243,7 @@ fn publish_signed_hold(
     }
     pending.sync_all()?;
     if context.finish().as_ref() != verified.sha256.as_slice()
-        || !stable(&before, &source.metadata()?)
+        || !stable(before, &source.metadata()?)
     {
         return Err(HelperInstallError::UnsafeInode);
     }
@@ -220,16 +253,14 @@ fn publish_signed_hold(
     if !trusted_file(&pending_meta, 0o500, verified.size) {
         return Err(HelperInstallError::UnsafeInode);
     }
-    renameat_with(
-        destination,
-        PENDING_LEAF,
-        destination,
-        EXECUTABLE_LEAF,
-        RenameFlags::NOREPLACE,
-    )
-    .map_err(|_| HelperInstallError::ExistingOrInterrupted)?;
-    destination.sync_all()?;
+    Ok((pending, pending_meta))
+}
 
+fn verify_published_helper(
+    destination: &File,
+    pending_meta: &Metadata,
+    verified: &bootstrap_helper::BootstrapHelperHold,
+) -> Result<(), HelperInstallError> {
     let published = File::from(
         openat(
             destination,
@@ -248,11 +279,7 @@ fn publish_signed_hold(
     {
         return Err(HelperInstallError::UnsafeInode);
     }
-    Ok(InstalledHelperHold {
-        sha256: verified.sha256,
-        size: verified.size,
-        remains_hold: true,
-    })
+    Ok(())
 }
 
 /// Independent UID0 administrator command. This is intentionally NOT wired
