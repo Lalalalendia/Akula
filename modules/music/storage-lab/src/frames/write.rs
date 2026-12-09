@@ -27,10 +27,7 @@ impl Store {
         let (owner,generation,revision,rate,frames)=receipt(value)?;
         let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let old=read::read(&tx,account,id)?;
-        if old.owner!=owner as u64 || old.generation!=generation as u64
-            || old.sample_rate!=rate as u32 || old.revision>revision as u64
-            || old.confirmed_frames>frames as u64
-        { return Err(StoreError::Conflict); }
+        validate_receipt(&old,(owner,generation,revision,rate,frames))?;
         let exact=old.revision==revision as u64 && old.confirmed_frames==frames as u64;
         if old.outcome.is_some() {
             if !exact || outcome.is_some_and(|o| Some(o)!=old.outcome) {
@@ -51,4 +48,12 @@ impl Store {
         Ok(FrameProgress { revision:revision as u64, confirmed_frames:frames as u64,
             outcome, ..old })
     }
+}
+
+fn validate_receipt(old:&FrameProgress,(owner,generation,revision,rate,frames):(i64,i64,i64,i64,i64))->Result<(),StoreError> {
+    if old.owner!=owner as u64 || old.generation!=generation as u64
+        || old.sample_rate!=rate as u32 || old.revision>revision as u64
+        || old.confirmed_frames>frames as u64
+    { return Err(StoreError::Conflict); }
+    Ok(())
 }
