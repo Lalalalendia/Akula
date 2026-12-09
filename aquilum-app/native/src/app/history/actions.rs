@@ -32,6 +32,10 @@ impl App {
                 return Some(Outcome::default());
             }
         }
+        self.on_history_list_action(root, id, action)
+    }
+
+    fn on_history_list_action(&mut self, root: &mut RenderRoot, id: WidgetId, action: &ErasedAction) -> Option<Outcome> {
         let body = self.history_body.as_ref()?;
         if let Some(field) = body.rename
             && field.id() == id

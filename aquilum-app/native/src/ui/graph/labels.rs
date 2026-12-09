@@ -80,6 +80,13 @@ impl GraphView {
             return false;
         }
         let view = Rect::from_origin_size(Point::ORIGIN, self.size);
+        let order = self.label_order(&graph, view, read);
+        let placed = self.place_labels(&graph, view, &order);
+        let busy = self.fade_labels(&graph, view, &placed, seconds);
+        busy | self.prepare_label_sprites(&graph, fcx, lcx)
+    }
+
+    fn label_order(&self, graph: &Graph, view: Rect, read: f64) -> Vec<usize> {
         let mut order: Vec<usize> = Vec::new();
         if read > 0.0 {
             let scale = self.camera.scale * self.display.spread;
@@ -96,15 +103,19 @@ impl GraphView {
         if let Some(hovered) = self.hovered {
             order.insert(0, hovered);
         }
+        order
+    }
+
+    fn place_labels(&self, graph: &Graph, view: Rect, order: &[usize]) -> HashSet<usize> {
         let font = size::FONT_SIZE_UI_XS;
         let mut cells: HashMap<(i64, i64), Vec<Rect>> = HashMap::new();
         let mut placed: HashSet<usize> = HashSet::new();
-        for &node in &order {
+        for &node in order {
             if placed.len() >= LABEL_LIMIT {
                 break;
             }
             let p = self.screen(node);
-            let top = p.y + self.radius(&graph, node) + LABEL_GAP;
+            let top = p.y + self.radius(graph, node) + LABEL_GAP;
             let (width, height) = self.labels.get(&node).map_or_else(|| (graph.titles[node].chars().count() as f64 * font * 0.6, font * 1.3), |l| (l.width, l.height));
             let rect = Rect::new(p.x - width / 2.0, top, p.x + width / 2.0, top + height);
             if !rect.overlaps(view) {
@@ -125,6 +136,10 @@ impl GraphView {
             }
             placed.insert(node);
         }
+        placed
+    }
+
+    fn fade_labels(&mut self, graph: &Graph, view: Rect, placed: &HashSet<usize>, seconds: f64) -> bool {
         let step = approach(seconds, FADE);
         let mut busy = false;
         let keys: Vec<usize> = self.fades.keys().copied().chain(placed.iter().copied()).collect::<HashSet<_>>().into_iter().collect();
@@ -147,6 +162,10 @@ impl GraphView {
             self.shown_labels.push((node, alpha, Some(node) == self.hovered));
         }
         self.shown_labels.sort_unstable_by_key(|l| (l.2, std::cmp::Reverse(graph.degrees[l.0])));
+        busy
+    }
+
+    fn prepare_label_sprites(&mut self, graph: &Graph, fcx: &mut FontContext, lcx: &mut LayoutContext<BrushIndex>) -> bool {
         let wanted: HashSet<usize> = self.shown_labels.iter().map(|l| l.0).collect();
         if self.labels.len() > LAYOUT_LIMIT {
             self.labels.retain(|n, _| wanted.contains(n));
@@ -162,7 +181,7 @@ impl GraphView {
             self.sprites.retain(|n, _| wanted.contains(n));
         }
         let missing: Vec<(&Label, usize)> = self.shown_labels.iter().filter(|l| !self.sprites.contains_key(&l.0)).filter_map(|l| self.labels.get(&l.0).map(|label| (label, l.0))).collect();
-        busy |= missing.len() > NEW_SPRITES;
+        let busy = missing.len() > NEW_SPRITES;
         let fresh = rasterize(&missing[..missing.len().min(NEW_SPRITES)], self.scale_factor);
         for (node, sprite) in fresh {
             self.sprites.insert(node, sprite);

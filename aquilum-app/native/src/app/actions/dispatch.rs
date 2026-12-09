@@ -16,21 +16,7 @@ impl App {
         }
         #[cfg(all(windows, feature = "music-control-preview"))]
         if self.on_music_mini_action(root,id,&action){return Outcome::default();}
-        if self.on_canvas_action(root, id, &action) { return Outcome::default(); }
-        if self.is_graph_widget(id) {
-            let title = self.on_graph_action(root, id, &action);
-            return Outcome { title, ..Outcome::default() };
-        }
-        if let Some(outcome) = self.on_panel_action(root, id, &action) {
-            return outcome;
-        }
-        if let Some(outcome) = self.on_history_action(root, id, &action) {
-            return outcome;
-        }
-        if let Some(outcome) = self.on_book_action(root, id, &action) {
-            return outcome;
-        }
-        if let Some(outcome) = self.on_note_action(root, id, &action) {
+        if let Some(outcome) = self.route_page_action(root, id, &action) {
             return outcome;
         }
         if let Some(titlebar) = action.downcast_ref::<TitlebarAction>() {
@@ -47,46 +33,74 @@ impl App {
         if self.renaming_tab.is_some() && action.downcast_ref::<TextAction>().is_none() {
             self.finish_tab_rename(root, None);
         }
+        if let Some(outcome) = self.route_chrome_action(root, id, &action) {
+            return outcome;
+        }
+        let title = self.on_main_action(root, id, &action, window);
+        Outcome { title, ..Outcome::default() }
+    }
+
+    fn route_page_action(&mut self, root: &mut RenderRoot, id: WidgetId, action: &ErasedAction) -> Option<Outcome> {
+        if self.on_canvas_action(root, id, action) { return Some(Outcome::default()); }
+        if self.is_graph_widget(id) {
+            let title = self.on_graph_action(root, id, action);
+            return Some(Outcome { title, ..Outcome::default() });
+        }
+        if let Some(outcome) = self.on_panel_action(root, id, action) {
+            return Some(outcome);
+        }
+        if let Some(outcome) = self.on_history_action(root, id, action) {
+            return Some(outcome);
+        }
+        if let Some(outcome) = self.on_book_action(root, id, action) {
+            return Some(outcome);
+        }
+        if let Some(outcome) = self.on_note_action(root, id, action) {
+            return Some(outcome);
+        }
+        None
+    }
+
+    fn route_chrome_action(&mut self, root: &mut RenderRoot, id: WidgetId, action: &ErasedAction) -> Option<Outcome> {
         if let Some(chrome) = &self.chrome
             && action.downcast_ref::<Pressed>().is_some()
         {
-            #[cfg(all(windows, feature = "music-control-preview"))] if id == chrome.music_button { self.open_music(root); return Outcome::default(); }
+            #[cfg(all(windows, feature = "music-control-preview"))] if id == chrome.music_button { self.open_music(root); return Some(Outcome::default()); }
             if id == chrome.new_tab {
-                return self.new_tab(root);
+                return Some(self.new_tab(root));
             }
             if id == chrome.close_tab {
-                return self.close_active_tab(root);
+                return Some(self.close_active_tab(root));
             }
             if id == chrome.create_note {
                 let title = self.create_note_titled(root, None);
-                return Outcome { title, ..Outcome::default() };
+                return Some(Outcome { title, ..Outcome::default() });
             }
             if id == chrome.open_file {
                 self.open_search(root);
-                return Outcome::default();
+                return Some(Outcome::default());
             }
             if id == chrome.workspaces {
                 self.open_workspaces(root);
-                return Outcome::default();
+                return Some(Outcome::default());
             }
             if id == chrome.open_vault {
-                return self.pick_workspace(root);
+                return Some(self.pick_workspace(root));
             }
             #[cfg(feature = "dicom-preview")]
             {
                 if chrome.dicom_no_vault_folder == Some(id)
                     || chrome.dicom_new_tab_folder == Some(id) {
                     self.pick_dicom_source(true);
-                    return Outcome::default();
+                    return Some(Outcome::default());
                 }
                 if chrome.dicom_no_vault_file == Some(id)
                     || chrome.dicom_new_tab_file == Some(id) {
                     self.pick_dicom_source(false);
-                    return Outcome::default();
+                    return Some(Outcome::default());
                 }
             }
         }
-        let title = self.on_main_action(root, id, &action, window);
-        Outcome { title, ..Outcome::default() }
+        None
     }
 }

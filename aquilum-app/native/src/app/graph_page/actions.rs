@@ -17,23 +17,7 @@ impl App {
 
     pub(in crate::app) fn on_graph_action(&mut self, root: &mut RenderRoot, id: WidgetId, action: &ErasedAction) -> bool {
         if let Some(action) = action.downcast_ref::<GraphAction>() {
-            match action {
-                GraphAction::Open(path) => return self.open_in(root, PathBuf::from(path), true),
-                GraphAction::Camera(x, y, scale) => {
-                    if let Some(session) = &mut self.session {
-                        session.save_camera(&self.workspace.core, (*x, *y, *scale));
-                    }
-                }
-                GraphAction::ShowAll => {
-                    self.graph.share = 0.0;
-                    self.refresh_created_hint(root);
-                    self.push_display(root);
-                }
-                GraphAction::Retry => {
-                    self.load_graph();
-                }
-            }
-            return false;
+            return self.on_graph_view_action(root, action);
         }
         let Some(c) = &self.graph.controls else { return false };
         let (refresh, node_size, spread, depth, created, labels, heat) = (c.refresh, c.node_size, c.spread, c.depth, c.created, c.labels, c.heat);
@@ -70,6 +54,26 @@ impl App {
             self.refresh_created_hint(root);
         }
         self.push_display(root);
+        false
+    }
+
+    fn on_graph_view_action(&mut self, root: &mut RenderRoot, action: &GraphAction) -> bool {
+        match action {
+            GraphAction::Open(path) => return self.open_in(root, PathBuf::from(path), true),
+            GraphAction::Camera(x, y, scale) => {
+                if let Some(session) = &mut self.session {
+                    session.save_camera(&self.workspace.core, (*x, *y, *scale));
+                }
+            }
+            GraphAction::ShowAll => {
+                self.graph.share = 0.0;
+                self.refresh_created_hint(root);
+                self.push_display(root);
+            }
+            GraphAction::Retry => {
+                self.load_graph();
+            }
+        }
         false
     }
 }
