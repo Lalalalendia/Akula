@@ -137,16 +137,7 @@ pub(super) fn inspect_from_trust_fd(
         return Err(BootstrapHelperError::InvalidStage);
     }
 
-    let raw_manifest = protected(&stage, "manifest", 256)?;
-    let manifest =
-        decode_b1a_wire(&raw_manifest).map_err(|_| BootstrapHelperError::InvalidStage)?;
-    if manifest.signer_id != HELPER_SIGNER
-        || manifest.package_sha256 != policy.helper_sha256
-        || manifest.package_size < 64
-        || manifest.package_size > MAX_HELPER_BYTES
-    {
-        return Err(BootstrapHelperError::InvalidStage);
-    }
+    let manifest = read_helper_manifest(&stage, policy.helper_sha256)?;
     verify_helper_signature(&stage, &manifest, now_unix)?;
 
     verify_hold_marker(&stage, manifest.package_sha256)?;
@@ -171,6 +162,20 @@ pub(super) fn inspect_from_trust_fd(
         release_sequence: manifest.release_sequence,
         remains_hold: true,
     })
+}
+
+fn read_helper_manifest(stage: &File, expected_sha256: [u8; 32]) -> Result<crate::server_release_lab::ReleaseManifestV1, BootstrapHelperError> {
+    let raw_manifest = protected(stage, "manifest", 256)?;
+    let manifest =
+        decode_b1a_wire(&raw_manifest).map_err(|_| BootstrapHelperError::InvalidStage)?;
+    if manifest.signer_id != HELPER_SIGNER
+        || manifest.package_sha256 != expected_sha256
+        || manifest.package_size < 64
+        || manifest.package_size > MAX_HELPER_BYTES
+    {
+        return Err(BootstrapHelperError::InvalidStage);
+    }
+    Ok(manifest)
 }
 
 fn verify_hold_marker(stage: &File, sha256: [u8; 32]) -> Result<(), BootstrapHelperError> {
