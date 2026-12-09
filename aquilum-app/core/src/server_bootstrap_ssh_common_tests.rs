@@ -56,3 +56,16 @@ fn shared_ssh_parser_refuses_malformed_duplicate_missing_or_oversized_facts() {
         assert!(matches!(parse_facts(&invalid), Err(B0Error::InspectionUnavailable)));
     }
 }
+
+#[test]
+fn host_facts_accept_reordered_fields_and_numeric_boundaries_but_not_identical_duplicates() {
+    let reversed = FACTS.lines().rev().collect::<Vec<_>>().join("\r\n");
+    assert_eq!(parse_facts(&reversed).unwrap(), parse_facts(FACTS).unwrap());
+    let limits = FACTS.replace("CPU=8", "CPU=65535")
+        .replace("RAM=4096", "RAM=18446744073709551615");
+    let facts = parse_facts(&limits).unwrap();
+    assert_eq!(facts.cpu_count, u16::MAX);
+    assert_eq!(facts.ram_mib, u64::MAX);
+    assert!(matches!(parse_facts(&format!("{FACTS}AKULA_B0_CPU=8\n")),
+        Err(B0Error::InspectionUnavailable)));
+}

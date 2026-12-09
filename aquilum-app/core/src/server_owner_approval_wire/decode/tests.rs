@@ -200,3 +200,15 @@ fn decoded_frame_converts_to_exact_existing_linux_b1b1b_claim() {
     );
     assert_eq!(restored.signature, signature);
 }
+
+#[test]
+fn owner_id_declared_length_must_match_exact_canonical_frame() {
+    let canonical = candidate().canonical_bytes();
+    let length_offset = DOMAIN.len() + 1;
+    for wrong in [0, canonical[length_offset] - 1, canonical[length_offset] + 1, 65] {
+        let mut bytes = canonical.clone();
+        bytes[length_offset] = wrong;
+        assert_eq!(OwnerApprovalWireV1::decode_canonical_bytes(&bytes),
+            Err(WireError::MalformedClaim));
+    }
+}

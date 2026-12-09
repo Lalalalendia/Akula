@@ -40,7 +40,7 @@ pub(super) fn decode_ed25519_wire(b64: &str) -> Result<Vec<u8>, B0Error> {
     Ok(wire)
 }
 
-pub(super) fn parse_facts(raw: &str) -> Result<ReadOnlyHostFacts, B0Error> {
+fn collect_fact_fields(raw: &str) -> Result<BTreeMap<&str, &str>, B0Error> {
     if raw.len() > MAX_OUTPUT as usize { return Err(B0Error::InspectionUnavailable); }
     let mut fields = BTreeMap::new();
     for line in raw.lines() {
@@ -51,6 +51,11 @@ pub(super) fn parse_facts(raw: &str) -> Result<ReadOnlyHostFacts, B0Error> {
         { return Err(B0Error::InspectionUnavailable); }
     }
     if fields.len()!=7 { return Err(B0Error::InspectionUnavailable); }
+    Ok(fields)
+}
+
+pub(super) fn parse_facts(raw: &str) -> Result<ReadOnlyHostFacts, B0Error> {
+    let fields = collect_fact_fields(raw)?;
     let get = |key: &str| fields.get(key).copied().ok_or(B0Error::InspectionUnavailable);
     let raw_os = get("AKULA_B0_OS")?.strip_prefix("ID=")
         .ok_or(B0Error::InspectionUnavailable)?.trim_matches('"');

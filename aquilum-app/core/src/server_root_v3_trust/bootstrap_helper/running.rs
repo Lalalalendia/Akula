@@ -60,6 +60,22 @@ fn unchanged(a: &Metadata, b: &Metadata) -> bool {
         && a.permissions().mode() == b.permissions().mode()
 }
 
+fn verify_image_pair_metadata(
+    on_disk: &Metadata,
+    self_image: &Metadata,
+    expected: &BootstrapHelperHold,
+) -> Result<(), RunningImageError> {
+    if !trusted_executable(on_disk, expected)
+        || !trusted_executable(self_image, expected)
+        || !same_inode(on_disk, self_image)
+        || !expected.remains_hold
+        || expected.sha256 == [0; 32]
+    {
+        return Err(RunningImageError::UntrustedImage);
+    }
+    Ok(())
+}
+
 /// Private FD primitive: positive tests use two independently opened handles
 /// to ONE disposable root-owned image; the shipping entrypoint has no FD
 /// arguments and obtains the second FD ONLY from kernel /proc/self/exe.
@@ -70,14 +86,7 @@ fn verify_identical_images(
 ) -> Result<(), RunningImageError> {
     let on_disk = fixed.metadata()?;
     let self_image = running.metadata()?;
-    if !trusted_executable(&on_disk, expected)
-        || !trusted_executable(&self_image, expected)
-        || !same_inode(&on_disk, &self_image)
-        || !expected.remains_hold
-        || expected.sha256 == [0; 32]
-    {
-        return Err(RunningImageError::UntrustedImage);
-    }
+    verify_image_pair_metadata(&on_disk, &self_image, expected)?;
     let mut ctx = Context::new(&SHA256);
     let mut first = [0u8; 20];
     let mut offset = 0u64;

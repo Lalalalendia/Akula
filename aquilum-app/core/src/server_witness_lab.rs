@@ -195,7 +195,7 @@ impl Decoder<'_> {
     }
 }
 
-fn decode_record(bytes: &[u8]) -> Result<WitnessRecord, WitnessError> {
+fn verify_record_checksum(bytes: &[u8]) -> Result<[u8; 32], WitnessError> {
     if bytes.len() != RECORD_BYTES || !bytes.starts_with(DOMAIN)
         || bytes[DOMAIN.len()] != 1
     {
@@ -207,6 +207,26 @@ fn decode_record(bytes: &[u8]) -> Result<WitnessRecord, WitnessError> {
     if checksum.as_slice() != &bytes[BODY_BYTES..] {
         return Err(WitnessError::CorruptRecord);
     }
+    Ok(checksum)
+}
+
+fn validate_record_shape(record: &WitnessRecord, pos: usize) -> Result<(), WitnessError> {
+    if pos != BODY_BYTES || record.revision == 0
+        || record.proposed_floor.generation != record.revision
+        || record.previous_floor.generation.checked_add(1) != Some(record.revision)
+        || record.proposed_floor.floor.sequence <= record.previous_floor.floor.sequence
+        || record.proposed_floor.floor.version < record.previous_floor.floor.version
+        || record.install_id.0 == [0; 16] || record.plan_digest.0 == [0; 32]
+        || record.host_key_digest == [0; 32] || record.package_digest == [0; 32]
+        || record.nonce == [0; 16] || record.signed_claim_digest == [0; 32]
+    {
+        return Err(WitnessError::CorruptRecord);
+    }
+    Ok(())
+}
+
+fn decode_record(bytes: &[u8]) -> Result<WitnessRecord, WitnessError> {
+    let checksum = verify_record_checksum(bytes)?;
     let mut decoder = Decoder { bytes, pos: DOMAIN.len() + 1 };
     let revision = decoder.u64()?;
     let previous_record_tip = decoder.bytes::<32>()?;
@@ -218,22 +238,13 @@ fn decode_record(bytes: &[u8]) -> Result<WitnessRecord, WitnessError> {
     let package_digest = decoder.bytes::<32>()?;
     let nonce = decoder.bytes::<16>()?;
     let signed_claim_digest = decoder.bytes::<32>()?;
-    if decoder.pos != BODY_BYTES || revision == 0
-        || proposed_floor.generation != revision
-        || previous_floor.generation.checked_add(1) != Some(revision)
-        || proposed_floor.floor.sequence <= previous_floor.floor.sequence
-        || proposed_floor.floor.version < previous_floor.floor.version
-        || install_id.0 == [0; 16] || plan_digest.0 == [0; 32]
-        || host_key_digest == [0; 32] || package_digest == [0; 32]
-        || nonce == [0; 16] || signed_claim_digest == [0; 32]
-    {
-        return Err(WitnessError::CorruptRecord);
-    }
-    Ok(WitnessRecord {
+    let record = WitnessRecord {
         revision, previous_record_tip, previous_floor, proposed_floor,
         install_id, plan_digest, host_key_digest, package_digest, nonce,
         signed_claim_digest, record_tip: checksum,
-    })
+    };
+    validate_record_shape(&record, decoder.pos)?;
+    Ok(record)
 }
 
 struct Scan {

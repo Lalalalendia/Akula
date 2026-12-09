@@ -174,6 +174,15 @@ fn decode_wire(wire: &[u8]) -> Result<SignedPreflight, PreflightError> {
     Ok(SignedPreflight { claim, signature })
 }
 
+fn verify_claim_time(c: &PreflightClaim, now_unix: u64) -> Result<(), PreflightError> {
+    let span = c.expires_at_unix.checked_sub(c.issued_at_unix)
+        .ok_or(PreflightError::InvalidClaim)?;
+    if span == 0 || span > MAX_VALIDITY_SECONDS { return Err(PreflightError::InvalidClaim); }
+    if now_unix < c.issued_at_unix { return Err(PreflightError::NotYetValid); }
+    if now_unix >= c.expires_at_unix { return Err(PreflightError::Expired); }
+    Ok(())
+}
+
 fn verify_signed(
     request: &SignedPreflight, policy: &RootTrustedPolicy, now_unix: u64
 ) -> Result<(), PreflightError> {
@@ -188,11 +197,7 @@ fn verify_signed(
         || c.approval_nonce == [0; 16]
     { return Err(PreflightError::InvalidClaim); }
 
-    let span = c.expires_at_unix.checked_sub(c.issued_at_unix)
-        .ok_or(PreflightError::InvalidClaim)?;
-    if span == 0 || span > MAX_VALIDITY_SECONDS { return Err(PreflightError::InvalidClaim); }
-    if now_unix < c.issued_at_unix { return Err(PreflightError::NotYetValid); }
-    if now_unix >= c.expires_at_unix { return Err(PreflightError::Expired); }
+    verify_claim_time(&c, now_unix)?;
 
     signature::UnparsedPublicKey::new(
         &signature::ED25519, &policy.pinned_approver_ed25519
