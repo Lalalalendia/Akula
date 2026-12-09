@@ -417,63 +417,9 @@ impl S3PackIndexRootV2 {
     ) -> Result<(), S3PackIndexV2Error> {
         self.check(ns)?;
         head.check(ns)?;
-        if head.index_id != self.index_id
-            || head.index_blake3 != self.digest(ns)?
-            || head.manifest_id != self.manifest_id
-            || head.manifest_blake3 != self.manifest_blake3
-            || head.generation != self.generation
-            || manifest.manifest_id != self.manifest_id
-            || manifest.generation != self.generation
-            || manifest.digest(ns).map_err(|_| S3PackIndexV2Error::InvalidIndex)?
-                != self.manifest_blake3
-        {
-            return Err(S3PackIndexV2Error::IntegrityMismatch);
-        }
-        let mut reference_map = BTreeMap::new();
-        for record in trusted_revisions {
-            if reference_map.insert(record.revision_id, record.clone()).is_some() {
-                return Err(S3PackIndexV2Error::IncompleteCoverage);
-            }
-        }
-        if reference_map.len() != self.total_revisions as usize
-            || reference_map.len() != manifest.total_revisions as usize
-            || shard_bytes.len() != self.shards.len()
-        {
-            return Err(S3PackIndexV2Error::IncompleteCoverage);
-        }
-        let mut shard_map = BTreeMap::new();
-        for (id, bytes) in shard_bytes {
-            if shard_map.insert(*id, bytes.as_slice()).is_some() {
-                return Err(S3PackIndexV2Error::InvalidShard);
-            }
-        }
-        let mut found = BTreeMap::new();
-        let mut pack_hashes = BTreeSet::new();
-        for shard_ref in &self.shards {
-            let bytes = shard_map.get(&shard_ref.shard_id)
-                .ok_or(S3PackIndexV2Error::IncompleteCoverage)?;
-            if blake3_hex(bytes) != shard_ref.shard_blake3 {
-                return Err(S3PackIndexV2Error::IntegrityMismatch);
-            }
-            let shard = S3PackIndexShardV2::decode(ns, shard_ref.shard_id, bytes)?;
-            let verified_ref = shard.reference(ns)?;
-            if verified_ref != *shard_ref {
-                return Err(S3PackIndexV2Error::InvalidShard);
-            }
-            for pack in &shard.packs {
-                if !pack_hashes.insert(pack.pack_blake3.clone()) {
-                    return Err(S3PackIndexV2Error::InvalidPack);
-                }
-                for member in &pack.members {
-                    if found.insert(
-                        member.reference.revision_id,
-                        member.reference.clone(),
-                    ).is_some() {
-                        return Err(S3PackIndexV2Error::InvalidMember);
-                    }
-                }
-            }
-        }
+        self.verify_complete_head(ns, head, manifest)?;
+        let (reference_map, shard_map) = self.complete_index_maps(manifest, trusted_revisions, shard_bytes)?;
+        let found = self.collect_complete_index_members(ns, &shard_map)?;
         if found != reference_map {
             return Err(S3PackIndexV2Error::IncompleteCoverage);
         }

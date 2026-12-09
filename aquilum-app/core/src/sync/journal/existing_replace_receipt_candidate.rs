@@ -112,19 +112,8 @@ impl InertExistingReplaceReceiptCandidate {
     ) -> JournalResult<()> {
         self.check_fields().map_err(|_| JournalError::CorruptedRecord)?;
         let observed_file = observed.identity.ok_or(JournalError::CorruptedRecord)?;
-        if self.operation_id != claim.operation_id
-            || self.vault_id != claim.vault_id
-            || self.document_id != claim.document_id
-            || self.path != claim.path
-            || self.baseline_revision != claim.baseline_revision
-            || self.baseline_operation != claim.baseline_operation
-            || self.intent_digest != claim.intent_digest
-            || self.preimage_hash != claim.preimage_hash
-            || self.target_hash != claim.target_hash
-            || self.original_root != claim.root
-            || self.original_file != claim.original_file
-            || self.original_length != claim.original_length
-            || protected.original.operation_id != self.operation_id
+        self.require_matching_claim(claim, JournalError::CorruptedRecord)?;
+        if protected.original.operation_id != self.operation_id
             || protected.original.path != self.path
             || protected.original.content_hash != self.preimage_hash
             || protected.original.bytes.len() as u64 != self.original_length
@@ -163,19 +152,8 @@ impl InertExistingReplaceReceiptCandidate {
         baseline: &ConfirmedBaseline,
     ) -> JournalResult<()> {
         self.check_fields()?;
-        if self.operation_id != claim.operation_id
-            || self.vault_id != claim.vault_id
-            || self.document_id != claim.document_id
-            || self.path != claim.path
-            || self.baseline_revision != claim.baseline_revision
-            || self.baseline_operation != claim.baseline_operation
-            || self.intent_digest != claim.intent_digest
-            || self.preimage_hash != claim.preimage_hash
-            || self.target_hash != claim.target_hash
-            || self.original_root != claim.root
-            || self.original_file != claim.original_file
-            || self.original_length != claim.original_length
-            || record.phase != JournalPhase::Staged
+        self.require_matching_claim(claim, JournalError::InvalidTransition)?;
+        if record.phase != JournalPhase::Staged
             || record.intent.action != JournalAction::StageDownload
             || record.intent.operation_id != self.operation_id
             || record.intent.vault_id != self.vault_id
