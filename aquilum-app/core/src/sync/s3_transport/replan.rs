@@ -187,36 +187,7 @@ impl AwsS3ProbeClient {
             return Err(S3ReplanError::DisconnectedHeadHistory);
         }
 
-        // Explicit ancestry check: a replacement S3 root that is not a
-        // descendant of the caller's previously confirmed generation cannot
-        // silently become the new baseline, even with a valid standalone DAG.
-        let mut cursor = now.manifest.clone();
-        let mut found_old_root = false;
-        for _ in 0..=MAX_REPLAN_ANCESTORS {
-            if cursor.manifest_id == previous.pointer.manifest_id() {
-                if cursor.generation != previous.pointer.generation()
-                    || cursor.digest(&self.keyspace)
-                        .map_err(S3HeadError::from)? != previous.pointer.manifest_blake3()
-                {
-                    return Err(S3ReplanError::DisconnectedHeadHistory);
-                }
-                found_old_root = true;
-                break;
-            }
-            let (Some(parent_id), Some(parent_hash)) = (
-                cursor.previous_manifest_id, cursor.previous_manifest_blake3.as_deref(),
-            ) else {
-                return Err(S3ReplanError::DisconnectedHeadHistory);
-            };
-            let parent = self.read_verified_manifest(parent_id, parent_hash).await?;
-            if !cursor.is_successor_of(&parent, parent_hash) {
-                return Err(S3ReplanError::DisconnectedHeadHistory);
-            }
-            cursor = parent;
-        }
-        if !found_old_root {
-            return Err(S3ReplanError::AncestorLimitExceeded);
-        }
+        self.require_replan_ancestry(previous, &now).await?;
         let verified = self.materialize_verified_revision_metadata_store(
             max_metadata_bytes,
         ).await?.ok_or(S3ReplanError::MissingCurrentHead)?;
@@ -229,20 +200,7 @@ impl AwsS3ProbeClient {
         let preview = plan_verified_s3_revision_replay(
             local_dag, local_inventory, &verified,
         )?;
-        // Re-read only the small root; the verified immutable objects need
-        // not be fetched again. Both pointer bytes and ETag must still match.
-        let root = match self.get_bounded(&self.keyspace.current_head_key(), 4096).await {
-            Ok(value) => value,
-            Err(S3TransportError::NotFound) => {
-                return Err(S3ReplanError::HeadChangedDuringPreview);
-            }
-            Err(error) => return Err(S3ReplanError::Remote(error.into())),
-        };
-        let latest = S3HeadPointerV1::decode(&root.bytes, &self.keyspace)
-            .map_err(|_| S3ReplanError::HeadChangedDuringPreview)?;
-        if latest != now.pointer || root.object.etag != now.etag {
-            return Err(S3ReplanError::HeadChangedDuringPreview);
-        }
+        self.require_replan_head_unchanged(&now).await?;
         Ok(preview)
     }
 }
@@ -309,5 +267,59 @@ mod identity_tests {
             ),
             Err(S3ReplanError::PreviousHeadNotVerified)
         ));
+    }
+}
+
+impl AwsS3ProbeClient {
+    async fn require_replan_ancestry(&self, previous: &S3VerifiedHead, now: &S3VerifiedHead) -> Result<(), S3ReplanError> {
+        // Explicit ancestry check: a replacement S3 root that is not a
+        // descendant of the caller's previously confirmed generation cannot
+        // silently become the new baseline, even with a valid standalone DAG.
+        let mut cursor = now.manifest.clone();
+        let mut found_old_root = false;
+        for _ in 0..=MAX_REPLAN_ANCESTORS {
+            if cursor.manifest_id == previous.pointer.manifest_id() {
+                if cursor.generation != previous.pointer.generation()
+                    || cursor.digest(&self.keyspace)
+                        .map_err(S3HeadError::from)? != previous.pointer.manifest_blake3()
+                {
+                    return Err(S3ReplanError::DisconnectedHeadHistory);
+                }
+                found_old_root = true;
+                break;
+            }
+            let (Some(parent_id), Some(parent_hash)) = (
+                cursor.previous_manifest_id, cursor.previous_manifest_blake3.as_deref(),
+            ) else {
+                return Err(S3ReplanError::DisconnectedHeadHistory);
+            };
+            let parent = self.read_verified_manifest(parent_id, parent_hash).await?;
+            if !cursor.is_successor_of(&parent, parent_hash) {
+                return Err(S3ReplanError::DisconnectedHeadHistory);
+            }
+            cursor = parent;
+        }
+        if !found_old_root {
+            return Err(S3ReplanError::AncestorLimitExceeded);
+        }
+        Ok(())
+    }
+
+    async fn require_replan_head_unchanged(&self, now: &S3VerifiedHead) -> Result<(), S3ReplanError> {
+        // Re-read only the small root; the verified immutable objects need
+        // not be fetched again. Both pointer bytes and ETag must still match.
+        let root = match self.get_bounded(&self.keyspace.current_head_key(), 4096).await {
+            Ok(value) => value,
+            Err(S3TransportError::NotFound) => {
+                return Err(S3ReplanError::HeadChangedDuringPreview);
+            }
+            Err(error) => return Err(S3ReplanError::Remote(error.into())),
+        };
+        let latest = S3HeadPointerV1::decode(&root.bytes, &self.keyspace)
+            .map_err(|_| S3ReplanError::HeadChangedDuringPreview)?;
+        if latest != now.pointer || root.object.etag != now.etag {
+            return Err(S3ReplanError::HeadChangedDuringPreview);
+        }
+        Ok(())
     }
 }

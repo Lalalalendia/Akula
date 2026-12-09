@@ -143,73 +143,18 @@ pub(super) fn ingest_verified_pack(
     dag: &mut RevisionDag,
     seen: &mut BTreeSet<RevisionId>,
 ) -> Result<u64, PackProbeError> {
-    if payload.len() > MAX_PACK_BYTES || payload.len() < HEADER_BYTES {
-        return Err(PackProbeError::TooLarge);
-    }
-    if blake3::hash(payload).to_hex().as_str() != descriptor.digest {
-        return Err(PackProbeError::IntegrityMismatch);
-    }
-    // A content-addressed object key must name the exact same digest.
-    // The S3 client separately enforces the vault-scoped key namespace.
-    if !descriptor.key.ends_with(&format!("/blobs/{}", descriptor.digest)) {
-        return Err(PackProbeError::Invalid);
-    }
-    if payload.get(..MAGIC.len()) != Some(MAGIC.as_slice()) {
-        return Err(PackProbeError::Invalid);
-    }
-    let count_bytes: [u8; 2] = payload[MAGIC.len()..HEADER_BYTES]
-        .try_into().map_err(|_| PackProbeError::Invalid)?;
-    let count = u16::from_le_bytes(count_bytes) as usize;
-    if count == 0 || count > MAX_PACK_MEMBERS || count != descriptor.references.len() {
-        return Err(PackProbeError::Invalid);
-    }
+    let count = verified_pack_count(payload, descriptor)?;
     let mut cursor = HEADER_BYTES;
     let mut local = BTreeSet::new();
     let mut staged = Vec::with_capacity(count);
     let mut validated_bytes = 0_u64;
     for reference in &descriptor.references {
-        let revision_len = next_u32(payload, &mut cursor)?;
-        let blob_len = next_u32(payload, &mut cursor)?;
-        if revision_len == 0 || revision_len > MAX_PACK_REVISION_BYTES
-            || blob_len > MAX_PACK_MEMBER_BLOB_BYTES
-            || !matches!(reference.blob_bytes, Some(n) if n == blob_len as u64)
-                && !(reference.blob_bytes.is_none() && blob_len == 0)
-        {
-            return Err(PackProbeError::Invalid);
-        }
-        let revision_json = take(payload, &mut cursor, revision_len)?;
-        let blob = take(payload, &mut cursor, blob_len)?;
-        if blake3::hash(revision_json).to_hex().as_str() != reference.revision_blake3 {
-            return Err(PackProbeError::IntegrityMismatch);
-        }
-        let record: RevisionRecord = serde_json::from_slice(revision_json)
-            .map_err(|_| PackProbeError::Invalid)?;
-        if record.id != reference.revision_id
-            || record.document_id != reference.document_id
-        {
-            return Err(PackProbeError::Invalid);
-        }
-        match &record.operation {
-            RevisionOperation::Content { blob_hash, .. }
-            | RevisionOperation::Rename { blob_hash, .. } => {
-                if reference.blob_bytes != Some(blob_len as u64) {
-                    return Err(PackProbeError::Invalid);
-                }
-                if blake3::hash(blob).to_hex().as_str() != blob_hash {
-                    return Err(PackProbeError::IntegrityMismatch);
-                }
-            }
-            RevisionOperation::Tombstone { .. } => {
-                if reference.blob_bytes.is_some() || blob_len != 0 {
-                    return Err(PackProbeError::Invalid);
-                }
-            }
-        }
+        let (record, member_bytes) = decode_verified_member(payload, &mut cursor, reference)?;
         if !local.insert(record.id) || seen.contains(&record.id) {
             return Err(PackProbeError::DuplicateRevision);
         }
         validated_bytes = validated_bytes
-            .checked_add((revision_len + blob_len) as u64)
+            .checked_add(member_bytes)
             .ok_or(PackProbeError::TooLarge)?;
         staged.push(record);
     }
@@ -413,4 +358,74 @@ mod tests {
         );
     }
 
+}
+
+fn verified_pack_count(payload: &[u8], descriptor: &PackDescriptor) -> Result<usize, PackProbeError> {
+    if payload.len() > MAX_PACK_BYTES || payload.len() < HEADER_BYTES {
+        return Err(PackProbeError::TooLarge);
+    }
+    if blake3::hash(payload).to_hex().as_str() != descriptor.digest {
+        return Err(PackProbeError::IntegrityMismatch);
+    }
+    // A content-addressed object key must name the exact same digest.
+    // The S3 client separately enforces the vault-scoped key namespace.
+    if !descriptor.key.ends_with(&format!("/blobs/{}", descriptor.digest)) {
+        return Err(PackProbeError::Invalid);
+    }
+    if payload.get(..MAGIC.len()) != Some(MAGIC.as_slice()) {
+        return Err(PackProbeError::Invalid);
+    }
+    let count_bytes: [u8; 2] = payload[MAGIC.len()..HEADER_BYTES]
+        .try_into().map_err(|_| PackProbeError::Invalid)?;
+    let count = u16::from_le_bytes(count_bytes) as usize;
+    if count == 0 || count > MAX_PACK_MEMBERS || count != descriptor.references.len() {
+        return Err(PackProbeError::Invalid);
+    }
+    Ok(count)
+}
+
+fn decode_verified_member(payload: &[u8], cursor: &mut usize, reference: &S3RevisionRefV1) -> Result<(RevisionRecord, u64), PackProbeError> {
+    let revision_len = next_u32(payload, cursor)?;
+    let blob_len = next_u32(payload, cursor)?;
+    if revision_len == 0 || revision_len > MAX_PACK_REVISION_BYTES
+        || blob_len > MAX_PACK_MEMBER_BLOB_BYTES
+        || !matches!(reference.blob_bytes, Some(n) if n == blob_len as u64)
+            && !(reference.blob_bytes.is_none() && blob_len == 0)
+    {
+        return Err(PackProbeError::Invalid);
+    }
+    let revision_json = take(payload, cursor, revision_len)?;
+    let blob = take(payload, cursor, blob_len)?;
+    if blake3::hash(revision_json).to_hex().as_str() != reference.revision_blake3 {
+        return Err(PackProbeError::IntegrityMismatch);
+    }
+    let record: RevisionRecord = serde_json::from_slice(revision_json)
+        .map_err(|_| PackProbeError::Invalid)?;
+    if record.id != reference.revision_id
+        || record.document_id != reference.document_id
+    {
+        return Err(PackProbeError::Invalid);
+    }
+    verify_pack_member_blob(&record, reference, blob)?;
+    Ok((record, (revision_len + blob_len) as u64))
+}
+
+fn verify_pack_member_blob(record: &RevisionRecord, reference: &S3RevisionRefV1, blob: &[u8]) -> Result<(), PackProbeError> {
+    match &record.operation {
+        RevisionOperation::Content { blob_hash, .. }
+        | RevisionOperation::Rename { blob_hash, .. } => {
+            if reference.blob_bytes != Some(blob.len() as u64) {
+                return Err(PackProbeError::Invalid);
+            }
+            if blake3::hash(blob).to_hex().as_str() != blob_hash {
+                return Err(PackProbeError::IntegrityMismatch);
+            }
+        }
+        RevisionOperation::Tombstone { .. } => {
+            if reference.blob_bytes.is_some() || blob.len() != 0 {
+                return Err(PackProbeError::Invalid);
+            }
+        }
+    }
+    Ok(())
 }

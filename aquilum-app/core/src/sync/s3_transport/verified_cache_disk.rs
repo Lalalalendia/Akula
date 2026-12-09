@@ -287,69 +287,16 @@ impl S3VerifiedHintsJournal {
         let Some((fingerprint,saved_snapshot,count,bytes,receipt)) = header else {
             return Ok(None);
         };
-        if fingerprint != scope.binding_fingerprint() {
-            return Err(S3VerifiedHintsError::WrongConnectedProfile);
-        }
-        if saved_snapshot != anchor_snapshot {
-            return Err(S3VerifiedHintsError::StaleRemoteAnchor);
-        }
-        if count < 0 || count as usize > MAX_REVISIONS
-            || count as usize != anchor_count
-            || bytes < 0 || bytes as usize > max_metadata_bytes
-            || receipt.len() != 64
-        {
-            return Err(S3VerifiedHintsError::CorruptPersistedMetadata);
-        }
-        let (row_count,total_bytes,largest_json,largest_reference): (i64,i64,i64,i64) =
-            self.db.query_row(
-                "SELECT COUNT(*),COALESCE(SUM(length(revision_json)),0),
-                        COALESCE(MAX(length(revision_json)),0),
-                        COALESCE(MAX(length(reference_json)),0)
-                 FROM s3_metadata_hint_entry_v1
-                 WHERE profile_id=?1 AND vault_id=?2",
-                params![profile_id,vault],
-                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
-            )?;
-        // SQL length checks run BEFORE allocating any per-row BLOB. A corrupt
-        // database cannot force us to read an unbounded revision payload.
-        if row_count != count || total_bytes != bytes
-            || largest_json > MAX_REVISION_JSON as i64
-            || largest_reference > MAX_REFERENCE_JSON as i64
-        {
-            return Err(S3VerifiedHintsError::CorruptPersistedMetadata);
-        }
+        validate_saved_hint_header(scope, &anchor_snapshot, anchor_count, max_metadata_bytes,
+            &fingerprint, &saved_snapshot, count, bytes, &receipt)?;
+        self.validate_hint_entry_lengths(profile_id, &vault, count, bytes)?;
         let mut rebuilt = S3VerifiedRevisionMetadataStore::new(
             scope.keyspace().vault_id(), saved_snapshot.clone(), max_metadata_bytes,
         ).map_err(|_| S3VerifiedHintsError::CorruptPersistedMetadata)?;
         let mut hasher = initial_digest(
             scope, &saved_snapshot, count as usize, bytes as usize,
         );
-        let mut statement = self.db.prepare(
-            "SELECT revision_id,reference_json,revision_json
-             FROM s3_metadata_hint_entry_v1
-             WHERE profile_id=?1 AND vault_id=?2
-             ORDER BY revision_id"
-        )?;
-        let mut rows = statement.query(params![profile_id,vault])?;
-        while let Some(row) = rows.next()? {
-            let id: String = row.get(0)?;
-            let reference_bytes: Vec<u8> = row.get(1)?;
-            let json: Vec<u8> = row.get(2)?;
-            let reference: S3RevisionRefV1 =
-                serde_json::from_slice(&reference_bytes)
-                    .map_err(|_| S3VerifiedHintsError::CorruptPersistedMetadata)?;
-            if id != reference.revision_id.to_string()
-                || serde_json::to_vec(&reference).ok().as_deref()
-                    != Some(reference_bytes.as_slice())
-            {
-                return Err(S3VerifiedHintsError::CorruptPersistedMetadata);
-            }
-            row_digest(&mut hasher, &id, &reference_bytes, &json);
-            rebuilt.accept(reference, json)
-                .map_err(|_| S3VerifiedHintsError::CorruptPersistedMetadata)?;
-        }
-        drop(rows);
-        drop(statement);
+        self.rebuild_hint_entries(profile_id, &vault, &mut rebuilt, &mut hasher)?;
         if hasher.finalize().to_hex().as_str() != receipt
             || rebuilt.len() != count as usize
             || rebuilt.total_bytes() != bytes as usize
@@ -558,5 +505,76 @@ mod tests {
             f.hints.load_hints(&f.scope,&f.anchor,0),
             Err(S3VerifiedHintsError::BudgetExceeded),
         ));
+    }
+}
+
+fn validate_saved_hint_header(scope: &S3RemoteAnchorScope, anchor_snapshot: &str, anchor_count: usize, max_metadata_bytes: usize, fingerprint: &str, saved_snapshot: &str, count: i64, bytes: i64, receipt: &str) -> Result<(), S3VerifiedHintsError> {
+    if fingerprint != scope.binding_fingerprint() {
+        return Err(S3VerifiedHintsError::WrongConnectedProfile);
+    }
+    if saved_snapshot != anchor_snapshot {
+        return Err(S3VerifiedHintsError::StaleRemoteAnchor);
+    }
+    if count < 0 || count as usize > MAX_REVISIONS
+        || count as usize != anchor_count
+        || bytes < 0 || bytes as usize > max_metadata_bytes
+        || receipt.len() != 64
+    {
+        return Err(S3VerifiedHintsError::CorruptPersistedMetadata);
+    }
+    Ok(())
+}
+
+impl S3VerifiedHintsJournal {
+    fn validate_hint_entry_lengths(&self, profile_id: &str, vault: &str, count: i64, bytes: i64) -> Result<(), S3VerifiedHintsError> {
+        let (row_count,total_bytes,largest_json,largest_reference): (i64,i64,i64,i64) =
+            self.db.query_row(
+                "SELECT COUNT(*),COALESCE(SUM(length(revision_json)),0),
+                        COALESCE(MAX(length(revision_json)),0),
+                        COALESCE(MAX(length(reference_json)),0)
+                 FROM s3_metadata_hint_entry_v1
+                 WHERE profile_id=?1 AND vault_id=?2",
+                params![profile_id,vault],
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+            )?;
+        // SQL length checks run BEFORE allocating any per-row BLOB. A corrupt
+        // database cannot force us to read an unbounded revision payload.
+        if row_count != count || total_bytes != bytes
+            || largest_json > MAX_REVISION_JSON as i64
+            || largest_reference > MAX_REFERENCE_JSON as i64
+        {
+            return Err(S3VerifiedHintsError::CorruptPersistedMetadata);
+        }
+        Ok(())
+    }
+
+    fn rebuild_hint_entries(&self, profile_id: &str, vault: &str, rebuilt: &mut S3VerifiedRevisionMetadataStore, hasher: &mut Hasher) -> Result<(), S3VerifiedHintsError> {
+        let mut statement = self.db.prepare(
+            "SELECT revision_id,reference_json,revision_json
+             FROM s3_metadata_hint_entry_v1
+             WHERE profile_id=?1 AND vault_id=?2
+             ORDER BY revision_id"
+        )?;
+        let mut rows = statement.query(params![profile_id,vault])?;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let reference_bytes: Vec<u8> = row.get(1)?;
+            let json: Vec<u8> = row.get(2)?;
+            let reference: S3RevisionRefV1 =
+                serde_json::from_slice(&reference_bytes)
+                    .map_err(|_| S3VerifiedHintsError::CorruptPersistedMetadata)?;
+            if id != reference.revision_id.to_string()
+                || serde_json::to_vec(&reference).ok().as_deref()
+                    != Some(reference_bytes.as_slice())
+            {
+                return Err(S3VerifiedHintsError::CorruptPersistedMetadata);
+            }
+            row_digest(hasher, &id, &reference_bytes, &json);
+            rebuilt.accept(reference, json)
+                .map_err(|_| S3VerifiedHintsError::CorruptPersistedMetadata)?;
+        }
+        drop(rows);
+        drop(statement);
+        Ok(())
     }
 }
