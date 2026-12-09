@@ -149,16 +149,7 @@ pub(super) fn inspect_from_trust_fd(
     }
     verify_helper_signature(&stage, &manifest, now_unix)?;
 
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut marker = HOLD_DOMAIN.to_vec();
-    for b in manifest.package_sha256 {
-        marker.push(HEX[(b >> 4) as usize]);
-        marker.push(HEX[(b & 15) as usize]);
-    }
-    marker.push(b'\n');
-    if protected(&stage, "HOLD", 256)? != marker {
-        return Err(BootstrapHelperError::InvalidStage);
-    }
+    verify_hold_marker(&stage, manifest.package_sha256)?;
 
     let file = File::from(
         openat(
@@ -180,6 +171,21 @@ pub(super) fn inspect_from_trust_fd(
         release_sequence: manifest.release_sequence,
         remains_hold: true,
     })
+}
+
+fn verify_hold_marker(stage: &File, sha256: [u8; 32]) -> Result<(), BootstrapHelperError> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut marker = HOLD_DOMAIN.to_vec();
+    for b in sha256 {
+        marker.push(HEX[(b >> 4) as usize]);
+        marker.push(HEX[(b & 15) as usize]);
+    }
+    marker.push(b'\n');
+    if protected(stage, "HOLD", 256)? != marker {
+        return Err(BootstrapHelperError::InvalidStage);
+    }
+
+    Ok(())
 }
 
 fn verify_helper_signature(stage: &File, manifest: &crate::server_release_lab::ReleaseManifestV1, now_unix: u64) -> Result<(), BootstrapHelperError> {
