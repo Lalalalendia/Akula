@@ -160,25 +160,7 @@ pub async fn create_first_pair_profile(
     // profile-scoped WinCred entry. Re-check the SAME registered cloud root
     // instead of creating another one (and never capture a foreign root).
     if let Some(existing) = read_pair_profile(root, appdata)? {
-        if existing.provider != "yandex" || existing.bucket != bucket {
-            return Err(S3PairHostError::ExistingDifferentProfile);
-        }
-        let ns = existing.keyspace()?;
-        let conn = existing.connection()?;
-        let client = AwsS3ProbeClient::connect_with_explicit_credentials(
-            conn.clone(), ns.clone(), access_id, access_secret,
-        ).await?;
-        let verified = verify_invited_genesis(
-            &client, &ns, &existing.genesis_fingerprint,
-        ).await?;
-        let admission = RegisteredReadAdmission::open(core, root)?;
-        let mut bindings = super::profile_binding::SqliteRegisteredS3Bindings::open(
-            &admission, &appdata.join("s3-profiles.sqlite"),
-        )?;
-        bindings.bind_existing_verified_s3(
-            &admission, "akula-pair-v1", &conn, &ns, &verified,
-        )?;
-        return Ok(existing);
+        return reopen_first_pair_profile(core, root, appdata, bucket, existing, access_id, access_secret).await;
     }
     let vault = VaultId::new();
     let profile = S3PairProfile::yandex_first_device(bucket, vault, "0".repeat(64));
@@ -321,28 +303,7 @@ pub async fn sync_new_files_once(
     verify_invited_genesis(&client, &ns, &profile.genesis_fingerprint).await?;
     let mut cloud_journal = S3HeadJournal::open(&appdata.join("s3-head.sqlite"))?;
     let mut report = S3PairSyncOnceReport::default();
-    let mut names = Vec::new();
-    for item in fs::read_dir(root)? {
-        let item = item?;
-        if !item.file_type()?.is_file() { continue; }
-        let name = item.file_name();
-        let Some(name) = name.to_str() else {
-            report.needs_review += 1;
-            continue;
-        };
-        if !name.to_ascii_lowercase().ends_with(".md") { continue; }
-        let path = match SyncRelativePath::parse(name) {
-            Ok(v) => v,
-            Err(_) => {
-                report.needs_review += 1;
-                continue;
-            }
-        };
-        names.push(path);
-    }
-    if names.len() > MAX_SYNC_FILES {
-        return Err(S3PairHostError::InvalidLocation);
-    }
+    let names = scan_pair_markdown_names(root, &mut report)?;
     for path in names {
         match client.publish_new_registered_s3_file(
             core, root, path, &ns, &profile.genesis_fingerprint,
@@ -368,6 +329,54 @@ pub async fn sync_new_files_once(
     report.received_unconfirmed = incoming.created_unconfirmed;
     report.needs_review += incoming.needs_review;
     Ok(report)
+}
+
+async fn reopen_first_pair_profile(core: &Core, root: &Path, appdata: &Path, bucket: &str, existing: S3PairProfile, access_id: &str, access_secret: &str) -> Result<S3PairProfile, S3PairHostError> {
+    if existing.provider != "yandex" || existing.bucket != bucket {
+        return Err(S3PairHostError::ExistingDifferentProfile);
+    }
+    let ns = existing.keyspace()?;
+    let conn = existing.connection()?;
+    let client = AwsS3ProbeClient::connect_with_explicit_credentials(
+        conn.clone(), ns.clone(), access_id, access_secret,
+    ).await?;
+    let verified = verify_invited_genesis(
+        &client, &ns, &existing.genesis_fingerprint,
+    ).await?;
+    let admission = RegisteredReadAdmission::open(core, root)?;
+    let mut bindings = super::profile_binding::SqliteRegisteredS3Bindings::open(
+        &admission, &appdata.join("s3-profiles.sqlite"),
+    )?;
+    bindings.bind_existing_verified_s3(
+        &admission, "akula-pair-v1", &conn, &ns, &verified,
+    )?;
+    Ok(existing)
+}
+
+fn scan_pair_markdown_names(root: &Path, report: &mut S3PairSyncOnceReport) -> Result<Vec<SyncRelativePath>, S3PairHostError> {
+    let mut names = Vec::new();
+    for item in fs::read_dir(root)? {
+        let item = item?;
+        if !item.file_type()?.is_file() { continue; }
+        let name = item.file_name();
+        let Some(name) = name.to_str() else {
+            report.needs_review += 1;
+            continue;
+        };
+        if !name.to_ascii_lowercase().ends_with(".md") { continue; }
+        let path = match SyncRelativePath::parse(name) {
+            Ok(v) => v,
+            Err(_) => {
+                report.needs_review += 1;
+                continue;
+            }
+        };
+        names.push(path);
+    }
+    if names.len() > MAX_SYNC_FILES {
+        return Err(S3PairHostError::InvalidLocation);
+    }
+    Ok(names)
 }
 
 #[cfg(all(test, target_os = "linux"))]

@@ -213,6 +213,12 @@ impl SqliteProtectionStore {
             ProtectionOutcome::Stored
         };
         transaction.commit()?;
+        self.verify_committed_preimage(operation_id, path, expected_hash, bytes, root, file)?;
+        Ok(outcome)
+    }
+
+    /// A reloaded durable record, NOT a PreservationReceipt.
+    fn verify_committed_preimage(&self, operation_id: OperationId, path: &SyncRelativePath, expected_hash: &str, bytes: &[u8], root: PinnedFileIdentity, file: PinnedFileIdentity) -> ProtectionResult<()> {
         let verified = self.read_bound_preimage(operation_id)?
             .ok_or(ProtectionStoreError::CorruptedRecord)?;
         if verified.original.path != *path
@@ -223,10 +229,9 @@ impl SqliteProtectionStore {
         {
             return Err(ProtectionStoreError::CorruptedRecord);
         }
-        Ok(outcome)
+        Ok(())
     }
 
-    /// A reloaded durable record, NOT a PreservationReceipt.
     pub(crate) fn read_bound_preimage(
         &self,
         id: OperationId,
