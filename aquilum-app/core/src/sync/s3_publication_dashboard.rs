@@ -69,29 +69,10 @@ pub fn native_s3_bound_publication_overview(
         Err(_) => return InspectionUnavailable,
     };
 
-    // Reuse the exact Native path, symlink/hardlink and registration checks;
-    // the old dashboard must remain non-authorizing and backward compatible.
-    let journal_path = appdata.join(super::RECOVERY_JOURNAL_FILENAME);
-    match fs::symlink_metadata(&journal_path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return JournalNotConfigured;
-        }
-        Err(_) => return InspectionUnavailable,
-        Ok(_) => {}
-    }
-    let Ok((_, checked_path)) = guarded_recovery_journal(
-        core, &appdata, registered_vault_root,
-    ) else {
-        return InspectionUnavailable;
+    let journal = match open_bound_review_journal(core, &appdata, registered_vault_root, &vault) {
+        Ok(journal) => journal,
+        Err(status) => return status,
     };
-    let Ok(journal) = SqliteSyncJournal::open_existing_read_only(&checked_path) else {
-        return InspectionUnavailable;
-    };
-    if journal.require_appdata_outside_vault(&vault).is_err()
-        || !matches!(journal.existing_replace_attempts_present(), Ok(false))
-    {
-        return InspectionUnavailable;
-    }
     let Ok(count) = journal.local_publication_count() else {
         return InspectionUnavailable;
     };
@@ -293,4 +274,37 @@ mod tests {
         ).unwrap().is_none());
         assert!(journal.get(wrong_profile).unwrap().is_some());
     }
+}
+
+fn open_bound_review_journal(
+    core: &Core,
+    appdata: &Path,
+    registered_vault_root: &Path,
+    vault: &Path,
+) -> Result<SqliteSyncJournal, NativeRecoveryOverview> {
+    use NativeRecoveryOverview::*;
+    // Reuse the exact Native path, symlink/hardlink and registration checks;
+    // the old dashboard must remain non-authorizing and backward compatible.
+    let journal_path = appdata.join(super::RECOVERY_JOURNAL_FILENAME);
+    match fs::symlink_metadata(&journal_path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(JournalNotConfigured);
+        }
+        Err(_) => return Err(InspectionUnavailable),
+        Ok(_) => {}
+    }
+    let Ok((_, checked_path)) = guarded_recovery_journal(
+        core, appdata, registered_vault_root,
+    ) else {
+        return Err(InspectionUnavailable);
+    };
+    let Ok(journal) = SqliteSyncJournal::open_existing_read_only(&checked_path) else {
+        return Err(InspectionUnavailable);
+    };
+    if journal.require_appdata_outside_vault(vault).is_err()
+        || !matches!(journal.existing_replace_attempts_present(), Ok(false))
+    {
+        return Err(InspectionUnavailable);
+    }
+    Ok(journal)
 }

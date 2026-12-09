@@ -148,20 +148,7 @@ impl AwsS3ProbeClient {
         if journal.baseline(intent.vault_id, intent.document_id)?.is_some() {
             return Err(S3AdditiveReceiveError::ExistingBaseline);
         }
-        let inventory = verified.verified_revision_inventory().map_err(|err|
-            S3AdditiveReceiveError::Stage(S3CoreStageError::Manifest(err))
-        )?;
-        if !inventory.complete
-            || inventory.vault_id != binding.vault_id
-            || !inventory.revisions.contains(&intent.revision_id)
-        {
-            return Err(S3AdditiveReceiveError::AmbiguousHistory);
-        }
-        let records: Vec<RevisionRecord> = verified.verified_entries()
-            .map(|(_, json)| serde_json::from_slice(json)
-                .map_err(|_| S3AdditiveReceiveError::AmbiguousHistory))
-            .collect::<Result<_, _>>()?;
-        require_single_additive_tip(&records, &intent)?;
+        validate_additive_history(verified, binding.vault_id, &intent)?;
 
         // Never fetch bytes before verifying host binding and remote DAG.
         let first_head = self.core_stage_current_head(verified).await?;
@@ -267,4 +254,25 @@ mod tests {
         let dangling = record(next, doc, vec![RevisionId::new()], "notes/only.md");
         assert!(require_single_additive_tip(&[dangling], &p).is_err());
     }
+}
+
+fn validate_additive_history(
+    verified: &S3VerifiedRevisionMetadataStore,
+    vault_id: crate::sync::VaultId,
+    intent: &OperationIntent,
+) -> Result<(), S3AdditiveReceiveError> {
+    let inventory = verified.verified_revision_inventory().map_err(|err|
+        S3AdditiveReceiveError::Stage(S3CoreStageError::Manifest(err))
+    )?;
+    if !inventory.complete
+        || inventory.vault_id != vault_id
+        || !inventory.revisions.contains(&intent.revision_id)
+    {
+        return Err(S3AdditiveReceiveError::AmbiguousHistory);
+    }
+    let records: Vec<RevisionRecord> = verified.verified_entries()
+        .map(|(_, json)| serde_json::from_slice(json)
+            .map_err(|_| S3AdditiveReceiveError::AmbiguousHistory))
+        .collect::<Result<_, _>>()?;
+    require_single_additive_tip(&records, intent)
 }

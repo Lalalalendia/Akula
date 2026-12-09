@@ -188,16 +188,7 @@ impl S3V2TrustedAnchorJournal {
             S3PackedHeadV2::decode(ns, json)
                 .map_err(|_| S3V2TrustAnchorError::CorruptedAnchor)
         }).transpose()?;
-        if root.encode(ns).ok().as_deref() != Some(root_json.as_slice())
-            || previous.as_ref().and_then(|head| head.encode(ns).ok())
-                .as_deref() != previous_json.as_deref()
-            || (root.generation() == 1 && previous.is_some())
-            || (root.generation() > 1
-                && !previous.as_ref().is_some_and(|old|
-                    root.is_direct_successor_of(ns, old)))
-        {
-            return Err(S3V2TrustAnchorError::CorruptedAnchor);
-        }
+        validate_anchor_lineage(scope, &root, previous.as_ref(), &root_json, previous_json.as_deref())?;
         Ok(Some(S3V2TrustedAnchor {
             root, root_etag: etag, previous_root: previous,
         }))
@@ -338,3 +329,24 @@ impl S3V2TrustedAnchorJournal {
 #[cfg(test)]
 #[path = "s3_v2_trust_anchor_tests.rs"]
 mod tests;
+
+fn validate_anchor_lineage(
+    scope: &S3RemoteAnchorScope,
+    root: &S3PackedHeadV2,
+    previous: Option<&S3PackedHeadV2>,
+    root_json: &[u8],
+    previous_json: Option<&[u8]>,
+) -> Result<(), S3V2TrustAnchorError> {
+    let ns = scope.keyspace();
+    if root.encode(ns).ok().as_deref() != Some(root_json)
+        || previous.and_then(|head| head.encode(ns).ok())
+            .as_deref() != previous_json
+        || (root.generation() == 1 && previous.is_some())
+        || (root.generation() > 1
+            && !previous.is_some_and(|old|
+                root.is_direct_successor_of(ns, old)))
+    {
+        return Err(S3V2TrustAnchorError::CorruptedAnchor);
+    }
+    Ok(())
+}

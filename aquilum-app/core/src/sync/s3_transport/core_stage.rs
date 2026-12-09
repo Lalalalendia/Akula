@@ -133,20 +133,7 @@ impl AwsS3ProbeClient {
         if max_blob_bytes == 0 || max_blob_bytes > MAX_CORE_STAGE_BLOB_BYTES {
             return Err(S3CoreStageError::InvalidIntent);
         }
-        let inventory = verified.verified_revision_inventory()?;
-        if !inventory.complete
-            || inventory.vault_id != self.keyspace.vault_id()
-            || intent.vault_id != inventory.vault_id
-            || !inventory.revisions.contains(&intent.revision_id)
-        {
-            return Err(S3CoreStageError::InvalidIntent);
-        }
-
-        let revision_key = format!("revisions/{}", intent.revision_id);
-        let metadata = verified.read_bounded(&revision_key, 64 * 1024)?;
-        let revision: RevisionRecord = serde_json::from_slice(&metadata)
-            .map_err(|_| S3CoreStageError::InvalidRevision)?;
-        validate_additive_intent(&self.keyspace, &intent, &revision)?;
+        validate_verified_additive_revision(&self.keyspace, verified, &intent)?;
 
         // Each verified S3 read uses an SDK-enforced If-Match condition and
         // bounded streaming, and the root is also rechecked across the blob
@@ -542,4 +529,26 @@ mod tests { include!("core_stage_e2e01_tests.rs");
         assert!(journal.baseline(vault, record.document_id).unwrap().is_none());
         assert_eq!(fs::read(root_b.join(relative.as_str())).unwrap(), bytes);
     }
+}
+
+fn validate_verified_additive_revision(
+    keyspace: &crate::sync::S3Keyspace,
+    verified: &S3VerifiedRevisionMetadataStore,
+    intent: &OperationIntent,
+) -> Result<(), S3CoreStageError> {
+    let inventory = verified.verified_revision_inventory()?;
+    if !inventory.complete
+        || inventory.vault_id != keyspace.vault_id()
+        || intent.vault_id != inventory.vault_id
+        || !inventory.revisions.contains(&intent.revision_id)
+    {
+        return Err(S3CoreStageError::InvalidIntent);
+    }
+
+    let revision_key = format!("revisions/{}", intent.revision_id);
+    let metadata = verified.read_bounded(&revision_key, 64 * 1024)?;
+    let revision: RevisionRecord = serde_json::from_slice(&metadata)
+        .map_err(|_| S3CoreStageError::InvalidRevision)?;
+    validate_additive_intent(keyspace, intent, &revision)?;
+    Ok(())
 }

@@ -70,18 +70,7 @@ pub(crate) fn read_installer_witness(
     pinned_witness_parent.recheck_root()?;
     #[cfg(feature = "sync-installed-host-unix-root-witness")]
     super::host_install_unix_root::require_root_owned_witness_path(witness_path)?;
-    let record: InstallWitness = serde_json::from_slice(&bytes)
-        .map_err(|_| HostCustodyError::InvalidHostLocation)?;
-    if record.version != WITNESS_VERSION
-        || record.installation_id.is_nil()
-        || record.ledger_path != db_path
-        || record.ledger_objects.parent_file == 0
-        || record.ledger_objects.db_file == 0
-        || serde_json::to_vec(&record).ok().as_deref() != Some(bytes.as_slice())
-    {
-        return Err(HostCustodyError::InvalidHostLocation);
-    }
-    Ok(record.ledger_objects)
+    decode_installer_witness(db_path, &bytes)
 }
 
 /// Disposable CI/test fixture. Never ship this as a recovery or installer
@@ -110,4 +99,19 @@ pub(crate) fn create_test_witness_once(
     #[cfg(not(feature = "sync-installed-host-unix-root-witness"))]
     assert_eq!(read_installer_witness(db_path, witness_path)?, expected);
     Ok(())
+}
+
+fn decode_installer_witness(db_path: &Path, bytes: &[u8]) -> Result<HostLedgerObjectIds, HostCustodyError> {
+    let record: InstallWitness = serde_json::from_slice(bytes)
+        .map_err(|_| HostCustodyError::InvalidHostLocation)?;
+    if record.version != WITNESS_VERSION
+        || record.installation_id.is_nil()
+        || record.ledger_path != db_path
+        || record.ledger_objects.parent_file == 0
+        || record.ledger_objects.db_file == 0
+        || serde_json::to_vec(&record).ok().as_deref() != Some(bytes)
+    {
+        return Err(HostCustodyError::InvalidHostLocation);
+    }
+    Ok(record.ledger_objects)
 }

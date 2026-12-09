@@ -185,20 +185,7 @@ impl AwsS3ProbeClient {
                 max_total_shard_refs: max_generations * 256,
             },
         ).await?;
-        let count = match &history.outcome {
-            S3ManifestDeltaOutcome::Complete {
-                generations_traversed,
-                base: S3ManifestDeltaBase::VerifiedCheckpoint,
-                ..
-            } => *generations_traversed,
-            _ => return Err(S3CoordOfflineChainError::InvalidChain),
-        };
-        if count == 0 || count > max_generations
-            || history.verified_manifest_frames.len() != count
-        {
-            // An unchanged S3 head is NOT a synthetic V2 generation.
-            return Err(S3CoordOfflineChainError::InvalidChain);
-        }
+        let count = discovered_generation_count(&history.outcome, history.verified_manifest_frames.len(), max_generations)?;
 
         let mut prior = old_head.clone();
         let mut letters = Vec::with_capacity(count);
@@ -316,4 +303,26 @@ mod tests {
             "{}/extra", ns.immutable_coord_letter_locator_key(head.manifest_id())
         )));
     }
+}
+
+fn discovered_generation_count(
+    outcome: &S3ManifestDeltaOutcome,
+    frame_count: usize,
+    max_generations: usize,
+) -> Result<usize, S3CoordOfflineChainError> {
+    let count = match outcome {
+        S3ManifestDeltaOutcome::Complete {
+            generations_traversed,
+            base: S3ManifestDeltaBase::VerifiedCheckpoint,
+            ..
+        } => *generations_traversed,
+        _ => return Err(S3CoordOfflineChainError::InvalidChain),
+    };
+    if count == 0 || count > max_generations
+        || frame_count != count
+    {
+        // An unchanged S3 head is NOT a synthetic V2 generation.
+        return Err(S3CoordOfflineChainError::InvalidChain);
+    }
+    Ok(count)
 }

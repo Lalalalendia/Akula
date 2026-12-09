@@ -144,16 +144,7 @@ impl AwsS3ProbeClient {
             &observed.pointer, &observed.manifest, &current_pinned,
         )?;
 
-        let mut dag = RevisionDag::new();
-        for (_, bytes) in previous_metadata.verified_entries() {
-            let record: RevisionRecord = serde_json::from_slice(bytes)
-                .map_err(|_| S3CoordSidecarReadError::InvalidHistory)?;
-            dag.ingest(record)
-                .map_err(|_| S3CoordSidecarReadError::InvalidHistory)?;
-        }
-        if dag.active_len() != previous_metadata.len() || dag.pending_len() != 0 {
-            return Err(S3CoordSidecarReadError::InvalidHistory);
-        }
+        let mut dag = build_previous_sidecar_dag(previous_metadata)?;
 
         let expected: BTreeSet<_> = coverage.added_revision_ids.iter()
             .copied().collect();
@@ -163,13 +154,7 @@ impl AwsS3ProbeClient {
             return Err(S3CoordSidecarReadError::InvalidHistory);
         }
 
-        // Final mutable pointer AND ETag must match the canonical full V1
-        // observation. A CAS race invalidates even an otherwise valid pack.
-        let after = self.get_bounded(&keyspace.current_head_key(), 4096).await?;
-        let current = S3HeadPointerV1::decode(&after.bytes, keyspace)?;
-        if current != observed.pointer || after.object.etag != observed.etag {
-            return Err(S3CoordSidecarReadError::HeadChangedDuringRead);
-        }
+        self.require_sidecar_head_unchanged(&observed).await?;
 
         Ok(S3CoordSidecarPreview {
             generation: coverage.generation,
@@ -227,3 +212,31 @@ impl AwsS3ProbeClient {
 #[cfg(test)]
 #[path = "coord_sidecar_tests.rs"]
 mod tests;
+
+fn build_previous_sidecar_dag(previous_metadata: &S3VerifiedRevisionMetadataStore) -> Result<RevisionDag, S3CoordSidecarReadError> {
+    let mut dag = RevisionDag::new();
+    for (_, bytes) in previous_metadata.verified_entries() {
+        let record: RevisionRecord = serde_json::from_slice(bytes)
+            .map_err(|_| S3CoordSidecarReadError::InvalidHistory)?;
+        dag.ingest(record)
+            .map_err(|_| S3CoordSidecarReadError::InvalidHistory)?;
+    }
+    if dag.active_len() != previous_metadata.len() || dag.pending_len() != 0 {
+        return Err(S3CoordSidecarReadError::InvalidHistory);
+    }
+    Ok(dag)
+}
+
+impl AwsS3ProbeClient {
+    async fn require_sidecar_head_unchanged(&self, observed: &super::S3VerifiedHead) -> Result<(), S3CoordSidecarReadError> {
+        let keyspace = self.bound_keyspace();
+        // Final mutable pointer AND ETag must match the canonical full V1
+        // observation. A CAS race invalidates even an otherwise valid pack.
+        let after = self.get_bounded(&keyspace.current_head_key(), 4096).await?;
+        let current = S3HeadPointerV1::decode(&after.bytes, keyspace)?;
+        if current != observed.pointer || after.object.etag != observed.etag {
+            return Err(S3CoordSidecarReadError::HeadChangedDuringRead);
+        }
+        Ok(())
+    }
+}

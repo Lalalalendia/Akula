@@ -72,48 +72,10 @@ pub fn upload_immutable_verified(
         journal.mark_staged(id, bytes)?;
     }
 
-    // Always inspect the remote before deciding whether to (re)try a staged
-    // mutation, because a failed HTTP response can hide a successful write.
-    // A journal marked Applied/Verified must NOT attempt another upload.
-    let mut new_receipt = None;
-    match remote.head(&intent.remote_object_id) {
-        Ok(_) => {}
-        Err(RemoteStoreError::NotFound) if current == JournalPhase::Pending
-            || current == JournalPhase::Staged =>
-        {
-            match remote.put(
-                &intent.remote_object_id, bytes, &RemotePrecondition::Absent,
-            ) {
-                Ok(receipt) => { new_receipt = Some(receipt.revision); }
-                Err(RemoteStoreError::CommitUncertain) => {
-                    // Possible success; perform verified readback below.
-                }
-                Err(RemoteStoreError::PreconditionFailed) => {
-                    // Could be a concurrent writer, not our lost ACK. Never
-                    // reinterpret a conflicting object as safe to overwrite.
-                    return Err(VerifiedUploadError::RemoteConflict);
-                }
-                Err(error) => return Err(error.into()),
-            }
-        }
-        Err(RemoteStoreError::NotFound) => return Err(VerifiedUploadError::LostConfirmation),
-        Err(error) => return Err(error.into()),
-    }
+    let new_receipt = attempt_immutable_create(remote, &intent, current, bytes)?;
 
     let (object, observed) = stable_readback(remote, &intent.remote_object_id)?;
-    if let Some(expected_provider_revision) = new_receipt {
-        if expected_provider_revision != object.revision {
-            return Err(VerifiedUploadError::RemoteChangedDuringReadback);
-        }
-    }
-    if blake3::hash(&observed).to_hex().as_str() != intent.expected_content_hash {
-        return Err(VerifiedUploadError::ContentMismatch);
-    }
-    if object.content_hash.as_deref().is_some_and(|known| {
-        known != intent.expected_content_hash
-    }) {
-        return Err(VerifiedUploadError::ContentMismatch);
-    }
+    validate_upload_readback(&intent, &object, &observed, new_receipt)?;
 
     let record = journal.get(id)?.ok_or(VerifiedUploadError::LostConfirmation)?;
     match record.phase {
@@ -292,4 +254,62 @@ mod tests {
             &bytes.bytes).unwrap(), UploadOutcome::Committed);
         assert_eq!(remote.read(&intent.remote_object_id).unwrap(), bytes.bytes);
     }
+}
+
+fn attempt_immutable_create(
+    remote: &mut dyn RemoteStore,
+    intent: &OperationIntent,
+    current: JournalPhase,
+    bytes: &[u8],
+) -> Result<Option<String>, VerifiedUploadError> {
+    // Always inspect the remote before deciding whether to (re)try a staged
+    // mutation, because a failed HTTP response can hide a successful write.
+    // A journal marked Applied/Verified must NOT attempt another upload.
+    let mut new_receipt = None;
+    match remote.head(&intent.remote_object_id) {
+        Ok(_) => {}
+        Err(RemoteStoreError::NotFound) if current == JournalPhase::Pending
+            || current == JournalPhase::Staged =>
+        {
+            match remote.put(
+                &intent.remote_object_id, bytes, &RemotePrecondition::Absent,
+            ) {
+                Ok(receipt) => { new_receipt = Some(receipt.revision); }
+                Err(RemoteStoreError::CommitUncertain) => {
+                    // Possible success; perform verified readback below.
+                }
+                Err(RemoteStoreError::PreconditionFailed) => {
+                    // Could be a concurrent writer, not our lost ACK. Never
+                    // reinterpret a conflicting object as safe to overwrite.
+                    return Err(VerifiedUploadError::RemoteConflict);
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(RemoteStoreError::NotFound) => return Err(VerifiedUploadError::LostConfirmation),
+        Err(error) => return Err(error.into()),
+    }
+    Ok(new_receipt)
+}
+
+fn validate_upload_readback(
+    intent: &OperationIntent,
+    object: &RemoteObject,
+    observed: &[u8],
+    new_receipt: Option<String>,
+) -> Result<(), VerifiedUploadError> {
+    if let Some(expected_provider_revision) = new_receipt {
+        if expected_provider_revision != object.revision {
+            return Err(VerifiedUploadError::RemoteChangedDuringReadback);
+        }
+    }
+    if blake3::hash(observed).to_hex().as_str() != intent.expected_content_hash {
+        return Err(VerifiedUploadError::ContentMismatch);
+    }
+    if object.content_hash.as_deref().is_some_and(|known| {
+        known != intent.expected_content_hash
+    }) {
+        return Err(VerifiedUploadError::ContentMismatch);
+    }
+    Ok(())
 }
