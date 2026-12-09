@@ -9,7 +9,7 @@ use masonry::parley::{FontContext, LayoutContext};
 use super::super::embed::{self, Font, MediaView, Spec, View};
 use super::super::embed::media;
 use super::super::highlight::Lang;
-use super::super::resolve::{Fetch, Grid, Media};
+use super::super::resolve::{Fetch, Grid, Media, Resolver};
 use super::super::markdown::{self, Block, Callout};
 use super::super::table::{self, TableView};
 use super::{Document, Embed, text};
@@ -83,6 +83,39 @@ impl Document {
         }
     }
 
+    fn fetch_code(&self, last: usize, lines: &[&str], lang: &Option<Lang>, resolver: Option<&dyn Resolver>) -> Option<(Fetched, u64)> {
+        let closed = lines.len() > 1 && matches!(self.blocks.get(last), Block::Code { fence: true, .. });
+        let body = lines[1..lines.len() - usize::from(closed)].join("\n");
+        Some(match (lang, resolver) {
+            (Some(Lang::Math), _) => (Fetched::Math(body), 0),
+            (_, Some(resolver)) => {
+                let (grid, stamp) = resolver.dataview(&body);
+                (Fetched::Grid(grid), stamp)
+            }
+            _ => return None,
+        })
+    }
+
+    fn fetch_books(&self, first: usize, last: usize, resolver: &dyn Resolver) -> (Fetched, u64) {
+        let mut stamps = std::hash::DefaultHasher::new();
+        let rows = (first..=last)
+            .filter_map(|k| match self.blocks.get(k) {
+                Block::Quote { callout: Some((range, Callout::Book)), .. } => Some(&self.text[self.lines.range(k)][range.end..]),
+                _ => None,
+            })
+            .map(|header| {
+                let (wiki, target, title) = book_header(header);
+                let (mut book, stamp) = resolver.book(&target);
+                if let Fetch::Ready(book) = &mut book {
+                    book.linked |= wiki;
+                }
+                stamp.hash(&mut stamps);
+                embed::BookRow { book, target, title }
+            })
+            .collect();
+        (Fetched::Books(rows), stamps.finish())
+    }
+
     pub(super) fn embed(&mut self, first: usize, last: usize, fcx: &mut FontContext, lcx: &mut LayoutContext<BrushIndex>, styles: &StyleSet, width: Option<f32>) -> Option<f64> {
         let fonts = self.markdown.as_ref()?;
         let available = f64::from(width?);
@@ -92,18 +125,7 @@ impl Document {
         let lines: Vec<&str> = source.split('\n').collect();
         let (fetched, stamp) = match (self.blocks.get(first), self.resolver.as_ref()) {
             (Block::Table { .. }, _) => (Fetched::Table, 0),
-            (Block::Code { lang, .. }, resolver) => {
-                let closed = lines.len() > 1 && matches!(self.blocks.get(last), Block::Code { fence: true, .. });
-                let body = lines[1..lines.len() - usize::from(closed)].join("\n");
-                match (lang, resolver) {
-                    (Some(Lang::Math), _) => (Fetched::Math(body), 0),
-                    (_, Some(resolver)) => {
-                        let (grid, stamp) = resolver.dataview(&body);
-                        (Fetched::Grid(grid), stamp)
-                    }
-                    _ => return None,
-                }
-            }
+            (Block::Code { lang, .. }, resolver) => self.fetch_code(last, &lines, lang, resolver.map(|r| r.as_ref()))?,
             (Block::Image, Some(resolver)) => {
                 let mut line = media::parse(source);
                 if let Some((_, width)) = self.resized.filter(|(at, _)| *at == start) {
@@ -116,25 +138,7 @@ impl Document {
                 }
                 (Fetched::Media(line, fetched), stamp)
             }
-            (Block::Quote { callout: Some(_), .. }, Some(resolver)) => {
-                let mut stamps = std::hash::DefaultHasher::new();
-                let rows = (first..=last)
-                    .filter_map(|k| match self.blocks.get(k) {
-                        Block::Quote { callout: Some((range, Callout::Book)), .. } => Some(&self.text[self.lines.range(k)][range.end..]),
-                        _ => None,
-                    })
-                    .map(|header| {
-                        let (wiki, target, title) = book_header(header);
-                        let (mut book, stamp) = resolver.book(&target);
-                        if let Fetch::Ready(book) = &mut book {
-                            book.linked |= wiki;
-                        }
-                        stamp.hash(&mut stamps);
-                        embed::BookRow { book, target, title }
-                    })
-                    .collect();
-                (Fetched::Books(rows), stamps.finish())
-            }
+            (Block::Quote { callout: Some(_), .. }, Some(resolver)) => self.fetch_books(first, last, resolver.as_ref()),
             _ => return None,
         };
         let mut hasher = std::hash::DefaultHasher::new();
