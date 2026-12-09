@@ -120,6 +120,27 @@ pub fn check_inert_cas_fence(
     }
     verify_owner_approval(owner,owner_signer,scope,stage,proposed,now_unix)
         .map_err(FenceError::Owner)?;
+    verify_witness_signature_and_time(witness,witness_signer,now_unix)?;
+    let c=&witness.claim;
+    if root_challenge==[0;32] || c.challenge!=root_challenge
+        || c.install_id!=scope.install_id.0
+        || c.plan_digest!=scope.approved_plan_digest.0
+        || c.host_sha256!=scope.pinned_host_key_sha256
+        || c.manifest_fingerprint!=pinned.receipt.signed_manifest_fingerprint
+        || c.package_sha256!=pinned.receipt.package_sha256
+        || c.signed_owner_sha256!=signed_owner_sha256(owner)
+        || c.approval_nonce!=owner.claim.approval_nonce
+    {return Err(FenceError::WitnessScope);}
+    verify_witness_checkpoint(c,scope,proposed,trusted_before,observed_after)?;
+    pinned.valid_at(now_unix).map_err(FenceError::Pinned)?;
+    Ok(InertFenceEvidence{
+        matched_revision:c.after.revision,
+        package_sha256:pinned.receipt.package_sha256,
+        requires_fresh_atomic_commit_check:true,
+    })
+}
+
+fn verify_witness_signature_and_time(witness:&SignedWitnessClaim,witness_signer:&TrustedWitnessSigner,now_unix:u64)->Result<(),FenceError>{
     let c=&witness.claim;
     let id=c.witness_id.as_bytes();
     if witness_signer.ed25519_public==[0;32]
@@ -137,15 +158,10 @@ pub fn check_inert_cas_fence(
     if span==0 || span>60 || now_unix<c.issued_at_unix
         || now_unix>=c.expires_at_unix
     {return Err(FenceError::ExpiredWitness);}
-    if root_challenge==[0;32] || c.challenge!=root_challenge
-        || c.install_id!=scope.install_id.0
-        || c.plan_digest!=scope.approved_plan_digest.0
-        || c.host_sha256!=scope.pinned_host_key_sha256
-        || c.manifest_fingerprint!=pinned.receipt.signed_manifest_fingerprint
-        || c.package_sha256!=pinned.receipt.package_sha256
-        || c.signed_owner_sha256!=signed_owner_sha256(owner)
-        || c.approval_nonce!=owner.claim.approval_nonce
-    {return Err(FenceError::WitnessScope);}
+    Ok(())
+}
+
+fn verify_witness_checkpoint(c:&WitnessClaim,scope:ExternalApprovalScope,proposed:ProposedFloor,trusted_before:WitnessCheckpoint,observed_after:WitnessCheckpoint)->Result<(),FenceError>{
     if trusted_before.revision!=scope.expected_witness_revision
         || trusted_before.accepted_floor!=scope.independently_pinned_previous_head
         || c.before!=trusted_before || c.after!=observed_after
@@ -156,10 +172,5 @@ pub fn check_inert_cas_fence(
         || (c.before.revision==0 && c.before!=WitnessCheckpoint::genesis())
         || (c.before.revision>0 && c.before.record_tip==[0;32])
     {return Err(FenceError::StaleIndependentHead);}
-    pinned.valid_at(now_unix).map_err(FenceError::Pinned)?;
-    Ok(InertFenceEvidence{
-        matched_revision:c.after.revision,
-        package_sha256:pinned.receipt.package_sha256,
-        requires_fresh_atomic_commit_check:true,
-    })
+    Ok(())
 }

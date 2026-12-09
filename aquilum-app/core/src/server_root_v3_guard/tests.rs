@@ -242,3 +242,17 @@ fn replay_stale_revision_bad_signature_and_expiry_hold() {
         Err(RootPlanError::OwnerSignature(WireError::Expired)),
     );
 }
+
+#[test]
+fn independent_pin_and_scope_failures_precede_signature_and_witness_errors() {
+    let (raw, mut claim, mut signature, mut pins) = fixture();
+    signature[0] ^= 1;
+    claim.plan_digest[0] ^= 1;
+    pins.witness_revision = 1;
+    let trusted = pins;
+    pins.node_size = 0;
+    assert_eq!(verify_root_b0_v3_scope(&raw, &claim, &signature, pins, NOW),
+        Err(RootPlanError::UntrustedRootScope));
+    assert_eq!(verify_root_b0_v3_scope(&raw, &claim, &signature, trusted, NOW),
+        Err(RootPlanError::WrongOwnerScope));
+}

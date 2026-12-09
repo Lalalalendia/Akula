@@ -171,6 +171,25 @@ pub fn verify_owner_approval(
         .verify(&claim.canonical_bytes(), &signed.signature)
         .map_err(|_| ApprovalError::BadSignature)?;
 
+    verify_bound_approval(claim, scope, staged, proposed)?;
+    let previous = scope.independently_pinned_previous_head;
+    let next = proposed.proposed_head;
+    verify_floor_transition(claim, scope, previous, next)?;
+    let desired = scope.expected_witness_revision.checked_add(1)
+        .ok_or(ApprovalError::InvalidTransition)?;
+    Ok(InertWitnessCasRequest {
+        expected_revision: scope.expected_witness_revision,
+        desired_revision: desired,
+        previous_head: previous,
+        proposed_head: next,
+        install_id: scope.install_id,
+        approved_plan_digest: scope.approved_plan_digest,
+        approval_nonce: claim.approval_nonce,
+        requires_external_commit: true,
+    })
+}
+
+fn verify_bound_approval(claim: &SignedApprovalClaim, scope: ExternalApprovalScope, staged: &StageReceipt, proposed: ProposedFloor) -> Result<(), ApprovalError> {
     if scope.install_id.0 == [0; 16]
         || scope.approved_plan_digest.0 == [0; 32]
         || scope.pinned_host_key_sha256 == [0; 32]
@@ -199,8 +218,10 @@ pub fn verify_owner_approval(
     {
         return Err(ApprovalError::ProposalMismatch);
     }
-    let previous = scope.independently_pinned_previous_head;
-    let next = proposed.proposed_head;
+    Ok(())
+}
+
+fn verify_floor_transition(claim: &SignedApprovalClaim, scope: ExternalApprovalScope, previous: TrustedFloorHead, next: TrustedFloorHead) -> Result<(), ApprovalError> {
     if previous.generation != scope.expected_witness_revision
         || next.generation != previous.generation.checked_add(1)
             .ok_or(ApprovalError::InvalidTransition)?
@@ -213,16 +234,5 @@ pub fn verify_owner_approval(
     {
         return Err(ApprovalError::InvalidTransition);
     }
-    let desired = scope.expected_witness_revision.checked_add(1)
-        .ok_or(ApprovalError::InvalidTransition)?;
-    Ok(InertWitnessCasRequest {
-        expected_revision: scope.expected_witness_revision,
-        desired_revision: desired,
-        previous_head: previous,
-        proposed_head: next,
-        install_id: scope.install_id,
-        approved_plan_digest: scope.approved_plan_digest,
-        approval_nonce: claim.approval_nonce,
-        requires_external_commit: true,
-    })
+    Ok(())
 }

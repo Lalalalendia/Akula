@@ -137,51 +137,10 @@ pub(super) fn inspect_from_trust_fd(
         return Err(BootstrapHelperError::InvalidStage);
     }
 
-    let raw_manifest = protected(&stage, "manifest", 256)?;
-    let manifest =
-        decode_b1a_wire(&raw_manifest).map_err(|_| BootstrapHelperError::InvalidStage)?;
-    if manifest.signer_id != HELPER_SIGNER
-        || manifest.package_sha256 != policy.helper_sha256
-        || manifest.package_size < 64
-        || manifest.package_size > MAX_HELPER_BYTES
-    {
-        return Err(BootstrapHelperError::InvalidStage);
-    }
-    let signer_key: [u8; 32] = protected(&stage, "release.ed25519", 32)?
-        .try_into()
-        .map_err(|_| BootstrapHelperError::InvalidStage)?;
-    if signer_key == [0; 32]
-        || protected(&stage, "release.pub", 1024)? != expected_pub_pem(&signer_key)
-    {
-        return Err(BootstrapHelperError::InvalidStage);
-    }
-    let signature: [u8; 64] = protected(&stage, "signature", 64)?
-        .try_into()
-        .map_err(|_| BootstrapHelperError::InvalidStage)?;
-    verify_signed_release(
-        &SignedRelease {
-            manifest: manifest.clone(),
-            signature,
-        },
-        &TrustedReleaseSigner {
-            signer_id: HELPER_SIGNER.to_owned(),
-            ed25519_public: signer_key,
-        },
-        ReleaseFloor::initial(),
-        now_unix,
-    )
-    .map_err(|_| BootstrapHelperError::InvalidSignature)?;
+    let manifest = read_helper_manifest(&stage, policy.helper_sha256)?;
+    verify_helper_signature(&stage, &manifest, now_unix)?;
 
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut marker = HOLD_DOMAIN.to_vec();
-    for b in manifest.package_sha256 {
-        marker.push(HEX[(b >> 4) as usize]);
-        marker.push(HEX[(b & 15) as usize]);
-    }
-    marker.push(b'\n');
-    if protected(&stage, "HOLD", 256)? != marker {
-        return Err(BootstrapHelperError::InvalidStage);
-    }
+    verify_hold_marker(&stage, manifest.package_sha256)?;
 
     let file = File::from(
         openat(
@@ -196,6 +155,74 @@ pub(super) fn inspect_from_trust_fd(
     if !root_file_ok(&before, 0o400, MAX_HELPER_BYTES) || before.len() != manifest.package_size {
         return Err(BootstrapHelperError::InvalidStage);
     }
+    verify_helper_image(&file, &before, &manifest.package_sha256)?;
+    Ok(BootstrapHelperHold {
+        sha256: manifest.package_sha256,
+        size: before.len(),
+        release_sequence: manifest.release_sequence,
+        remains_hold: true,
+    })
+}
+
+fn read_helper_manifest(stage: &File, expected_sha256: [u8; 32]) -> Result<crate::server_release_lab::ReleaseManifestV1, BootstrapHelperError> {
+    let raw_manifest = protected(stage, "manifest", 256)?;
+    let manifest =
+        decode_b1a_wire(&raw_manifest).map_err(|_| BootstrapHelperError::InvalidStage)?;
+    if manifest.signer_id != HELPER_SIGNER
+        || manifest.package_sha256 != expected_sha256
+        || manifest.package_size < 64
+        || manifest.package_size > MAX_HELPER_BYTES
+    {
+        return Err(BootstrapHelperError::InvalidStage);
+    }
+    Ok(manifest)
+}
+
+fn verify_hold_marker(stage: &File, sha256: [u8; 32]) -> Result<(), BootstrapHelperError> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut marker = HOLD_DOMAIN.to_vec();
+    for b in sha256 {
+        marker.push(HEX[(b >> 4) as usize]);
+        marker.push(HEX[(b & 15) as usize]);
+    }
+    marker.push(b'\n');
+    if protected(stage, "HOLD", 256)? != marker {
+        return Err(BootstrapHelperError::InvalidStage);
+    }
+
+    Ok(())
+}
+
+fn verify_helper_signature(stage: &File, manifest: &crate::server_release_lab::ReleaseManifestV1, now_unix: u64) -> Result<(), BootstrapHelperError> {
+    let signer_key: [u8; 32] = protected(stage, "release.ed25519", 32)?
+        .try_into()
+        .map_err(|_| BootstrapHelperError::InvalidStage)?;
+    if signer_key == [0; 32]
+        || protected(stage, "release.pub", 1024)? != expected_pub_pem(&signer_key)
+    {
+        return Err(BootstrapHelperError::InvalidStage);
+    }
+    let signature: [u8; 64] = protected(stage, "signature", 64)?
+        .try_into()
+        .map_err(|_| BootstrapHelperError::InvalidStage)?;
+    verify_signed_release(
+        &SignedRelease {
+            manifest: (*manifest).clone(),
+            signature,
+        },
+        &TrustedReleaseSigner {
+            signer_id: HELPER_SIGNER.to_owned(),
+            ed25519_public: signer_key,
+        },
+        ReleaseFloor::initial(),
+        now_unix,
+    )
+    .map_err(|_| BootstrapHelperError::InvalidSignature)?;
+
+    Ok(())
+}
+
+fn verify_helper_image(file: &File, before: &std::fs::Metadata, sha256: &[u8; 32]) -> Result<(), BootstrapHelperError> {
     let mut hash = Context::new(&SHA256);
     let mut head = [0u8; 20];
     let mut offset = 0u64;
@@ -217,17 +244,12 @@ pub(super) fn inspect_from_trust_fd(
     }
     if head[..7] != b"\x7fELF\x02\x01\x01"[..]
         || head[18..20] != b"\x3e\x00"[..]
-        || hash.finish().as_ref() != manifest.package_sha256.as_slice()
-        || !stable(&before, &file.metadata()?)
+        || hash.finish().as_ref() != sha256.as_slice()
+        || !stable(before, &file.metadata()?)
     {
         return Err(BootstrapHelperError::InvalidStage);
     }
-    Ok(BootstrapHelperHold {
-        sha256: manifest.package_sha256,
-        size: before.len(),
-        release_sequence: manifest.release_sequence,
-        remains_hold: true,
-    })
+    Ok(())
 }
 
 /// Root-only fixed-path readback. No client-selected signer, digest, clock,

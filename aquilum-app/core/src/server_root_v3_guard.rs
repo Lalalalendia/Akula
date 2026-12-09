@@ -68,6 +68,22 @@ pub fn verify_root_b0_v3_scope(
     pins: RootIndependentPins<'_>,
     now_unix: u64,
 ) -> Result<CheckedRootV3Scope, RootPlanError> {
+    let plan = decode_reviewed_plan(plan_json)?;
+    verify_independent_pins(&plan, &pins)?;
+    verify_owner_scope(&plan, owner, &pins)?;
+    owner
+        .verify_detached(signature, &pins.owner_ed25519, now_unix)
+        .map_err(RootPlanError::OwnerSignature)?;
+    Ok(CheckedRootV3Scope {
+        install_id: owner.install_id,
+        plan_digest: owner.plan_digest,
+        node_sha256: owner.staged_package_sha256,
+        bootstrap_helper_sha256: pins.bootstrap_helper_sha256,
+        approval_nonce: owner.approval_nonce,
+    })
+}
+
+fn decode_reviewed_plan(plan_json: &[u8]) -> Result<DryRunPlan, RootPlanError> {
     if plan_json.is_empty() || plan_json.len() > MAX_CANONICAL_PLAN_BYTES {
         return Err(RootPlanError::MalformedPlan);
     }
@@ -90,6 +106,10 @@ pub fn verify_root_b0_v3_scope(
     {
         return Err(RootPlanError::WrongPlan);
     }
+    Ok(plan)
+}
+
+fn verify_independent_pins(plan: &DryRunPlan, pins: &RootIndependentPins<'_>) -> Result<(), RootPlanError> {
     // The signed preflight values alone never establish OS privileges.
     // Compare invariant platform facts and trust anchors against *independent*
     // root-enrolled state instead of trusting the SSH client's JSON.
@@ -106,7 +126,10 @@ pub fn verify_root_b0_v3_scope(
         // actual root process image pin, not an SSH-supplied install path.
         || plan.bootstrap_helper_install_path.as_deref()
             != Some(ROOT_HELPER_EXECUTABLE_PATH)
-        || pins.node_sha256 == [0; 32]
+    {
+        return Err(RootPlanError::UntrustedRootScope);
+    }
+    if pins.node_sha256 == [0; 32]
         || pins.node_size == 0
         || plan.package.package_sha256 != pins.node_sha256
         || pins.manifest_fingerprint == [0; 32]
@@ -117,6 +140,10 @@ pub fn verify_root_b0_v3_scope(
     {
         return Err(RootPlanError::UntrustedRootScope);
     }
+    Ok(())
+}
+
+fn verify_owner_scope(plan: &DryRunPlan, owner: &OwnerApprovalWireV1, pins: &RootIndependentPins<'_>) -> Result<(), RootPlanError> {
     let plan_hash =
         blake3::Hash::from_hex(&plan.plan_blake3).map_err(|_| RootPlanError::WrongPlan)?;
     if owner.install_id != *plan.install_id.as_bytes()
@@ -137,16 +164,7 @@ pub fn verify_root_b0_v3_scope(
     {
         return Err(RootPlanError::StaleWitness);
     }
-    owner
-        .verify_detached(signature, &pins.owner_ed25519, now_unix)
-        .map_err(RootPlanError::OwnerSignature)?;
-    Ok(CheckedRootV3Scope {
-        install_id: owner.install_id,
-        plan_digest: owner.plan_digest,
-        node_sha256: owner.staged_package_sha256,
-        bootstrap_helper_sha256: pins.bootstrap_helper_sha256,
-        approval_nonce: owner.approval_nonce,
-    })
+    Ok(())
 }
 
 #[cfg(test)]
