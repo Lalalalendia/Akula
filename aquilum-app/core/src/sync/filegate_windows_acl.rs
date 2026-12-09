@@ -152,6 +152,43 @@ pub(super) fn audit_owner_dacl(file: &File) -> Result<(), VaultPortError> {
     }
     // SAFETY: OpenProcessToken transferred ownership of a unique HANDLE.
     let token = unsafe { OwnedHandle::from_raw_handle(token_raw) };
+    let (_user_data, user_sid) = read_token_user_sid(&token)?;
+
+    let (_owner_data, default_owner) = read_token_default_owner(&token)?;
+
+    let mut owner = ptr::null_mut();
+    let mut dacl = ptr::null_mut();
+    let mut descriptor = ptr::null_mut();
+    // SAFETY: file handle is live and was opened for READ_CONTROL. The
+    // returned owner and ACL pointers belong to the descriptor allocation.
+    let status = unsafe {
+        GetSecurityInfo(
+            file.as_raw_handle(),
+            SE_FILE_OBJECT, OWNER_AND_DACL,
+            &mut owner, ptr::null_mut(), &mut dacl, ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    let _allocation = OwnedSecurityDescriptor(descriptor);
+    if status != 0 {
+        return Err(VaultPortError::Io(format!("GetSecurityInfo error {status}")));
+    }
+    // NULL DACL grants unrestricted access; a missing owner cannot be bound.
+    if descriptor.is_null() || owner.is_null() || dacl.is_null()
+        || unsafe { IsValidSid(owner) } == 0
+        || (unsafe { EqualSid(owner, user_sid) } == 0
+            && unsafe { EqualSid(owner, default_owner) } == 0)
+    {
+        return Err(refuse());
+    }
+    // SAFETY: the descriptor allocation and both token buffers remain alive
+    // for the entire call. Neither raw pointer escapes this audit.
+    unsafe { audit_dacl_entries(dacl, user_sid)?; }
+
+    Ok(())
+}
+
+fn read_token_user_sid(token: &OwnedHandle) -> Result<(Vec<u64>, *mut c_void), VaultPortError> {
     let mut needed = 0u32;
     // Expected first call: return 0 and set required token buffer size.
     unsafe {
@@ -182,7 +219,10 @@ pub(super) fn audit_owner_dacl(file: &File) -> Result<(), VaultPortError> {
     if user_sid.is_null() || unsafe { IsValidSid(user_sid) } == 0 {
         return Err(refuse());
     }
+    Ok((data, user_sid))
+}
 
+fn read_token_default_owner(token: &OwnedHandle) -> Result<(Vec<u64>, *mut c_void), VaultPortError> {
     // In elevated tokens a newly created directory may be owned by the
     // token's DEFAULT owner group (e.g. BUILTIN\\Administrators), not the
     // TokenUser SID. Both identifiers must come from this live token.
@@ -216,32 +256,12 @@ pub(super) fn audit_owner_dacl(file: &File) -> Result<(), VaultPortError> {
     if default_owner.is_null() || unsafe { IsValidSid(default_owner) } == 0 {
         return Err(refuse());
     }
+    Ok((owner_data, default_owner))
+}
 
-    let mut owner = ptr::null_mut();
-    let mut dacl = ptr::null_mut();
-    let mut descriptor = ptr::null_mut();
-    // SAFETY: file handle is live and was opened for READ_CONTROL. The
-    // returned owner and ACL pointers belong to the descriptor allocation.
-    let status = unsafe {
-        GetSecurityInfo(
-            file.as_raw_handle(),
-            SE_FILE_OBJECT, OWNER_AND_DACL,
-            &mut owner, ptr::null_mut(), &mut dacl, ptr::null_mut(),
-            &mut descriptor,
-        )
-    };
-    let _allocation = OwnedSecurityDescriptor(descriptor);
-    if status != 0 {
-        return Err(VaultPortError::Io(format!("GetSecurityInfo error {status}")));
-    }
-    // NULL DACL grants unrestricted access; a missing owner cannot be bound.
-    if descriptor.is_null() || owner.is_null() || dacl.is_null()
-        || unsafe { IsValidSid(owner) } == 0
-        || (unsafe { EqualSid(owner, user_sid) } == 0
-            && unsafe { EqualSid(owner, default_owner) } == 0)
-    {
-        return Err(refuse());
-    }
+// SAFETY: dacl must point into a live security descriptor; user_sid must
+// remain valid for the duration of this call.
+unsafe fn audit_dacl_entries(dacl: *mut c_void, user_sid: *mut c_void) -> Result<(), VaultPortError> {
     let mut info = AclSizeInfo::default();
     // SAFETY: DACL points into the live owned security descriptor.
     if unsafe {
@@ -262,55 +282,62 @@ pub(super) fn audit_owner_dacl(file: &File) -> Result<(), VaultPortError> {
     let admins = admins_sid.as_ptr() as *mut c_void;
 
     for index in 0..info.ace_count {
-        let mut ace = ptr::null_mut();
-        // SAFETY: GetAce returns a pointer within the live DACL, or fails.
-        if unsafe { GetAce(dacl, index, &mut ace) } == 0 || ace.is_null() {
-            return Err(os_error("GetAce"));
-        }
-        // SAFETY: A successful GetAce returns an ACE header of at least four
-        // bytes. For allow ACEs we additionally check the minimum SID length.
-        let header = unsafe { &*(ace.cast::<AceHeader>()) };
-        if header.ace_size < 4 || u32::from(header.ace_size) > info.bytes_in_use {
-            return Err(refuse());
-        }
-        if header.ace_flags & INHERIT_ONLY_ACE != 0 {
-            // Inherit-only ACEs do not grant access to THIS opened object.
-            // A child lock is separately audited through its own HANDLE.
-            continue;
-        }
-        if header.ace_type == ACCESS_DENIED_ACE_TYPE {
-            continue; // A deny ACE never adds permission.
-        }
-        if header.ace_type != ACCESS_ALLOWED_ACE_TYPE || header.ace_size < 16 {
-            // Object/callback ACE layouts are not interpreted: fail closed.
-            return Err(refuse());
-        }
-        // An effective inherited allow ACE is treated like an explicit
-        // allow ACE; only strictly inherit-only entries are skipped above.
-        // SAFETY: ACCESS_ALLOWED_ACE layout is header(4) mask(4) SID(>=8).
-        let mask = unsafe { *ace.cast::<u8>().add(4).cast::<u32>() };
-        if mask & NAMESPACE_WRITE == 0 {
-            continue;
-        }
-        let granted_sid: *mut c_void = unsafe { ace.cast::<u8>().add(8).cast() };
-        // SAFETY: only a validated ACCESS_ALLOWED_ACE containing the SID is
-        // inspected; verify both SID validity and length bounded by ACE.
-        if unsafe { IsValidSid(granted_sid) } == 0 {
-            return Err(refuse());
-        }
-        let sid_size = unsafe { GetLengthSid(granted_sid) } as usize;
-        if sid_size < 8 || sid_size + 8 > usize::from(header.ace_size) {
-            return Err(refuse());
-        }
-        // SYSTEM/Administrators are *not* a defense against elevated or
-        // hostile same-user actors. This is only a restrictive ACL signal.
-        if unsafe { EqualSid(granted_sid, user_sid) } == 0
-            && unsafe { EqualSid(granted_sid, system) } == 0
-            && unsafe { EqualSid(granted_sid, admins) } == 0
-        {
-            return Err(refuse());
-        }
+        // SAFETY: the same live DACL and SID buffers cover each entry.
+        unsafe { audit_dacl_entry(dacl, index, info.bytes_in_use, user_sid, system, admins)?; }
     }
+    Ok(())
+}
 
+// SAFETY: DACL and all three SID pointers are live for this call. The
+// index is bounded by the validated ACL size information.
+unsafe fn audit_dacl_entry(dacl: *mut c_void, index: u32, bytes_in_use: u32, user_sid: *mut c_void, system: *mut c_void, admins: *mut c_void) -> Result<(), VaultPortError> {
+    let mut ace = ptr::null_mut();
+    // SAFETY: GetAce returns a pointer within the live DACL, or fails.
+    if unsafe { GetAce(dacl, index, &mut ace) } == 0 || ace.is_null() {
+        return Err(os_error("GetAce"));
+    }
+    // SAFETY: A successful GetAce returns an ACE header of at least four
+    // bytes. For allow ACEs we additionally check the minimum SID length.
+    let header = unsafe { &*(ace.cast::<AceHeader>()) };
+    if header.ace_size < 4 || u32::from(header.ace_size) > bytes_in_use {
+        return Err(refuse());
+    }
+    if header.ace_flags & INHERIT_ONLY_ACE != 0 {
+        // Inherit-only ACEs do not grant access to THIS opened object.
+        // A child lock is separately audited through its own HANDLE.
+        return Ok(());
+    }
+    if header.ace_type == ACCESS_DENIED_ACE_TYPE {
+        return Ok(()); // A deny ACE never adds permission.
+    }
+    if header.ace_type != ACCESS_ALLOWED_ACE_TYPE || header.ace_size < 16 {
+        // Object/callback ACE layouts are not interpreted: fail closed.
+        return Err(refuse());
+    }
+    // An effective inherited allow ACE is treated like an explicit
+    // allow ACE; only strictly inherit-only entries are skipped above.
+    // SAFETY: ACCESS_ALLOWED_ACE layout is header(4) mask(4) SID(>=8).
+    let mask = unsafe { *ace.cast::<u8>().add(4).cast::<u32>() };
+    if mask & NAMESPACE_WRITE == 0 {
+        return Ok(());
+    }
+    let granted_sid: *mut c_void = unsafe { ace.cast::<u8>().add(8).cast() };
+    // SAFETY: only a validated ACCESS_ALLOWED_ACE containing the SID is
+    // inspected; verify both SID validity and length bounded by ACE.
+    if unsafe { IsValidSid(granted_sid) } == 0 {
+        return Err(refuse());
+    }
+    let sid_size = unsafe { GetLengthSid(granted_sid) } as usize;
+    if sid_size < 8 || sid_size + 8 > usize::from(header.ace_size) {
+        return Err(refuse());
+    }
+    // SYSTEM/Administrators are *not* a defense against elevated or
+    // hostile same-user actors. This is only a restrictive ACL signal.
+    if unsafe { EqualSid(granted_sid, user_sid) } == 0
+        && unsafe { EqualSid(granted_sid, system) } == 0
+        && unsafe { EqualSid(granted_sid, admins) } == 0
+    {
+        return Err(refuse());
+    }
     Ok(())
 }

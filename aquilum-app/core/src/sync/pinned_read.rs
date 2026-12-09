@@ -300,98 +300,11 @@ impl PinnedReadOnlyRoot {
 
         #[cfg(unix)]
         {
-            let mut file = self.open_relative_file(relative)?;
-            let before = file.metadata()
-                .map_err(|err| VaultPortError::Io(err.to_string()))?;
-            if !before.is_file() {
-                return Err(VaultPortError::UnsafePath);
-            }
-            use std::os::unix::fs::MetadataExt;
-            let identity = if require_identity {
-                if before.ino() == 0 || before.nlink() != 1 {
-                    return Err(VaultPortError::UnsafePath);
-                }
-                Some(PinnedFileIdentity { device: before.dev(), file: before.ino() })
-            } else {
-                None
-            };
-            if before.len() > max_bytes {
-                return Err(VaultPortError::PermissionDenied);
-            }
-
-            let mut bytes = Vec::new();
-            (&mut file).take(max_bytes + 1).read_to_end(&mut bytes)
-                .map_err(|err| VaultPortError::Io(err.to_string()))?;
-            if bytes.len() as u64 > max_bytes {
-                return Err(VaultPortError::PermissionDenied);
-            }
-            let after = file.metadata()
-                .map_err(|err| VaultPortError::Io(err.to_string()))?;
-            if !after.is_file() || before.len() != after.len()
-                || before.modified().ok() != after.modified().ok()
-                || after.len() != bytes.len() as u64
-                || identity.is_some_and(|id|
-                    after.dev() != id.device || after.ino() != id.file || after.nlink() != 1)
-            {
-                return Err(VaultPortError::FileChanged);
-            }
-            Ok(IdentifiedRead {
-                snapshot: LocalFileSnapshot {
-                    content_hash: blake3::hash(&bytes).to_hex().to_string(),
-                    bytes,
-                },
-                identity,
-            })
+            self.read_unix_inner(relative, max_bytes, require_identity)
         }
         #[cfg(windows)]
         {
-            let mut parent = self.open_relative_file(relative)?;
-            let before = parent.metadata()
-                .map_err(|error| VaultPortError::Io(error.to_string()))?;
-            if !before.is_file() {
-                return Err(VaultPortError::UnsafePath);
-            }
-            let identity = if require_identity {
-                let (device, file, links) =
-                    super::pinned_windows::file_identity_with_links(&parent)?;
-                if links != 1 {
-                    return Err(VaultPortError::UnsafePath);
-                }
-                Some(PinnedFileIdentity { device: u64::from(device), file })
-            } else {
-                None
-            };
-            if before.len() > max_bytes {
-                return Err(VaultPortError::PermissionDenied);
-            }
-            let mut bytes = Vec::new();
-            (&mut parent).take(max_bytes + 1).read_to_end(&mut bytes)
-                .map_err(|error| VaultPortError::Io(error.to_string()))?;
-            if bytes.len() as u64 > max_bytes {
-                return Err(VaultPortError::PermissionDenied);
-            }
-            let after = parent.metadata()
-                .map_err(|error| VaultPortError::Io(error.to_string()))?;
-            if !after.is_file() || before.len() != after.len()
-                || before.modified().ok() != after.modified().ok()
-                || after.len() != bytes.len() as u64
-            {
-                return Err(VaultPortError::FileChanged);
-            }
-            if let Some(id) = identity {
-                let (device, file, links) =
-                    super::pinned_windows::file_identity_with_links(&parent)?;
-                if u64::from(device) != id.device || file != id.file || links != 1 {
-                    return Err(VaultPortError::FileChanged);
-                }
-            }
-            Ok(IdentifiedRead {
-                snapshot: LocalFileSnapshot {
-                    content_hash: blake3::hash(&bytes).to_hex().to_string(),
-                    bytes,
-                },
-                identity,
-            })
+            self.read_windows_inner(relative, max_bytes, require_identity)
         }
         #[cfg(not(any(unix, windows)))]
         {
@@ -399,11 +312,121 @@ impl PinnedReadOnlyRoot {
             Err(VaultPortError::PermissionDenied)
         }
     }
+
+    #[cfg(unix)]
+    fn read_unix_inner(&self, relative: &SyncRelativePath, max_bytes: u64, require_identity: bool) -> Result<IdentifiedRead, VaultPortError> {
+        let mut file = self.open_relative_file(relative)?;
+        let before = file.metadata()
+            .map_err(|err| VaultPortError::Io(err.to_string()))?;
+        if !before.is_file() {
+            return Err(VaultPortError::UnsafePath);
+        }
+        use std::os::unix::fs::MetadataExt;
+        let identity = if require_identity {
+            if before.ino() == 0 || before.nlink() != 1 {
+                return Err(VaultPortError::UnsafePath);
+            }
+            Some(PinnedFileIdentity { device: before.dev(), file: before.ino() })
+        } else {
+            None
+        };
+        let bytes = read_bounded_bytes(&mut file, &before, max_bytes)?;
+        let after = file.metadata()
+            .map_err(|err| VaultPortError::Io(err.to_string()))?;
+        if !after.is_file() || before.len() != after.len()
+            || before.modified().ok() != after.modified().ok()
+            || after.len() != bytes.len() as u64
+            || identity.is_some_and(|id|
+                after.dev() != id.device || after.ino() != id.file || after.nlink() != 1)
+        {
+            return Err(VaultPortError::FileChanged);
+        }
+        Ok(identified_snapshot(bytes, identity))
+    }
+
+    #[cfg(windows)]
+    fn read_windows_inner(&self, relative: &SyncRelativePath, max_bytes: u64, require_identity: bool) -> Result<IdentifiedRead, VaultPortError> {
+        let mut parent = self.open_relative_file(relative)?;
+        let before = parent.metadata()
+            .map_err(|error| VaultPortError::Io(error.to_string()))?;
+        if !before.is_file() {
+            return Err(VaultPortError::UnsafePath);
+        }
+        let identity = if require_identity {
+            let (device, file, links) =
+                super::pinned_windows::file_identity_with_links(&parent)?;
+            if links != 1 {
+                return Err(VaultPortError::UnsafePath);
+            }
+            Some(PinnedFileIdentity { device: u64::from(device), file })
+        } else {
+            None
+        };
+        let bytes = read_bounded_bytes(&mut parent, &before, max_bytes)?;
+        let after = parent.metadata()
+            .map_err(|error| VaultPortError::Io(error.to_string()))?;
+        if !after.is_file() || before.len() != after.len()
+            || before.modified().ok() != after.modified().ok()
+            || after.len() != bytes.len() as u64
+        {
+            return Err(VaultPortError::FileChanged);
+        }
+        if let Some(id) = identity {
+            let (device, file, links) =
+                super::pinned_windows::file_identity_with_links(&parent)?;
+            if u64::from(device) != id.device || file != id.file || links != 1 {
+                return Err(VaultPortError::FileChanged);
+            }
+        }
+        Ok(identified_snapshot(bytes, identity))
+    }
+}
+
+#[cfg(any(unix, windows))]
+fn read_bounded_bytes(file: &mut std::fs::File, before: &std::fs::Metadata, max_bytes: u64) -> Result<Vec<u8>, VaultPortError> {
+    if before.len() > max_bytes {
+        return Err(VaultPortError::PermissionDenied);
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes + 1).read_to_end(&mut bytes)
+        .map_err(|err| VaultPortError::Io(err.to_string()))?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(VaultPortError::PermissionDenied);
+    }
+    Ok(bytes)
+}
+
+#[cfg(any(unix, windows))]
+fn identified_snapshot(bytes: Vec<u8>, identity: Option<PinnedFileIdentity>) -> IdentifiedRead {
+    IdentifiedRead { snapshot: LocalFileSnapshot {
+        content_hash: blake3::hash(&bytes).to_hex().to_string(), bytes,
+    }, identity }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn exact_bound_preserves_hash_and_rejects_nonexclusive_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("note.md");
+        let bytes = b"bounded bytes";
+        std::fs::write(&file, bytes).unwrap();
+        let reader = PinnedReadOnlyRoot::open(temp.path()).unwrap();
+        let relative = SyncRelativePath::parse("note.md").unwrap();
+        let read = reader.read_identified_bounded(&relative, bytes.len() as u64).unwrap();
+        assert!(read.identity.is_some());
+        assert_eq!(read.snapshot.bytes, bytes);
+        assert_eq!(read.snapshot.content_hash, blake3::hash(bytes).to_hex().to_string());
+        assert!(matches!(reader.read_identified_bounded(&relative, bytes.len() as u64 - 1),
+            Err(VaultPortError::PermissionDenied)));
+        std::fs::hard_link(&file, temp.path().join("alias.md")).unwrap();
+        assert!(matches!(reader.read_identified_bounded(&relative, bytes.len() as u64),
+            Err(VaultPortError::UnsafePath)));
+        assert_eq!(reader.read_bounded(&relative, bytes.len() as u64).unwrap().bytes, bytes);
+    }
 
     #[cfg(unix)]
     #[test]
