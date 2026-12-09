@@ -192,3 +192,19 @@ fn data_settings_create_starter_templates_in_configured_folder() {
     assert!(std::fs::read_dir(&folder).unwrap().next().is_some());
     assert_eq!(h.section(), Some(Section::Data));
 }
+
+
+#[test]
+fn config_change_keeps_restyle_priority_when_rows_also_change() {
+    use crate::app::settings::Effect;
+    use crate::ui::settings::schema::{Setter, Value};
+    let mut h = Harness::new();
+    let before = h.config();
+    let effect = h.app.apply(Setter::Config(|config, _| {
+        config.ui.font.font_size_base += 1;
+        config.templates.folder = "settings-repaint-priority".into();
+    }), Value::Bool(true));
+    assert!(matches!(effect, Effect::Restyle(true)));
+    assert_eq!(h.config().ui.font.font_size_base, before.ui.font.font_size_base + 1);
+    assert_eq!(h.config().templates.folder, "settings-repaint-priority");
+}

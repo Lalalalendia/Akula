@@ -1,5 +1,6 @@
 use super::*;
 use std::path::Path;
+use aquilum_core::settings::models::AppConfig;
 impl App {
     pub(in crate::app) fn apply(&mut self, setter: Setter, value: Value) -> Effect {
         match setter {
@@ -22,67 +23,57 @@ impl App {
                 self.refresh_home();
                 Effect::None
             }
-            Setter::Config(set) => {
-                let core = &self.workspace.core;
-                let before = core.settings.get_config();
-                let mut after = before.clone();
-                set(&mut after, &value);
-                let language_changed = before.ui.language != after.ui.language;
-                let colors_changed = before.ui.theme != after.ui.theme || before.ui.primary_color != after.ui.primary_color;
-                let fonts_changed = before.ui.font.font_family != after.ui.font.font_family
-                    || before.ui.font.font_weight != after.ui.font.font_weight
-                    || before.ui.font.font_size_base != after.ui.font.font_size_base
-                    || before.editor.font.font_family != after.editor.font.font_family
-                    || before.editor.font.font_weight != after.editor.font.font_weight
-                    || before.editor.font.font_size_base != after.editor.font.font_size_base
-                    || before.editor.line_height != after.editor.line_height
-                    || before.editor.max_width_ch != after.editor.max_width_ch;
-                let mcp_changed = serde_json::to_value(&before.mcp).ok() != serde_json::to_value(&after.mcp).ok();
-                let retention = before.trash.retention_days != after.trash.retention_days || before.history.retention_days != after.history.retention_days;
-                let json = |c: &aquilum_core::settings::models::AppConfig| serde_json::to_value((&c.analysis, &c.search)).ok();
-                let analysis_changed = json(&before) != json(&after);
-                let methods_toggled = crate::links::Method::enabled(&before).is_empty() != crate::links::Method::enabled(&after).is_empty();
-                crate::ui::motion::set(after.ui.animations);
-                let rows_changed = before.ui.animations != after.ui.animations
-                    || before.analysis.enable_bm25f != after.analysis.enable_bm25f
-                    || before.updates.auto != after.updates.auto
-                    || before.templates.folder != after.templates.folder
-                    || mcp_changed
-                    || retention
-                    || before.s3_onboarding != after.s3_onboarding || before.server_setup != after.server_setup;
-                let new_yandex_bucket = after.s3_onboarding.bucket.clone();
-                let dropbox_changed = before.dropbox_readonly != after.dropbox_readonly;
-                if let Err(error) = core.settings.update_config(after) {
-                    report!("настройки не сохранены: {error}");
-                    return Effect::None;
-                }
-                #[cfg(feature = "dropbox-readonly-preview")]
-                if dropbox_changed { self.dropbox_preview.invalidate(); }
-                if before.s3_onboarding.bucket != new_yandex_bucket {
-                    self.yandex_probe.set_bucket(&new_yandex_bucket);
-                    #[cfg(all(target_os = "windows", feature = "s3-pair-beta"))]
-                    self.s3_pair.invalidate_verification();
-                }
-                if mcp_changed {
-                    core.apply_mcp_settings();
-                }
-                if retention {
-                    self.cleanup_retention();
-                }
-                if language_changed || methods_toggled {
-                    Effect::Everything
-                } else if fonts_changed || colors_changed {
-                    Effect::Restyle(fonts_changed)
-                } else if rows_changed || dropbox_changed {
-                    Effect::Content
-                } else if analysis_changed {
-                    Effect::Panel
-                } else {
-                    Effect::None
-                }
-            }
+            Setter::Config(set) => self.apply_config(set, value),
         }
     }
+
+    fn apply_config(&mut self, set: fn(&mut AppConfig, &Value), value: Value) -> Effect {
+        let core = &self.workspace.core;
+        let before = core.settings.get_config();
+        let mut after = before.clone();
+        set(&mut after, &value);
+        let language_changed = before.ui.language != after.ui.language;
+        let colors_changed = before.ui.theme != after.ui.theme || before.ui.primary_color != after.ui.primary_color;
+        let fonts_changed = config_fonts_changed(&before, &after);
+        let mcp_changed = serde_json::to_value(&before.mcp).ok() != serde_json::to_value(&after.mcp).ok();
+        let retention = before.trash.retention_days != after.trash.retention_days || before.history.retention_days != after.history.retention_days;
+        let json = |c: &aquilum_core::settings::models::AppConfig| serde_json::to_value((&c.analysis, &c.search)).ok();
+        let analysis_changed = json(&before) != json(&after);
+        let methods_toggled = crate::links::Method::enabled(&before).is_empty() != crate::links::Method::enabled(&after).is_empty();
+        crate::ui::motion::set(after.ui.animations);
+        let rows_changed = config_rows_changed(&before, &after, mcp_changed, retention);
+        let new_yandex_bucket = after.s3_onboarding.bucket.clone();
+        let dropbox_changed = before.dropbox_readonly != after.dropbox_readonly;
+        if let Err(error) = core.settings.update_config(after) {
+            report!("настройки не сохранены: {error}");
+            return Effect::None;
+        }
+        #[cfg(feature = "dropbox-readonly-preview")]
+        if dropbox_changed { self.dropbox_preview.invalidate(); }
+        if before.s3_onboarding.bucket != new_yandex_bucket {
+            self.yandex_probe.set_bucket(&new_yandex_bucket);
+            #[cfg(all(target_os = "windows", feature = "s3-pair-beta"))]
+            self.s3_pair.invalidate_verification();
+        }
+        if mcp_changed {
+            core.apply_mcp_settings();
+        }
+        if retention {
+            self.cleanup_retention();
+        }
+        if language_changed || methods_toggled {
+            Effect::Everything
+        } else if fonts_changed || colors_changed {
+            Effect::Restyle(fonts_changed)
+        } else if rows_changed || dropbox_changed {
+            Effect::Content
+        } else if analysis_changed {
+            Effect::Panel
+        } else {
+            Effect::None
+        }
+    }
+
     pub(super) fn refresh_analysis(&mut self, root: &mut RenderRoot) {
         if self.panel_mode() == crate::links::Mode::Analysis {
             self.request_panel(root);
@@ -115,4 +106,25 @@ impl App {
             self.refresh_settings(root);
         }
     }
+}
+
+fn config_fonts_changed(before: &AppConfig, after: &AppConfig) -> bool {
+    before.ui.font.font_family != after.ui.font.font_family
+            || before.ui.font.font_weight != after.ui.font.font_weight
+            || before.ui.font.font_size_base != after.ui.font.font_size_base
+            || before.editor.font.font_family != after.editor.font.font_family
+            || before.editor.font.font_weight != after.editor.font.font_weight
+            || before.editor.font.font_size_base != after.editor.font.font_size_base
+            || before.editor.line_height != after.editor.line_height
+            || before.editor.max_width_ch != after.editor.max_width_ch
+}
+
+fn config_rows_changed(before: &AppConfig, after: &AppConfig, mcp_changed: bool, retention: bool) -> bool {
+    before.ui.animations != after.ui.animations
+            || before.analysis.enable_bm25f != after.analysis.enable_bm25f
+            || before.updates.auto != after.updates.auto
+            || before.templates.folder != after.templates.folder
+            || mcp_changed
+            || retention
+            || before.s3_onboarding != after.s3_onboarding || before.server_setup != after.server_setup
 }

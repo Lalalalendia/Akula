@@ -85,28 +85,8 @@ impl App {
         let body = ids.body;
         root.focus_on(Some(body.id()));
         match command { EditorCommand::Highlight => self.open_annotation_colors(root), EditorCommand::Explain => self.open_annotation_explanation(root), EditorCommand::ViewExplanation => self.preview_annotation_explanation(root), EditorCommand::ShowAnnotations => self.refresh_annotation_overlay(root), EditorCommand::HideAnnotations => self.hide_annotation_overlay(root), EditorCommand::RebindHeld => self.rebind_selected_annotation(root),
-            EditorCommand::Copy => {
-                let selected = body.get(root).and_then(|e| e.inner().selected_text());
-                if let Some(text) = selected
-                    && let Ok(mut cb) = arboard::Clipboard::new()
-                {
-                    let _ = cb.set_text(text);
-                }
-            }
-            EditorCommand::CopyCode { editor, opener } => {
-                // Resolve lazily against the exact editor that opened this menu.
-                // Large code bodies are allocated only after the user chooses Copy.
-                let source = if body.id() == *editor {
-                    body.get(root).and_then(|widget| widget.inner().fenced_code_body_from_start(*opener))
-                } else {
-                    None
-                };
-                if let Some(source) = source
-                    && let Ok(mut cb) = arboard::Clipboard::new()
-                {
-                    let _ = cb.set_text(source);
-                }
-            }
+            EditorCommand::Copy => copy_menu_selection(root, body),
+            EditorCommand::CopyCode { editor, opener } => copy_menu_code(root, body, *editor, *opener),
             EditorCommand::VideoTranscript(source) => self.open_video_transcript(root, source.clone()),
             EditorCommand::Paste => {
                 if let Ok(mut cb) = arboard::Clipboard::new()
@@ -130,4 +110,28 @@ impl App {
             }
         }
     }
+}
+
+fn copy_menu_selection(root: &RenderRoot, body: crate::ui::handle::Handle<TextEditor>) {
+        let selected = body.get(root).and_then(|e| e.inner().selected_text());
+        if let Some(text) = selected
+            && let Ok(mut cb) = arboard::Clipboard::new()
+        {
+            let _ = cb.set_text(text);
+        }
+}
+
+fn copy_menu_code(root: &RenderRoot, body: crate::ui::handle::Handle<TextEditor>, editor: WidgetId, opener: usize) {
+        // Resolve lazily against the exact editor that opened this menu.
+        // Large code bodies are allocated only after the user chooses Copy.
+        let source = if body.id() == editor {
+            body.get(root).and_then(|widget| widget.inner().fenced_code_body_from_start(opener))
+        } else {
+            None
+        };
+        if let Some(source) = source
+            && let Ok(mut cb) = arboard::Clipboard::new()
+        {
+            let _ = cb.set_text(source);
+        }
 }
