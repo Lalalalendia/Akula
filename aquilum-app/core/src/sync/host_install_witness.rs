@@ -40,20 +40,7 @@ pub(crate) fn read_installer_witness(
     // no approved owner/DACL/privileged broker attestation exists yet.
     #[cfg(feature = "sync-installed-host-unix-root-witness")]
     super::host_install_unix_root::require_root_owned_witness_path(witness_path)?;
-    let db_parent = db_path.parent().ok_or(HostCustodyError::InvalidHostLocation)?;
-    let witness_parent = witness_path.parent()
-        .ok_or(HostCustodyError::InvalidHostLocation)?;
-    // Validate both immediate parents with the same symlink/reparse rejection
-    // used for protected root pinning. This is not an ancestor/ACL attestation.
-    let pinned_witness_parent = PinnedProbeRoot::open(witness_parent)?;
-    let canonical_db_parent = fs::canonicalize(db_parent)?;
-    let canonical_witness_parent = fs::canonicalize(witness_parent)?;
-    if canonical_witness_parent.starts_with(&canonical_db_parent)
-        || canonical_db_parent.starts_with(&canonical_witness_parent)
-    {
-        // A witness inside the mutable DB namespace is not independent.
-        return Err(HostCustodyError::InvalidHostLocation);
-    }
+    let pinned_witness_parent = pin_independent_witness_parent(db_path, witness_path)?;
     let (file, first_id) = checked_member(witness_path)?
         .ok_or(HostCustodyError::InvalidHostLocation)?;
     let mut bytes = Vec::new();
@@ -114,4 +101,25 @@ fn decode_installer_witness(db_path: &Path, bytes: &[u8]) -> Result<HostLedgerOb
         return Err(HostCustodyError::InvalidHostLocation);
     }
     Ok(record.ledger_objects)
+}
+
+fn pin_independent_witness_parent(
+    db_path: &Path,
+    witness_path: &Path,
+) -> Result<PinnedProbeRoot, HostCustodyError> {
+    let db_parent = db_path.parent().ok_or(HostCustodyError::InvalidHostLocation)?;
+    let witness_parent = witness_path.parent()
+        .ok_or(HostCustodyError::InvalidHostLocation)?;
+    // Validate both immediate parents with the same symlink/reparse rejection
+    // used for protected root pinning. This is not an ancestor/ACL attestation.
+    let pinned_witness_parent = PinnedProbeRoot::open(witness_parent)?;
+    let canonical_db_parent = fs::canonicalize(db_parent)?;
+    let canonical_witness_parent = fs::canonicalize(witness_parent)?;
+    if canonical_witness_parent.starts_with(&canonical_db_parent)
+        || canonical_db_parent.starts_with(&canonical_witness_parent)
+    {
+        // A witness inside the mutable DB namespace is not independent.
+        return Err(HostCustodyError::InvalidHostLocation);
+    }
+    Ok(pinned_witness_parent)
 }

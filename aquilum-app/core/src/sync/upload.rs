@@ -50,18 +50,7 @@ pub fn upload_immutable_verified(
     intent: OperationIntent,
     bytes: &[u8],
 ) -> Result<UploadOutcome, VerifiedUploadError> {
-    if intent.action != JournalAction::UploadImmutable
-        || !matches!(intent.remote_guard.as_ref(), Some(RemoteGuard::Absent))
-    {
-        return Err(VerifiedUploadError::InvalidIntent);
-    }
-    if !remote.capabilities().conditional_create {
-        return Err(VerifiedUploadError::WeakProvider);
-    }
-    let hash = blake3::hash(bytes).to_hex().to_string();
-    if hash != intent.expected_content_hash {
-        return Err(VerifiedUploadError::ContentMismatch);
-    }
+    validate_immutable_upload_intent(remote, &intent, bytes)?;
 
     let id = intent.operation_id;
     let current = journal.begin(intent.clone())?;
@@ -309,6 +298,26 @@ fn validate_upload_readback(
     if object.content_hash.as_deref().is_some_and(|known| {
         known != intent.expected_content_hash
     }) {
+        return Err(VerifiedUploadError::ContentMismatch);
+    }
+    Ok(())
+}
+
+fn validate_immutable_upload_intent(
+    remote: &dyn RemoteStore,
+    intent: &OperationIntent,
+    bytes: &[u8],
+) -> Result<(), VerifiedUploadError> {
+    if intent.action != JournalAction::UploadImmutable
+        || !matches!(intent.remote_guard.as_ref(), Some(RemoteGuard::Absent))
+    {
+        return Err(VerifiedUploadError::InvalidIntent);
+    }
+    if !remote.capabilities().conditional_create {
+        return Err(VerifiedUploadError::WeakProvider);
+    }
+    let hash = blake3::hash(bytes).to_hex().to_string();
+    if hash != intent.expected_content_hash {
         return Err(VerifiedUploadError::ContentMismatch);
     }
     Ok(())
