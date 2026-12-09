@@ -35,6 +35,15 @@ impl App {
                     self.show_active(root);
                 }
             }
+            Step::Reader(_) | Step::CloseReader | Step::ReaderMove(_) | Step::ReaderMode(_) => self.probe_reader_action(root, step),
+            Step::Scroll(_) | Step::Video | Step::Evict(_) => self.probe_note_action(root, step),
+            Step::Wait | Step::Mark(_) | Step::Minimize(_) => {}
+        }
+    }
+
+    fn probe_reader_action(&mut self, root: &mut RenderRoot, step: &crate::memory_probe::Step) {
+        use crate::memory_probe::Step;
+        match step {
             Step::Reader(path) => {
                 let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 self.open_reader(root, super::reader::Opening { file: path.clone(), page: None, title, initial: None, peek: false });
@@ -59,6 +68,13 @@ impl App {
                     });
                 }
             }
+            _ => {}
+        }
+    }
+
+    fn probe_note_action(&mut self, root: &mut RenderRoot, step: &crate::memory_probe::Step) {
+        use crate::memory_probe::Step;
+        match step {
             Step::Scroll(fraction) => {
                 if let Some(ids) = &self.note_ids {
                     let scroll = ids.scroll;
@@ -76,7 +92,7 @@ impl App {
                     ids.body.edit(root, |mut body| crate::ui::editor::TextEditor::probe_evict(&mut body, embeds));
                 }
             }
-            Step::Wait | Step::Mark(_) | Step::Minimize(_) => {}
+            _ => {}
         }
     }
 
