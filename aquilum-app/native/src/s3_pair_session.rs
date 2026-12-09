@@ -208,22 +208,7 @@ impl PairSession {
                 let sealed = fs::read(&source).map_err(|_| ())?;
                 let invite = open_s3_pair_invite(&sealed, &password).map_err(|_| ())?;
                 let profile = S3PairProfile::from_authenticated_invite(&invite);
-                if destination_root.read_dir().map_err(|_| ())?.next().is_some()
-                    && !s3_pair_host::already_imported_on_registered_root(
-                        &core, &destination_root, &appdata, &profile,
-                    )
-                {
-                    // A nonempty, unrelated workspace can never be silently
-                    // combined with an imported remote root.
-                    return Err(());
-                }
-                // A failed prior import may have registered the SAME profile.
-                // Never rebind a different profile or a different remote root.
-                if let Some(existing) = s3_pair_host::read_pair_profile(
-                    &destination_root, &appdata,
-                ).map_err(|_| ())? {
-                    if existing != profile { return Err(()); }
-                }
+                admit_import_root(&core, &destination_root, &appdata, &profile)?;
                 // The entire remote trust / credential preflight runs BEFORE
                 // local workspace registration, profile binding and OS locks.
                 with_runtime(|rt| rt.block_on(s3_pair_host::verify_second_pair_remote(
@@ -306,6 +291,26 @@ impl PairSession {
         if started { self.active_root = Some(selected); }
         started
     }
+}
+
+fn admit_import_root(core: &Core, destination_root: &Path, appdata: &Path, profile: &S3PairProfile) -> Result<(), ()> {
+    if destination_root.read_dir().map_err(|_| ())?.next().is_some()
+        && !s3_pair_host::already_imported_on_registered_root(
+            core, destination_root, appdata, profile,
+        )
+    {
+        // A nonempty, unrelated workspace can never be silently
+        // combined with an imported remote root.
+        return Err(());
+    }
+    // A failed prior import may have registered the SAME profile.
+    // Never rebind a different profile or a different remote root.
+    if let Some(existing) = s3_pair_host::read_pair_profile(
+        destination_root, appdata,
+    ).map_err(|_| ())? {
+        if &existing != profile { return Err(()); }
+    }
+    Ok(())
 }
 
 fn with_runtime<T>(

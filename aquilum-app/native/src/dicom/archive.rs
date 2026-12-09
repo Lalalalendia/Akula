@@ -24,6 +24,25 @@ pub fn safe_member(name: &str) -> bool {
         && !part.contains(':') && !part.chars().any(|c| c.is_control()))
 }
 
+fn dicom_candidate_name(name: &str) -> bool {
+    if name.rsplit('/').next().is_some_and(|s| s.eq_ignore_ascii_case("DICOMDIR")) {
+        return false;
+    }
+    let extension = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("");
+    if !extension.is_empty()
+        && !extension.eq_ignore_ascii_case("dcm")
+        && !extension.eq_ignore_ascii_case("dicom") { return false; }
+    true
+}
+
+fn dicom_candidate_size(size: u64) -> Result<bool, String> {
+    if size < 132 { return Ok(false); }
+    if size > MAX_ENTRY_BYTES {
+        return Err("ZIP: DICOM-файл превышает лимит 128 МиБ".into());
+    }
+    Ok(true)
+}
+
 pub fn candidates(path: &Path) -> Result<Vec<String>, String> {
     let f = File::open(path).map_err(|e| format!("ZIP: {e}"))?;
     let mut zip = ZipArchive::new(f).map_err(|e| format!("ZIP: неверный каталог: {e}"))?;
@@ -45,17 +64,8 @@ pub fn candidates(path: &Path) -> Result<Vec<String>, String> {
         if !seen.insert(name.clone()) {
             return Err("ZIP: повторяющиеся имена файлов".into());
         }
-        if name.rsplit('/').next().is_some_and(|s| s.eq_ignore_ascii_case("DICOMDIR")) {
-            continue;
-        }
-        let extension = Path::new(&name).extension().and_then(|e| e.to_str()).unwrap_or("");
-        if !extension.is_empty()
-            && !extension.eq_ignore_ascii_case("dcm")
-            && !extension.eq_ignore_ascii_case("dicom") { continue; }
-        if entry.size() < 132 { continue; }
-        if entry.size() > MAX_ENTRY_BYTES {
-            return Err("ZIP: DICOM-файл превышает лимит 128 МиБ".into());
-        }
+        if !dicom_candidate_name(&name) { continue; }
+        if !dicom_candidate_size(entry.size())? { continue; }
         let mut magic = [0_u8; 132];
         entry.read_exact(&mut magic).map_err(|e| format!("ZIP: повреждённая запись: {e}"))?;
         if &magic[128..132] != b"DICM" { continue; }
