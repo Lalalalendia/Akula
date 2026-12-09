@@ -25,6 +25,10 @@ enum Rule {
 const CELL: &[&str] = &["colspan", "rowspan", "align", "valign"];
 
 fn rule(ctx: Ctx, name: &str) -> Option<Rule> {
+    structural_rule(ctx, name).or_else(|| detail_rule(ctx, name))
+}
+
+fn structural_rule(ctx: Ctx, name: &str) -> Option<Rule> {
     use Rule::Element as E;
     Some(match (ctx, name) {
         (Ctx::Root, "body") => E("body", Ctx::Body, &[]),
@@ -41,6 +45,13 @@ fn rule(ctx: Ctx, name: &str) -> Option<Rule> {
         (Ctx::Section, "poem") => E("blockquote", Ctx::Poem, &[]),
         (Ctx::Section | Ctx::Poem, "subtitle") => E("h2", Ctx::Style, &[]),
         (Ctx::Section, "table") => E("table", Ctx::Table, &[]),
+        _ => return None,
+    })
+}
+
+fn detail_rule(ctx: Ctx, name: &str) -> Option<Rule> {
+    use Rule::Element as E;
+    Some(match (ctx, name) {
         (Ctx::Style, "strong") => E("strong", Ctx::Style, &[]),
         (Ctx::Style, "emphasis") => E("em", Ctx::Style, &[]),
         (Ctx::Style, "style") => E("span", Ctx::Style, &[]),

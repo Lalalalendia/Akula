@@ -184,3 +184,20 @@ fn v1_migration_preserves_existing_intervals_and_closed_outcomes() {
     let conn=rusqlite::Connection::open(f.path()).unwrap();
     assert_eq!(conn.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),3);
 }
+
+
+#[test]
+fn rejected_frame_receipts_and_begin_conflicts_leave_committed_history_intact() {
+    let f=Fixture::new();
+    let mut db=f.open();
+    let (_,t)=begin(&mut db,"a",1);
+    let initial=db.checkpoint_frames("owner","a",receipt(t,480)).unwrap();
+    let (_,foreign)=load(2);
+    assert!(matches!(db.begin_frames("owner","a",&key(),180_000,foreign,48_000),Err(StoreError::Conflict)));
+    assert!(matches!(db.begin_frames("owner","a",&key(),180_001,t,48_000),Err(StoreError::Conflict)));
+    assert!(matches!(db.finish_frames("owner","a",receipt(foreign,960),StoredOutcome::Stopped),Err(StoreError::Conflict)));
+    assert!(matches!(db.finish_frames("owner","a",receipt(t,479),StoredOutcome::Stopped),Err(StoreError::Conflict)));
+    assert_eq!(db.frame_progress("owner","a").unwrap(),initial);
+    drop(db);
+    assert_eq!(f.open().frame_progress("owner","a").unwrap(),initial);
+}

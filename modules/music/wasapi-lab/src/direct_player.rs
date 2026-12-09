@@ -140,12 +140,7 @@ impl DirectPlayer {
             return if joined { Err(DirectError::Protocol) } else { Ok(None) };
         };
         let expected = self.player.ticket();
-        if s.ticket.owner() != expected.owner() || s.ticket.session() != expected.session()
-            || s.ticket.revision() > expected.revision()
-            || (joined && (!s.cleaned || !terminal(s.phase)))
-        {
-            return Err(DirectError::Protocol);
-        }
+        validate_snapshot(s,expected,joined)?;
         self.last = Some(s);
         if terminal(s.phase) { self.stopped = true; }
         if s.ticket == expected {
@@ -179,6 +174,16 @@ impl DirectPlayer {
         self.position_ms = self.anchor_ms.saturating_add(elapsed).min(self.duration_ms);
         Ok(())
     }
+}
+
+fn validate_snapshot(s:Snapshot,expected:Ticket,joined:bool)->Result<(),DirectError> {
+    if s.ticket.owner() != expected.owner() || s.ticket.session() != expected.session()
+        || s.ticket.revision() > expected.revision()
+        || (joined && (!s.cleaned || !terminal(s.phase)))
+    {
+        return Err(DirectError::Protocol);
+    }
+    Ok(())
 }
 
 fn terminal(phase: OutputPhase) -> bool {
