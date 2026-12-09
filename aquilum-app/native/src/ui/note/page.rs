@@ -128,9 +128,19 @@ pub fn hero_parts(view: Option<crate::ui::book::HeroView>) -> HeroParts {
     }
 }
 
-pub fn page(view: NoteView<'_>) -> (NewWidget<Flex>, NoteIds) {
-    #[cfg(test)]
-    let page_started = std::time::Instant::now();
+struct ToolbarParts {
+    widget: NewWidget<SizedBox>,
+    back_id: WidgetId,
+    forward_id: WidgetId,
+    focus_id: WidgetId,
+    focus_button: Handle<TextButton>,
+    focus_hidden: Vec<Handle<Visible>>,
+    search_id: WidgetId,
+    more_id: WidgetId,
+    name_handle: Handle<Caption>,
+}
+
+fn note_toolbar(view: &NoteView<'_>) -> ToolbarParts {
     let back = NewWidget::new(IconButton::new(icons::ARROW_LEFT, t("editor.back"))).disabled(!view.can_back);
     let forward = NewWidget::new(IconButton::new(icons::ARROW_RIGHT, t("editor.forward"))).disabled(!view.can_forward);
     let (back_id, forward_id) = (back.id(), forward.id());
@@ -155,6 +165,13 @@ pub fn page(view: NoteView<'_>) -> (NewWidget<Flex>, NoteIds) {
     let toolbar = NewWidget::new(SizedBox::new(NewWidget::new(toolbar)).height(Length::px(size::SIZE_40)))
         .with_props(PropertySet::new().with(Padding::all(Length::px(size::SPACE_4))).with(Gap::new(Length::px(size::SPACE_8))))
         .with_class(style::EDITOR);
+    ToolbarParts { widget: toolbar, back_id, forward_id, focus_id, focus_button, focus_hidden, search_id, more_id, name_handle }
+}
+
+pub fn page(view: NoteView<'_>) -> (NewWidget<Flex>, NoteIds) {
+    #[cfg(test)]
+    let page_started = std::time::Instant::now();
+    let ToolbarParts { widget: toolbar, back_id, forward_id, focus_id, focus_button, focus_hidden, search_id, more_id, name_handle } = note_toolbar(&view);
 
     let error_slot = Slot::fit(NewWidget::new(SizedBox::empty()).erased());
     let error_slot_handle = Handle::of(&error_slot);

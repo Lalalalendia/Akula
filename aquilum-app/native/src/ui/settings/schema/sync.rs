@@ -51,6 +51,33 @@ pub(super) fn sync_recovery(ctx: &Context) -> Vec<Block> {
         info(label, Some(description),
             Control::Status { text: value, tone }),
     ];
+    append_local_review(ctx, &mut rows);
+    #[cfg(feature = "s3-e2e01-review-preview")]
+    append_bound_publications(ctx, &mut rows);
+    if let Some(notice) = &ctx.sync_notice {
+        rows.push(info(t("settings.sync.reviewResult"), None,
+            Control::Status { text: notice.clone(), tone: Tone::Secondary }));
+    }
+    rows.push(info(
+        t("settings.sync.retention"),
+        Some(t("settings.sync.retentionHint")),
+        Control::Status {
+            text: t("settings.sync.retentionStatus"),
+            tone: Tone::Secondary,
+        },
+    ));
+    rows.push(info(
+        t("settings.sync.safety"),
+        Some(t("settings.sync.safetyHint")),
+        Control::Status {
+            text: t("settings.sync.noWriteAccess"),
+            tone: Tone::Muted,
+        },
+    ));
+    vec![Block { title: t("settings.sync.title"), rows }]
+}
+
+fn append_local_review(ctx: &Context, rows: &mut Vec<Row>) {
     if let Some(NativeRecoveryOverview::RequiresReview { examples, total_claims }) =
         ctx.sync_recovery.as_ref()
     {
@@ -111,11 +138,14 @@ pub(super) fn sync_recovery(ctx: &Context) -> Vec<Block> {
             ));
         }
     }
+}
+
+#[cfg(feature = "s3-e2e01-review-preview")]
+fn append_bound_publications(ctx: &Context, rows: &mut Vec<Row>) {
     // S3-E2E-01: separate cloud-VaultId visibility gate. The ordinary
     // local-workspace dashboard must NOT equate workspace UUID and cloud ID.
     // This preview is strictly observational: no action buttons, receipts,
     // File Gate grants, S3 ACK or baseline promotion.
-    #[cfg(feature = "s3-e2e01-review-preview")]
     if let Some(s3_status) = ctx.s3_bound_publications.as_ref() {
         let (value, tone) = match s3_status {
             NativeRecoveryOverview::JournalNotConfigured =>
@@ -153,25 +183,4 @@ pub(super) fn sync_recovery(ctx: &Context) -> Vec<Block> {
             )));
         }
     }
-    if let Some(notice) = &ctx.sync_notice {
-        rows.push(info(t("settings.sync.reviewResult"), None,
-            Control::Status { text: notice.clone(), tone: Tone::Secondary }));
-    }
-    rows.push(info(
-        t("settings.sync.retention"),
-        Some(t("settings.sync.retentionHint")),
-        Control::Status {
-            text: t("settings.sync.retentionStatus"),
-            tone: Tone::Secondary,
-        },
-    ));
-    rows.push(info(
-        t("settings.sync.safety"),
-        Some(t("settings.sync.safetyHint")),
-        Control::Status {
-            text: t("settings.sync.noWriteAccess"),
-            tone: Tone::Muted,
-        },
-    ));
-    vec![Block { title: t("settings.sync.title"), rows }]
 }
