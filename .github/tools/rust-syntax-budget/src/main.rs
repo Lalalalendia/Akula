@@ -221,6 +221,45 @@ struct Candidate {
     hard: bool,
 }
 
+fn displayed_candidates(candidates: &[Candidate], inventory: bool) -> Vec<&Candidate> {
+    if inventory {
+        // Never truncate the actionable over-cap backlog. Keep warning-only
+        // examples bounded; delta reports retain the existing compact limit.
+        candidates.iter().filter(|c| c.hard)
+            .chain(candidates.iter().filter(|c| !c.hard).take(40))
+            .collect()
+    } else {
+        candidates.iter().take(40).collect()
+    }
+}
+
+fn inventory_area(file: &str) -> &str {
+    for prefix in ["aquilum-app/core/src/", "aquilum-app/native/src/", "modules/"] {
+        if let Some(rest) = file.strip_prefix(prefix) {
+            let component = rest.split('/').next().unwrap_or(rest);
+            return &file[..prefix.len() + component.len()];
+        }
+    }
+    "other owned production"
+}
+
+fn print_inventory_backlog(candidates: &[Candidate]) {
+    let mut groups: BTreeMap<&str, (usize, usize, usize)> = BTreeMap::new();
+    for c in candidates.iter().filter(|c| c.hard) {
+        let group = groups.entry(inventory_area(&c.file)).or_default();
+        group.0 += 1;
+        group.1 += usize::from(c.metric.lines > LINE_CAP);
+        group.2 += usize::from(c.metric.complexity > CC_CAP);
+    }
+    println!("\n### Existing over-cap backlog by source area");
+    println!("| Area | Unique functions | Length >100 | Complexity >20 |");
+    println!("| --- | ---: | ---: | ---: |");
+    for (area, (total, length, complexity)) in groups {
+        println!("| {} | {} | {} | {} |", clean(area), total, length, complexity);
+    }
+    println!("All over-cap candidates follow, with up to 40 warning-only examples.");
+}
+
 impl Report {
     fn count(&mut self, metric: &Metric) {
         self.functions += 1;
@@ -281,10 +320,13 @@ impl Report {
             self.candidates.len(), hard, self.gaps.len());
         self.candidates.sort_by_key(|c| std::cmp::Reverse((
             c.hard, c.metric.lines.max(c.metric.complexity.saturating_mul(5)))));
+        if inventory {
+            print_inventory_backlog(&self.candidates);
+        }
         if !self.candidates.is_empty() {
             println!("\n| Source | Function | Lines | Complexity | Reason |");
             println!("| --- | --- | ---: | ---: | --- |");
-            for c in self.candidates.iter().take(40) {
+            for c in displayed_candidates(&self.candidates, inventory) {
                 let reason = match (c.length, c.complexity) {
                     (true, true) => "length + complexity",
                     (true, false) => "length",
@@ -471,5 +513,22 @@ mod tests {
         report.add("h.rs", vec![metric(101, 1)], Some(Vec::new()));
         assert!(report.blocked(false));
         assert!(report.complexity_regressions.is_empty());
+    }
+
+    #[test]
+    fn inventory_lists_all_over_cap_functions_without_expanding_delta_output() {
+        let mut report = Report::default();
+        for n in 0..55 {
+            report.add(&format!("aquilum-app/native/src/ui/f{n}.rs"), vec![metric(101, 21)], Some(Vec::new()));
+        }
+        for n in 0..45 {
+            report.add(&format!("aquilum-app/core/src/search/f{n}.rs"), vec![metric(61, 11)], Some(Vec::new()));
+        }
+        let all = displayed_candidates(&report.candidates, true);
+        assert_eq!(all.iter().filter(|c| c.hard).count(), 55);
+        assert_eq!(all.iter().filter(|c| !c.hard).count(), 40);
+        assert_eq!(displayed_candidates(&report.candidates, false).len(), 40);
+        assert_eq!(inventory_area("aquilum-app/native/src/ui/a.rs"), "aquilum-app/native/src/ui");
+        assert_eq!(inventory_area("modules/text-delta-codec/src/codec.rs"), "modules/text-delta-codec");
     }
 }

@@ -46,3 +46,19 @@ fn scripts_math_and_the_obsidian_marks_are_spans() {
     assert_eq!(inner(Kind::Footnote), ["[^1]"]);
     assert_eq!(inner(Kind::BlockId), ["^id"]);
 }
+
+
+#[test]
+fn nested_links_images_and_unicode_ranges_keep_their_source() {
+    let text = "Книга [![обложка](cover.png)](https://example.test) и [[→]](quantum-reader:cfi=c)";
+    let spans = inline(text);
+    let image = spans.iter().find(|s| s.kind == Kind::Image).unwrap();
+    assert_eq!(&text[image.whole.clone()], "![обложка](cover.png)");
+    assert!(image.target.is_none());
+    let link = spans.iter().find(|s| s.kind == Kind::Link).unwrap();
+    assert_eq!(link.target.as_ref().unwrap().0, "https://example.test");
+    assert!(link.whole.start < image.whole.start && image.whole.end < link.whole.end);
+    let reader = spans.iter().find(|s| s.kind == Kind::Reader).unwrap();
+    assert_eq!(&text[reader.inner.clone()], "→");
+    assert_eq!(reader.target.as_ref().unwrap().0, "quantum-reader:cfi=c");
+}

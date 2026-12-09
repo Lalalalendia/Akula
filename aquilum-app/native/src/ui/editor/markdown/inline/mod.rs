@@ -56,9 +56,39 @@ fn spanned(kind: Kind, whole: Range<usize>, marker: usize) -> Span {
     Span { target: None, kind, inner: whole.start + marker..whole.end - marker, whole }
 }
 
-pub fn inline(text: &str) -> Vec<Span> {
+type PendingLink = (Range<usize>, Kind, (String, bool), Option<Range<usize>>);
+
+fn start_link(range: Range<usize>, link_type: LinkType, dest_url: &str) -> PendingLink {
+    let kind = if is_reader(dest_url) { Kind::Reader } else { Kind::Link };
+    let shown = !matches!(link_type, LinkType::ReferenceUnknown | LinkType::CollapsedUnknown | LinkType::ShortcutUnknown);
+    let wiki = matches!(link_type, LinkType::WikiLink { .. });
+    let target = if link_type == LinkType::Email { format!("mailto:{dest_url}") } else { dest_url.to_string() };
+    (if shown { range } else { 0..0 }, kind, (target, wiki), None)
+}
+
+fn start_image(range: Range<usize>, link_type: LinkType, dest_url: &str) -> PendingLink {
+    let wiki = matches!(link_type, LinkType::WikiLink { .. });
+    let note = std::path::Path::new(dest_url).extension().is_none_or(|e| e.eq_ignore_ascii_case("md"));
+    let kind = if is_picture(dest_url, wiki) { Kind::Image } else { Kind::Link };
+    let shown = kind == Kind::Image || wiki && note;
+    (if shown { range } else { 0..0 }, kind, (dest_url.to_string(), true), None)
+}
+
+fn close_link(links: &mut Vec<PendingLink>, spans: &mut Vec<Span>) {
+    if let Some((whole, kind, target, inner)) = links.pop()
+        && !whole.is_empty()
+    {
+        match (kind, inner) {
+            (Kind::Image, inner) => spans.push(Span { kind, inner: inner.unwrap_or(whole.clone()), whole, target: None }),
+            (_, Some(inner)) => spans.push(Span { kind, whole, inner, target: Some(target) }),
+            _ => {}
+        }
+    }
+}
+
+fn collect_markdown_spans(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
-    let mut links: Vec<(Range<usize>, Kind, (String, bool), Option<Range<usize>>)> = Vec::new();
+    let mut links: Vec<PendingLink> = Vec::new();
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_WIKILINKS | Options::ENABLE_MATH;
     for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
         if let Some((_, _, _, inner)) = links.last_mut()
@@ -78,31 +108,11 @@ pub fn inline(text: &str) -> Vec<Span> {
                     spans.push(spanned(kind, range, n));
                 }
             }
-            Event::Start(Tag::Link { link_type, dest_url, .. }) => {
-                let kind = if is_reader(&dest_url) { Kind::Reader } else { Kind::Link };
-                let shown = !matches!(link_type, LinkType::ReferenceUnknown | LinkType::CollapsedUnknown | LinkType::ShortcutUnknown);
-                let wiki = matches!(link_type, LinkType::WikiLink { .. });
-                let target = if link_type == LinkType::Email { format!("mailto:{dest_url}") } else { dest_url.to_string() };
-                links.push((if shown { range } else { 0..0 }, kind, (target, wiki), None));
-            }
-            Event::Start(Tag::Image { link_type, dest_url, .. }) => {
-                let wiki = matches!(link_type, LinkType::WikiLink { .. });
-                let note = std::path::Path::new(dest_url.as_ref()).extension().is_none_or(|e| e.eq_ignore_ascii_case("md"));
-                let kind = if is_picture(&dest_url, wiki) { Kind::Image } else { Kind::Link };
-                let shown = kind == Kind::Image || wiki && note;
-                links.push((if shown { range } else { 0..0 }, kind, (dest_url.to_string(), true), None));
-            }
-            Event::End(TagEnd::Link | TagEnd::Image) => {
-                if let Some((whole, kind, target, inner)) = links.pop()
-                    && !whole.is_empty()
-                {
-                    match (kind, inner) {
-                        (Kind::Image, inner) => spans.push(Span { kind, inner: inner.unwrap_or(whole.clone()), whole, target: None }),
-                        (_, Some(inner)) => spans.push(Span { kind, whole, inner, target: Some(target) }),
-                        _ => {}
-                    }
-                }
-            }
+            Event::Start(Tag::Link { link_type, dest_url, .. }) =>
+                links.push(start_link(range, link_type, &dest_url)),
+            Event::Start(Tag::Image { link_type, dest_url, .. }) =>
+                links.push(start_image(range, link_type, &dest_url)),
+            Event::End(TagEnd::Link | TagEnd::Image) => close_link(&mut links, &mut spans),
             Event::Html(html) | Event::InlineHtml(html) if crate::ui::editor::embed::media::is_html_image(&html) => {
                 let whole = range.start..range.start + html.find('>').map_or(html.len(), |end| end + 1);
                 spans.push(Span { kind: Kind::Image, inner: whole.clone(), whole, target: None });
@@ -110,6 +120,10 @@ pub fn inline(text: &str) -> Vec<Span> {
             _ => {}
         }
     }
+    spans
+}
+
+fn normalize_reader_links(text: &str, spans: &mut [Span]) {
     for span in spans.iter_mut().filter(|s| s.kind == Kind::Link && s.target.as_ref().is_some_and(|(_, wiki)| *wiki)) {
         let rest = &text[span.whole.end..];
         if let Some(close) = rest.strip_prefix('(').and_then(|r| r.find(')'))
@@ -120,6 +134,11 @@ pub fn inline(text: &str) -> Vec<Span> {
             span.whole.end += close + 2;
         }
     }
+}
+
+pub fn inline(text: &str) -> Vec<Span> {
+    let mut spans = collect_markdown_spans(text);
+    normalize_reader_links(text, &mut spans);
     let literal: Vec<Range<usize>> = spans.iter().filter(|s| matches!(s.kind, Kind::Code | Kind::Math | Kind::Link | Kind::Reader | Kind::Image)).map(|s| s.whole.clone()).collect();
     let taken: Vec<Range<usize>> = spans.iter().map(|s| s.whole.clone()).collect();
     spans.extend(bare_urls(text).into_iter().filter(|url| !taken.iter().any(|t| t.start < url.end && url.start < t.end)).map(|url| {
