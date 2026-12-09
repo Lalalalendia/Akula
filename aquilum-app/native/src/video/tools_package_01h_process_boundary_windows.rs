@@ -165,13 +165,30 @@ mod witness {
         }
         Ok((OwnedHandle(info.process), OwnedHandle(info.thread)))
     }
-    pub(super) fn run() -> Result<(), String> {
+    fn require_disposable_runner() -> Result<(), String> {
         if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
             || std::env::var("RUNNER_OS").as_deref() != Ok("Windows")
             || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
             || std::env::var("GITHUB_EVENT_NAME").as_deref() != Ok("pull_request") {
             return Err(hold("witness must run on a disposable hosted Windows PR runner"));
         }
+        Ok(())
+    }
+
+    fn await_successful_exit(child: &OwnedHandle) -> Result<(), String> {
+        let waited = unsafe { WaitForSingleObject(child.0, WAIT_LIMIT_MS) };
+        if waited != WAIT_OBJECT_0 {
+            return Err(hold("benign child did not exit in bounded time"));
+        }
+        let mut exit_code = u32::MAX;
+        if unsafe { GetExitCodeProcess(child.0, &mut exit_code) } == 0 || exit_code != 0 {
+            return Err(hold("benign child exited abnormally"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn run() -> Result<(), String> {
+        require_disposable_runner()?;
         let root = PathBuf::from(std::env::var_os("AKULA_VIDEO_TOOLS_01H_ROOT")
             .ok_or_else(|| hold("lab root missing"))?);
         let source = PathBuf::from(std::env::var_os("AKULA_VIDEO_TOOLS_01H_SOURCE")
@@ -195,14 +212,7 @@ mod witness {
         fs::write(work.join("01h-launched"), b"created-with-pins-held")
             .map_err(|_| hold("cannot report verified child startup"))?;
         await_barrier(&work.join("01h-finish"), "second mutation probe")?;
-        let waited = unsafe { WaitForSingleObject(child.0, WAIT_LIMIT_MS) };
-        if waited != WAIT_OBJECT_0 {
-            return Err(hold("benign child did not exit in bounded time"));
-        }
-        let mut exit_code = u32::MAX;
-        if unsafe { GetExitCodeProcess(child.0, &mut exit_code) } == 0 || exit_code != 0 {
-            return Err(hold("benign child exited abnormally"));
-        }
+        await_successful_exit(&child)?;
         // Root and all four EXE handles stay open until the tested child exits.
         drop(thread);
         drop(child);

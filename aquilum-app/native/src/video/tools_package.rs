@@ -116,11 +116,7 @@ fn inspect_authenticated(root: &Path, raw: &[u8]) -> Result<AttestedContents, St
     regular(root, true)?;
     let data: Manifest = serde_json::from_slice(raw)
         .map_err(|_| hold("malformed, ambiguous or unknown-field signed manifest"))?;
-    if data.schema != 1 || data.product != "Akula Video Tools"
-        || data.platform != "windows-x86_64" || !version(&data.version)
-        || !hex(&data.source_commit, 40) || !hex(&data.cargo_lock_sha256, 64)
-        || data.binaries.len() != 3
-    { return Err(hold("wrong signed product, source, version or three-PE identity")); }
+    validate_manifest_identity(&data)?;
     let mut digests = [String::new(), String::new(), String::new()];
     for (i, entry) in data.binaries.iter().enumerate() {
         if entry.name != NAMES[i] || !hex(&entry.sha256, 64)
@@ -129,6 +125,20 @@ fn inspect_authenticated(root: &Path, raw: &[u8]) -> Result<AttestedContents, St
         hash_file(&root.join(NAMES[i]), entry.size, &entry.sha256)?;
         digests[i] = entry.sha256.clone();
     }
+    inspect_directory(root)?;
+    Ok(AttestedContents { version: data.version, digests })
+}
+
+fn validate_manifest_identity(data: &Manifest) -> Result<(), String> {
+    if data.schema != 1 || data.product != "Akula Video Tools"
+        || data.platform != "windows-x86_64" || !version(&data.version)
+        || !hex(&data.source_commit, 40) || !hex(&data.cargo_lock_sha256, 64)
+        || data.binaries.len() != 3
+    { return Err(hold("wrong signed product, source, version or three-PE identity")); }
+    Ok(())
+}
+
+fn inspect_directory(root: &Path) -> Result<(), String> {
     // This read-only witness tolerates only exact known package files, not
     // a second Akula app, arbitrary EXE, nested directory or user-data path.
     let allowed = [
@@ -146,7 +156,7 @@ fn inspect_authenticated(root: &Path, raw: &[u8]) -> Result<AttestedContents, St
         regular(&entry.path(), false)?;
     }
     regular(root, true)?;
-    Ok(AttestedContents { version: data.version, digests })
+    Ok(())
 }
 
 pub(super) fn verify_signed(root: &Path, raw: &[u8], signed: &str, trusted_key: &str)

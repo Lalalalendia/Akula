@@ -36,37 +36,47 @@ pub(super) fn inspect_owner_approved_package(
     let attested = verify_signed(root, manifest, signed, APPROVED_VIDEO_TOOLS_KEY)?;
     held.inspect(|name, file| {
         if name == "manifest.json" || name == "manifest.minisig" {
-            let (expected, maximum): (&[u8], usize) = if name == "manifest.json" {
-                (manifest, MAX_MANIFEST)
-            } else { (signed.as_bytes(), MAX_SIGNATURE) };
-            let mut raw = Vec::new();
-            file.take(maximum as u64 + 1).read_to_end(&mut raw)
-                .map_err(|_| hold("held metadata read failed"))?;
-            if raw.len() > maximum || raw != expected {
-                return Err(hold("held metadata differs from signed bytes"));
-            }
+            verify_held_metadata(name, file, manifest, signed)?;
         } else if let Some(i) = [
             "akula-video-mux.exe", "akula-yt-dlp.exe", "akula-quickjs.exe",
         ].iter().position(|item| *item == name) {
-            let mut digest = Sha256::new();
-            let mut buf = [0u8; 65536];
-            let mut size = 0u64;
-            loop {
-                let n = file.read(&mut buf).map_err(|_| hold("held PE unreadable"))?;
-                if n == 0 { break; }
-                size = size.checked_add(n as u64).ok_or_else(|| hold("PE length overflow"))?;
-                if size > 128 * 1024 * 1024 { return Err(hold("held PE oversized")); }
-                digest.update(&buf[..n]);
-            }
-            let hash: String = digest.finalize().iter().map(|v| format!("{v:02x}")).collect();
-            if hash != attested.digests[i] {
-                return Err(hold("held PE digest differs from authenticated manifest"));
-            }
+            verify_held_pe(file, &attested.digests[i])?;
         }
         Ok(())
     })?;
     Ok(ReadOnlyPinnedAttestation { _handles: held, _signed_version: attested.version })
 }
+fn verify_held_metadata(name: &str, file: &mut std::fs::File, manifest: &[u8], signed: &str) -> Result<(), String> {
+    let (expected, maximum): (&[u8], usize) = if name == "manifest.json" {
+        (manifest, MAX_MANIFEST)
+    } else { (signed.as_bytes(), MAX_SIGNATURE) };
+    let mut raw = Vec::new();
+    file.take(maximum as u64 + 1).read_to_end(&mut raw)
+        .map_err(|_| hold("held metadata read failed"))?;
+    if raw.len() > maximum || raw != expected {
+        return Err(hold("held metadata differs from signed bytes"));
+    }
+    Ok(())
+}
+
+fn verify_held_pe(file: &mut std::fs::File, expected: &str) -> Result<(), String> {
+    let mut digest = Sha256::new();
+    let mut buf = [0u8; 65536];
+    let mut size = 0u64;
+    loop {
+        let n = file.read(&mut buf).map_err(|_| hold("held PE unreadable"))?;
+        if n == 0 { break; }
+        size = size.checked_add(n as u64).ok_or_else(|| hold("PE length overflow"))?;
+        if size > 128 * 1024 * 1024 { return Err(hold("held PE oversized")); }
+        digest.update(&buf[..n]);
+    }
+    let hash: String = digest.finalize().iter().map(|v| format!("{v:02x}")).collect();
+    if hash != expected {
+        return Err(hold("held PE digest differs from authenticated manifest"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
