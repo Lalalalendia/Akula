@@ -325,12 +325,12 @@ impl FloorLedgerLab {
         }
     }
 
-    fn propose_locked(
+    fn validate_floor_proposal(
         &self,
         expected: TrustedFloorHead,
         binding: LabPlanBinding,
         receipt: &VerifiedPackageReceipt,
-    ) -> Result<ProposedFloor, LedgerError> {
+    ) -> Result<u64, LedgerError> {
         expected.validate()?;
         binding.validate()?;
         if expected.generation != 0 {
@@ -355,6 +355,35 @@ impl FloorLedgerLab {
         {
             return Err(LedgerError::InvalidBinding);
         }
+        Ok(next)
+    }
+
+    fn persist_floor_record(&self, next: u64, bytes: &[u8]) -> Result<(), LedgerError> {
+        let pending = name_for(next, true);
+        let committed = name_for(next, false);
+        let mut file = File::from(fs::openat(
+            &self.dir, pending.as_str(),
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL
+                | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        ).map_err(errno)?);
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::renameat_with(
+            &self.dir, pending.as_str(), &self.dir, committed.as_str(),
+            RenameFlags::NOREPLACE,
+        ).map_err(errno)?;
+        self.dir.sync_all()?;
+        Ok(())
+    }
+
+    fn propose_locked(
+        &self,
+        expected: TrustedFloorHead,
+        binding: LabPlanBinding,
+        receipt: &VerifiedPackageReceipt,
+    ) -> Result<ProposedFloor, LedgerError> {
+        let next = self.validate_floor_proposal(expected, binding, receipt)?;
 
         let (bytes, head) = record_bytes(expected, binding, receipt)?;
         if let Some(existing) = self.read_record(next)? {
@@ -369,21 +398,7 @@ impl FloorLedgerLab {
             });
         }
 
-        let pending = name_for(next, true);
-        let committed = name_for(next, false);
-        let mut file = File::from(fs::openat(
-            &self.dir, pending.as_str(),
-            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL
-                | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::RUSR | Mode::WUSR,
-        ).map_err(errno)?);
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        fs::renameat_with(
-            &self.dir, pending.as_str(), &self.dir, committed.as_str(),
-            RenameFlags::NOREPLACE,
-        ).map_err(errno)?;
-        self.dir.sync_all()?;
+        self.persist_floor_record(next, &bytes)?;
         Ok(ProposedFloor {
             proposed_head: head, idempotent_replay: false,
             requires_external_witness: true,

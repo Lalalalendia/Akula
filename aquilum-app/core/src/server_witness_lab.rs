@@ -353,6 +353,56 @@ impl InertWitnessLedgerLab {
         Err(WitnessError::Exhausted)
     }
 
+    fn require_new_witness_revision(
+        &self,
+        scan: &Scan,
+        request: &InertWitnessCasRequest,
+        independently_pinned: WitnessCheckpoint,
+    ) -> Result<(), WitnessError> {
+        // The FIRST question for a different request is whether this caller
+        // still holds the current independently anchored revision. A stale
+        // request is a CAS conflict, not an attempt to consume a second nonce
+        // or a different InstallId. Exact lost-ACK retry was handled above.
+        if scan.checkpoint != independently_pinned
+            || request.desired_revision != scan.checkpoint.revision + 1
+        {
+            return Err(WitnessError::CasConflict);
+        }
+        // Only a correctly sequenced new proposal can be checked against
+        // historical nonce and InstallId consumption.
+        if scan.nonces.contains(&request.approval_nonce) {
+            return Err(WitnessError::ConsumedNonce);
+        }
+        if scan.install_ids.contains(&request.install_id.0) {
+            return Err(WitnessError::ReusedInstallId);
+        }
+        if self.pending_exists(request.desired_revision)?
+            || self.read_record(request.desired_revision)?.is_some()
+        {
+            return Err(WitnessError::NeedsRepair);
+        }
+        Ok(())
+    }
+
+    fn persist_witness_record(&self, revision: u64, bytes: &[u8]) -> Result<(), WitnessError> {
+        let pending = filename(revision, true);
+        let committed = filename(revision, false);
+        let mut file = File::from(fs::openat(
+            &self.dir, pending.as_str(),
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL |
+                OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        ).map_err(errno)?);
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::renameat_with(
+            &self.dir, pending.as_str(), &self.dir, committed.as_str(),
+            RenameFlags::NOREPLACE,
+        ).map_err(errno)?;
+        self.dir.sync_all()?;
+        Ok(())
+    }
+
     fn record_locked(
         &self,
         request: InertWitnessCasRequest,
@@ -398,44 +448,9 @@ impl InertWitnessLedgerLab {
                 checkpoint: scan.checkpoint,
             });
         }
-        // The FIRST question for a different request is whether this caller
-        // still holds the current independently anchored revision. A stale
-        // request is a CAS conflict, not an attempt to consume a second nonce
-        // or a different InstallId. Exact lost-ACK retry was handled above.
-        if scan.checkpoint != independently_pinned
-            || request.desired_revision != scan.checkpoint.revision + 1
-        {
-            return Err(WitnessError::CasConflict);
-        }
-        // Only a correctly sequenced new proposal can be checked against
-        // historical nonce and InstallId consumption.
-        if scan.nonces.contains(&request.approval_nonce) {
-            return Err(WitnessError::ConsumedNonce);
-        }
-        if scan.install_ids.contains(&request.install_id.0) {
-            return Err(WitnessError::ReusedInstallId);
-        }
-        if self.pending_exists(request.desired_revision)?
-            || self.read_record(request.desired_revision)?.is_some()
-        {
-            return Err(WitnessError::NeedsRepair);
-        }
+        self.require_new_witness_revision(&scan, &request, independently_pinned)?;
 
-        let pending = filename(request.desired_revision, true);
-        let committed = filename(request.desired_revision, false);
-        let mut file = File::from(fs::openat(
-            &self.dir, pending.as_str(),
-            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL |
-                OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::RUSR | Mode::WUSR,
-        ).map_err(errno)?);
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        fs::renameat_with(
-            &self.dir, pending.as_str(), &self.dir, committed.as_str(),
-            RenameFlags::NOREPLACE,
-        ).map_err(errno)?;
-        self.dir.sync_all()?;
+        self.persist_witness_record(request.desired_revision, &bytes)?;
 
         // Re-open by pinned directory FD; never authorize activation.
         let readback = self.read_record(request.desired_revision)?
