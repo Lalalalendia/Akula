@@ -198,20 +198,7 @@ fn process_job(queue: &mut Queue, tools: &Tools, lease: &Lease, threads: u8) -> 
         input.verify(source)?;
         let cues = {
             let mut check = heartbeat(queue, lease, &mut last);
-            let wav = media::window(tools, source, recipe.track, start..end, &temp, &mut check)?;
-            if media::has_audio(&wav)? {
-                recognize(
-                    tools,
-                    &wav,
-                    &recipe.language,
-                    threads,
-                    start..end,
-                    &temp,
-                    &mut check,
-                )?
-            } else {
-                Vec::new()
-            }
+            recognize_job_window(tools, source, &recipe, threads, start..end, &temp, &mut check)?
         };
         input.verify(source)?;
         queue.append(
@@ -239,6 +226,23 @@ fn heartbeat<'a>(
             *at = Instant::now();
         }
         Ok(())
+    }
+}
+
+fn recognize_job_window(tools: &Tools, source: &Path, recipe: &Recipe, threads: u8, range: std::ops::Range<i64>, temp: &Workspace, check: &mut impl FnMut() -> Result<()>) -> Result<Vec<Cue>> {
+    let wav = media::window(tools, source, recipe.track, range.clone(), temp, check)?;
+    if media::has_audio(&wav)? {
+        recognize(
+            tools,
+            &wav,
+            &recipe.language,
+            threads,
+            range,
+            temp,
+            check,
+        )
+    } else {
+        Ok(Vec::new())
     }
 }
 

@@ -161,9 +161,7 @@ pub struct AnnotationStore {
 }
 
 impl AnnotationStore {
-    /// Must receive an app-owned data path, never a user note or vault path.
-    pub fn open(path: &Path) -> Result<Self, StoreError> {
-        let mut connection = Connection::open(path).map_err(|_| StoreError::Storage)?;
+    fn checked_schema_version(connection: &Connection) -> Result<i64, StoreError> {
         // Reject an unrelated database before changing its journal mode.
         let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(|_| StoreError::Storage)?;
@@ -179,13 +177,10 @@ impl AnnotationStore {
         {
             return Err(StoreError::UnsupportedVersion);
         }
-        connection.execute_batch(
-            "PRAGMA foreign_keys=ON;
-             PRAGMA journal_mode=WAL;
-             PRAGMA synchronous=FULL;
-             PRAGMA busy_timeout=3000;",
-        ).map_err(|_| StoreError::Storage)?;
-        if version == 0 {
+        Ok(version)
+    }
+
+    fn initialize_schema(connection: &mut Connection) -> Result<(), StoreError> {
             let initial = encode(&[])?;
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|_| StoreError::Storage)?;
@@ -203,6 +198,21 @@ impl AnnotationStore {
             tx.execute_batch("PRAGMA user_version=1;")
                 .map_err(|_| StoreError::Storage)?;
             tx.commit().map_err(|_| StoreError::Storage)?;
+        Ok(())
+    }
+
+    /// Must receive an app-owned data path, never a user note or vault path.
+    pub fn open(path: &Path) -> Result<Self, StoreError> {
+        let mut connection = Connection::open(path).map_err(|_| StoreError::Storage)?;
+        let version = Self::checked_schema_version(&connection)?;
+        connection.execute_batch(
+            "PRAGMA foreign_keys=ON;
+             PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=FULL;
+             PRAGMA busy_timeout=3000;",
+        ).map_err(|_| StoreError::Storage)?;
+        if version == 0 {
+            Self::initialize_schema(&mut connection)?;
         }
         let store = Self { connection };
         store.load()?;
