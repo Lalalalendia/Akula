@@ -238,12 +238,7 @@ pub fn page(view: NoteView<'_>) -> (NewWidget<Flex>, NoteIds) {
     let scroll_handle = Handle::of(&scroll);
     let find = Slot::fit(NewWidget::new(SizedBox::empty()).erased());
     let find_handle = Handle::of(&find);
-    let page = Flex::column()
-        .cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_fixed(toolbar)
-        .with_fixed(find)
-        .with(scroll, 1.0);
-    let page = NewWidget::new(page).with_class(style::EDITOR);
+    let page = note_page_shell(toolbar, find, scroll);
     let ids = NoteIds {
         back: back_id,
         forward: forward_id,
@@ -266,12 +261,18 @@ pub fn page(view: NoteView<'_>) -> (NewWidget<Flex>, NoteIds) {
         find: find_handle,
     };
     #[cfg(test)]
+    record_page_creation(constructor, doc.rescan, doc.load, markdown, page_started.elapsed());
+    (page, ids)
+}
+
+#[cfg(test)]
+fn record_page_creation(constructor: std::time::Duration, document_rescan: std::time::Duration, document_window: std::time::Duration, markdown: std::time::Duration, page_total: std::time::Duration) {
     LAST_PAGE.with(|slot| slot.set(EditorPageProfile {
         constructor,
-        document_rescan: doc.rescan,
-        document_window: doc.load,
+        document_rescan: document_rescan,
+        document_window: document_window,
         markdown,
-        page_total: page_started.elapsed(),
+        page_total: page_total,
         install: std::time::Duration::ZERO,
         slot_pod: std::time::Duration::ZERO,
         slot_remove: std::time::Duration::ZERO,
@@ -279,5 +280,14 @@ pub fn page(view: NoteView<'_>) -> (NewWidget<Flex>, NoteIds) {
         slot_framework: std::time::Duration::ZERO,
         save_error_refresh: std::time::Duration::ZERO,
     }));
-    (page, ids)
+}
+
+fn note_page_shell(toolbar: NewWidget<SizedBox>, find: NewWidget<Slot>, scroll: NewWidget<ScrollArea<Flex>>) -> NewWidget<Flex> {
+    let page = Flex::column()
+        .cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_fixed(toolbar)
+        .with_fixed(find)
+        .with(scroll, 1.0);
+    let page = NewWidget::new(page).with_class(style::EDITOR);
+    page
 }
