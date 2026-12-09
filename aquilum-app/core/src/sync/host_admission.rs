@@ -6,6 +6,8 @@
 //! This is NOT a VaultPort, protective receipt, or local mutation authority:
 //! no sync executor can create, replace, rename, delete or commit a baseline.
 
+mod verification;
+
 use super::pinned_read::{PinnedFileIdentity, PinnedReadOnlyRoot};
 use super::protection_store::{
     ProtectionOutcome, ProtectionStoreError, SqliteProtectionStore, MAX_PROTECTED_ORIGINAL_BYTES,
@@ -332,36 +334,15 @@ impl<'a> RegisteredReadAdmission<'a> {
 
         let saved = store.read_bound_preimage(operation)?
             .ok_or(ProtectionStoreError::UnboundOriginal)?;
-        if saved.original.path != *relative
-            || saved.original.content_hash != expected_hash
-        {
-            return Err(ProtectionStoreError::OperationCollision.into());
-        }
-        let root_id = PinnedFileIdentity {
-            device: self.initial.0,
-            file: self.initial.1,
-        };
-        if saved.root != root_id {
-            return Err(VaultPortError::FileChanged.into());
-        }
+        self.require_saved_preimage(&saved, relative, expected_hash)?;
 
         let first = self.pinned.read_identified_bounded(
             relative, MAX_PROTECTED_ORIGINAL_BYTES as u64)?;
-        if first.identity != Some(saved.file)
-            || first.snapshot.content_hash != expected_hash
-            || first.snapshot.bytes != saved.original.bytes
-        {
-            return Err(VaultPortError::FileChanged.into());
-        }
+        verification::check_preimage_read(&first, &saved, expected_hash)?;
         self.check_root()?;
         let second = self.pinned.read_identified_bounded(
             relative, MAX_PROTECTED_ORIGINAL_BYTES as u64)?;
-        if second.identity != Some(saved.file)
-            || second.snapshot.content_hash != expected_hash
-            || second.snapshot.bytes != saved.original.bytes
-        {
-            return Err(VaultPortError::FileChanged.into());
-        }
+        verification::check_preimage_read(&second, &saved, expected_hash)?;
         self.check_root()?;
         Ok(())
     }
@@ -479,25 +460,8 @@ impl<'a> RegisteredReadAdmission<'a> {
         if self.core.requires_installed_host_epoch() {
             return Err(LocalCreateError::Admission(VaultPortError::PermissionDenied));
         }
-        let record = journal.get(operation)?
-            .ok_or(LocalCreateError::InvalidStagedIntent)?;
-        if record.phase != JournalPhase::Staged
-            || record.intent.action != JournalAction::StageDownload
-            || record.intent.remote_guard.is_some()
-            || record.intent.vault_id != expected_vault
-            || expected_profile_id.is_some_and(|id| id != record.intent.profile_id)
-            || record.intent.expected_baseline.is_some()
-            || record.staged_hash.as_deref()
-                != Some(record.intent.expected_content_hash.as_str())
-            || journal.baseline(record.intent.vault_id, record.intent.document_id)?.is_some()
-        {
-            return Err(LocalCreateError::InvalidStagedIntent);
-        }
+        let (record, bytes) = verification::load_staged_create(journal, cache, operation, expected_vault, expected_profile_id)?;
         let relative = &record.intent.path;
-        let bytes = cache.verified_blob(&record.intent.expected_content_hash)?;
-        if bytes.len() > MAX_PROTECTED_ORIGINAL_BYTES {
-            return Err(LocalCreateError::InvalidStagedIntent);
-        }
         self.check_root()?;
         // All native WAL evidence and journal sidecars must stay outside the
         // registered vault even for the existing local-only creation path.
@@ -512,14 +476,7 @@ impl<'a> RegisteredReadAdmission<'a> {
         // Read and write are always relative to an OS directory handle. The
         // root registry and the on-path parent ID are checked both before
         // publication and after it; other processes can still race.
-        let parent = self.pinned.open_parent_for_create(&self.root_path, relative)?;
-        let parent_id = local_create::directory_identity(&parent)?;
-        self.reject_existing_portable_collision(relative)?;
-        let refreshed = self.pinned.open_parent_for_create(&self.root_path, relative)?;
-        if local_create::directory_identity(&refreshed)? != parent_id {
-            return Err(VaultPortError::FileChanged.into());
-        }
-        self.check_root()?;
+        let (parent, parent_id, _refreshed) = self.verify_create_parent(relative)?;
 
         let leaf = relative.as_str().rsplit('/').next()
             .ok_or(LocalCreateError::InvalidStagedIntent)?;
@@ -538,51 +495,10 @@ impl<'a> RegisteredReadAdmission<'a> {
             // acknowledgement or durability check was lost. Never replay.
             _ => LocalCreateError::PublicationUncertain,
         })?;
-        // The OS publication has happened. Any error below is ambiguous:
-        // leave the staged journal intact and require recovery/readback.
-        let fresh_parent = self.pinned.open_parent_for_create(&self.root_path, relative)
-            .map_err(|_| LocalCreateError::PublicationUncertain)?;
-        if local_create::directory_identity(&fresh_parent)
-            .map_err(|_| LocalCreateError::PublicationUncertain)? != parent_id
-        {
-            return Err(LocalCreateError::PublicationUncertain);
-        }
-        self.check_root().map_err(|_| LocalCreateError::PublicationUncertain)?;
-        let observed = self.pinned.read_identified_bounded(
-            relative, MAX_PROTECTED_ORIGINAL_BYTES as u64,
-        ).map_err(|_| LocalCreateError::PublicationUncertain)?;
-        if observed.identity != Some(outcome.file)
-            || observed.snapshot.content_hash != record.intent.expected_content_hash
-            || observed.snapshot.bytes != bytes
-        {
-            return Err(LocalCreateError::PublicationUncertain);
-        }
-        self.check_root().map_err(|_| LocalCreateError::PublicationUncertain)?;
+        let (_fresh_parent, _observed) = self.verify_create_readback(relative, parent_id, &record, &bytes, &outcome)?;
 
-        // Only the uninterrupted Unix path, after the actual successful
-        // stage-file fsync, atomic rename-no-replace, pinned destination
-        // readback and parent-directory fsync, may append this informational
-        // audit. A crash before it leaves no record and ALWAYS requires HOLD.
-        // SQLite WAL/FULL persists this observation, not an editable file
-        // provenance token or a synchronization baseline.
         #[cfg(unix)]
-        {
-            if !outcome.native_parent_synced {
-                return Err(LocalCreateError::PublicationUncertain);
-            }
-            let observation = super::journal::NativeLocalPublicationObservation {
-                operation_id: operation,
-                vault_id: record.intent.vault_id,
-                path: relative.clone(),
-                expected_content_hash: record.intent.expected_content_hash.clone(),
-                parent: parent_id,
-                final_file: outcome.file,
-                byte_length: outcome.byte_length,
-            };
-            journal.record_native_local_publication_observation_once(&observation)
-                .map_err(|_| LocalCreateError::PublicationUncertain)?;
-            self.check_root().map_err(|_| LocalCreateError::PublicationUncertain)?;
-        }
+        self.record_create_observation(journal, operation, &record, parent_id, &outcome)?;
         // No Windows directory durability attestation exists yet.
         Ok(outcome)
     }
@@ -852,20 +768,7 @@ impl<'a> RegisteredReadAdmission<'a> {
         }
         let leaf = relative.as_str().rsplit('/').next()
             .ok_or(LocalRecoveryError::Admission(VaultPortError::UnsafePath))?;
-        let (stage, final_name) = local_recovery::capture_names(
-            &parent, operation, leaf, &case.evidence,
-            &case.expected_content_hash, MAX_PROTECTED_ORIGINAL_BYTES as u64,
-        )?;
-        // Copy bytes only after comparing current names again against the
-        // historical identities. This still cannot prevent another process
-        // changing the vault immediately after a successful archive.
-        let observed = local_recovery::inspect_names(
-            &parent, operation, leaf, &case.expected_content_hash,
-            MAX_PROTECTED_ORIGINAL_BYTES as u64,
-        )?;
-        if observed.0 != case.evidence.stage || observed.1 != case.evidence.final_name {
-            return Err(LocalRecoveryError::UnstableObservation);
-        }
+        let (stage, final_name) = verification::capture_verified_archive(&parent, operation, leaf, &case)?;
         let current_parent = self.pinned.open_parent_for_inspection(relative)
             .map_err(|_| LocalRecoveryError::UnstableObservation)?;
         if local_create::directory_identity(&current_parent)
