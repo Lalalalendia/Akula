@@ -117,7 +117,6 @@ pub(super) fn serve(
 impl Manager<'_> {
     fn handle(&mut self, command: Command) -> Result<(), String> {
         match command {
-            Command::Action(Action::InstallTools) => self.install_tools(),
             Command::SetTool(tool, path) => self.prepare(|this| {
                 if this.installation.is_some() {
                     return Err("speech toolkit installation is in progress".into());
@@ -129,8 +128,6 @@ impl Manager<'_> {
             Command::Inspect(source) => self.prepare(|this| this.inspect(source)),
             Command::Batch(sources) => self.prepare(|this| this.add_batch(sources)),
             Command::PublishedVideo(path) => { self.published_video(path); Ok(()) }
-            Command::Action(Action::AutoDownloads(enabled)) => self.set_auto_downloads(enabled),
-            Command::Action(Action::CpuMode(mode)) => self.config.set_cpu_mode(&self.profile, mode),
             Command::Export(id, path) => self.prepare(|this| {
                 this.admit(id)?;
                 super::export::save(&this.queue, id, &path)?;
@@ -140,31 +137,41 @@ impl Manager<'_> {
             Command::CaptionPage(track, page) => { self.caption_page(track, page); Ok(()) }
             Command::Transcript(request) => { self.transcript(request); Ok(()) }
             Command::VideoTranscript(request) => { self.open_video_transcript(request); Ok(()) }
-            Command::Action(Action::ShowCaptions(id)) => self.prepare(|this| {
+            Command::Shutdown => Ok(()),
+            Command::Action(action) => self.handle_action(action),
+        }
+    }
+
+    fn handle_action(&mut self, action: Action) -> Result<(), String> {
+        match action {
+            Action::InstallTools => self.install_tools(),
+            Action::AutoDownloads(enabled) => self.set_auto_downloads(enabled),
+            Action::CpuMode(mode) => self.config.set_cpu_mode(&self.profile, mode),
+            Action::ShowCaptions(id) => self.prepare(|this| {
                 let track = Attached::new(&this.queue, id, this.page_requests.clone())?;
                 this.shared
                     .playback
                     .select(Some(Arc::new(track)), this.wake);
                 Ok(())
             }),
-            Command::Action(Action::HideCaptions) => {
+            Action::HideCaptions => {
                 self.shared.playback.select(None, self.wake);
                 Ok(())
             }
-            Command::Action(Action::UseTrack(track)) => self.prepare(|this| this.add(track)),
-            Command::Action(Action::Run(id)) => self.start(id, false),
-            Command::Action(Action::RunQueue) => self.run_queue(),
-            Command::Action(Action::StopQueue) => self.stop_queue(),
-            Command::Action(Action::Pause(id)) => self.pause(id),
-            Command::Action(Action::Cancel(id)) => {
+            Action::UseTrack(track) => self.prepare(|this| this.add(track)),
+            Action::Run(id) => self.start(id, false),
+            Action::RunQueue => self.run_queue(),
+            Action::StopQueue => self.stop_queue(),
+            Action::Pause(id) => self.pause(id),
+            Action::Cancel(id) => {
                 self.admit(id)?;
                 self.queue.cancel(id).map_err(|error| error.to_string())
             }
-            Command::Action(Action::DismissMedia) => {
+            Action::DismissMedia => {
                 self.view.selection = None;
                 Ok(())
             }
-            Command::Action(Action::Older) => {
+            Action::Older => {
                 if self.view.older
                     && let Some(last) = self.view.jobs.last()
                 {
@@ -172,12 +179,11 @@ impl Manager<'_> {
                 }
                 Ok(())
             }
-            Command::Action(Action::Newer) => {
+            Action::Newer => {
                 self.bounds.pop();
                 Ok(())
             }
-            Command::Action(Action::Refresh | Action::OpenTranscript(_) | Action::PickTool(_) | Action::PickMedia | Action::PickBatch | Action::Export(_))
-            | Command::Shutdown => Ok(()),
+            Action::Refresh | Action::OpenTranscript(_) | Action::PickTool(_) | Action::PickMedia | Action::PickBatch | Action::Export(_) => Ok(()),
         }
     }
 

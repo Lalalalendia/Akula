@@ -1,6 +1,6 @@
 use super::{Config, Manager, Notice};
 use crate::workspace::speech_jobs::transcript::{Reply, Response, VideoRequest, VideoStatus};
-use aquilum_core::background_jobs::{JobId, Queue, Spec, State, speech};
+use aquilum_core::background_jobs::{Job, JobId, Queue, Spec, State, speech};
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
@@ -106,77 +106,100 @@ impl Manager<'_> {
                     let result = worker
                         .join()
                         .map_err(|_| "video admission worker terminated")?;
-                    if !preparation.config.same_tools(&self.config) {
-                        pending.stage = self.prepare_video(&pending.source)?;
-                        return Ok(None);
-                    }
-                    let id = match result? {
-                        Admission::Existing(id) => id,
-                        Admission::New(spec) => {
-                            self.bounds.clear();
-                            self.queue
-                                .enqueue(&spec)
-                                .map_err(|error| error.to_string())?
-                        }
-                        Admission::ToolsRequired => {
-                            return Ok(Some(Reply::VideoStatus(VideoStatus::ToolsRequired)));
-                        }
-                    };
-                    pending.stage = Stage::Queued(id);
-                    return self.advance_video(pending);
+                    let tools_changed = !preparation.config.same_tools(&self.config);
+                    return self.finish_video_preparation(pending, result, tools_changed);
                 }
                 VideoStatus::Preparing
             }
             Stage::Queued(id) | Stage::Started(id) => {
                 let id = *id;
-                let job = self.job(id)?;
-                let started = matches!(pending.stage, Stage::Started(_));
-                let active = self.worker.as_ref().is_some_and(|worker| worker.id == id);
-                match job.state {
-                    State::Completed => return video_page(&self.queue, id),
-                    State::Paused | State::Cancelled | State::Failed if job.committed > 0 => {
-                        return video_page(&self.queue, id);
-                    }
-                    State::Cancelled => return stopped(job.state),
-                    State::Failed if started => {
-                        return Err(job
-                            .error
-                            .unwrap_or_else(|| "speech recognition failed".into()));
-                    }
-                    State::Paused if started => return stopped(job.state),
-                    _ => {}
-                }
-                if active {
-                    pending.stage = Stage::Started(id);
-                    VideoStatus::Recognizing {
-                        committed: job.committed,
-                        total: job.total,
-                    }
-                } else if started {
-                    return match &self.view.notice {
-                        Some(Notice::MemoryPressure) => {
-                            Ok(Some(Reply::VideoStatus(VideoStatus::MemoryPressure)))
-                        }
-                        Some(Notice::Error(error)) => Err(error.clone()),
-                        _ => Ok(Some(Reply::VideoStatus(VideoStatus::LeaseBusy))),
-                    };
-                } else if self.worker.is_none() && self.installation.is_none() {
-                    self.start(id, false)?;
-                    pending.stage = Stage::Started(id);
-                    VideoStatus::Recognizing {
-                        committed: job.committed,
-                        total: job.total,
-                    }
-                } else {
-                    VideoStatus::Queued
-                }
+                return self.advance_video_job(pending, id);
             }
         };
+        self.publish_video_status(pending, status);
+        Ok(None)
+    }
+
+    fn finish_video_preparation(&mut self, pending: &mut Pending, result: Result<Admission, String>, tools_changed: bool) -> Result<Option<Reply>, String> {
+        if tools_changed {
+            pending.stage = self.prepare_video(&pending.source)?;
+            return Ok(None);
+        }
+        let id = match result? {
+            Admission::Existing(id) => id,
+            Admission::New(spec) => {
+                self.bounds.clear();
+                self.queue
+                    .enqueue(&spec)
+                    .map_err(|error| error.to_string())?
+            }
+            Admission::ToolsRequired => {
+                return Ok(Some(Reply::VideoStatus(VideoStatus::ToolsRequired)));
+            }
+        };
+        pending.stage = Stage::Queued(id);
+        self.advance_video(pending)
+    }
+
+    fn advance_video_job(&mut self, pending: &mut Pending, id: JobId) -> Result<Option<Reply>, String> {
+        let mut job = self.job(id)?;
+        let started = matches!(pending.stage, Stage::Started(_));
+        let active = self.worker.as_ref().is_some_and(|worker| worker.id == id);
+        if let Some(reply) = self.video_job_reply(id, &mut job, started)? {
+            return Ok(Some(reply));
+        }
+        let status = if active {
+            pending.stage = Stage::Started(id);
+            VideoStatus::Recognizing {
+                committed: job.committed,
+                total: job.total,
+            }
+        } else if started {
+            return match &self.view.notice {
+                Some(Notice::MemoryPressure) => {
+                    Ok(Some(Reply::VideoStatus(VideoStatus::MemoryPressure)))
+                }
+                Some(Notice::Error(error)) => Err(error.clone()),
+                _ => Ok(Some(Reply::VideoStatus(VideoStatus::LeaseBusy))),
+            };
+        } else if self.worker.is_none() && self.installation.is_none() {
+            self.start(id, false)?;
+            pending.stage = Stage::Started(id);
+            VideoStatus::Recognizing {
+                committed: job.committed,
+                total: job.total,
+            }
+        } else {
+            VideoStatus::Queued
+        };
+        self.publish_video_status(pending, status);
+        Ok(None)
+    }
+
+    fn video_job_reply(&self, id: JobId, job: &mut Job, started: bool) -> Result<Option<Reply>, String> {
+        match job.state {
+            State::Completed => return video_page(&self.queue, id),
+            State::Paused | State::Cancelled | State::Failed if job.committed > 0 => {
+                return video_page(&self.queue, id);
+            }
+            State::Cancelled => return stopped(job.state),
+            State::Failed if started => {
+                return Err(job
+                    .error
+                    .take()
+                    .unwrap_or_else(|| "speech recognition failed".into()));
+            }
+            State::Paused if started => return stopped(job.state),
+            _ => {}
+        }
+        Ok(None)
+    }
+
+    fn publish_video_status(&self, pending: &mut Pending, status: VideoStatus) {
         if pending.status != Some(status) {
             pending.status = Some(status);
             self.reply(&pending.reply, Ok(Reply::VideoStatus(status)));
         }
-        Ok(None)
     }
 
     fn prepare_video(&self, path: &Path) -> Result<Stage, String> {
