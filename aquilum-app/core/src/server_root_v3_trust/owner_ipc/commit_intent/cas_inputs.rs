@@ -30,7 +30,7 @@ pub(super) fn bind_verified_b1d0_inputs(
     let claim = &owner.claim;
     let binding = claim.scope_binding;
     verify_genesis_receipt(owner, &receipt, witness)?;
-    if checked.install_id !=        || checked.install_id != binding.install_id.0
+    if checked.install_id != binding.install_id.0
         || checked.plan_digest != binding.plan_digest.0
         || checked.node_sha256 != receipt.package_sha256
         || checked.bootstrap_helper_sha256 == [0; 32]
@@ -69,7 +69,11 @@ pub(super) fn bind_verified_b1d0_inputs(
     })
 }
 
-fn verify_genesis_receipt(owner: &SignedOwnerApproval, receipt: &VerifiedPackageReceipt, witness: WitnessCheckpoint) -> Result<(), OwnerIpcError> {
+fn verify_genesis_receipt(
+    owner: &SignedOwnerApproval,
+    receipt: &VerifiedPackageReceipt,
+    witness: WitnessCheckpoint,
+) -> Result<(), OwnerIpcError> {
     let claim = &owner.claim;
     if witness != WitnessCheckpoint::genesis()
         || claim.previous_head != witness.accepted_floor

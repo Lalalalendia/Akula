@@ -27,9 +27,7 @@ impl Store {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         ).optional()?;
         if let Some((a,p,t,d)) = old {
-            if a != account || p != track.provider() || t != track.id() || d != duration_ms {
-                return Err(StoreError::Conflict);
-            }
+            verify_session_identity((a,p,t,d),account,track,duration_ms)?;
             if tx.query_row("SELECT EXISTS(SELECT 1 FROM frame_counter WHERE session_id=?1)",[id],|r| r.get::<_,bool>(0))? { return Err(StoreError::Conflict); }
             tx.commit()?;
             return Ok(false);
@@ -121,4 +119,11 @@ impl Store {
         tx.commit()?;
         Ok(count)
     }
+}
+
+fn verify_session_identity((a,p,t,d):(String,String,String,i64),account:&str,track:&TrackKey,duration_ms:i64)->Result<(),StoreError> {
+    if a != account || p != track.provider() || t != track.id() || d != duration_ms {
+        return Err(StoreError::Conflict);
+    }
+    Ok(())
 }

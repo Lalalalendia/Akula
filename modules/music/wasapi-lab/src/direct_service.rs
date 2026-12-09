@@ -27,23 +27,8 @@ fn serve(input:&mut impl Read,output:&mut impl Write)->io::Result<()>{
     let mut player=DirectPlayer::start_local(NonZeroU64::new(1).unwrap(),track,path).map_err(|_|failed())?;
     let mut command=Command::Status;
     loop{
-        let accepted=match command{
-            Command::Status=>Ok(()),Command::Pause=>player.set_paused(true),
-            Command::Resume=>player.set_paused(false),Command::Seek(ms)=>player.seek(ms),
-            Command::Stop=>{player.stop();Ok(())}
-        };
-        let accepted=match accepted{
-            Ok(())=>true,Err(DirectError::NotReady|DirectError::Domain(_))=>false,Err(_)=>return Err(failed()),
-        };
-        let s=if command==Command::Stop {
-            let end=Instant::now()+Duration::from_secs(3);
-            loop{
-                let s=snapshot(&mut player,accepted)?;
-                if s.joined{break s;}
-                if Instant::now()>=end{return Err(failed());}
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        }else{snapshot(&mut player,accepted)?};
+        let accepted=apply_command(&mut player,command)?;
+        let s=command_status(&mut player,command,accepted)?;
         direct_ipc::write_status(output,s)?;
         if s.joined{return Ok(());}
         match direct_ipc::read_command(input)?{
@@ -51,6 +36,29 @@ fn serve(input:&mut impl Read,output:&mut impl Write)->io::Result<()>{
         }
     }
 }
+fn apply_command(player:&mut DirectPlayer,command:Command)->io::Result<bool>{
+    let accepted=match command{
+        Command::Status=>Ok(()),Command::Pause=>player.set_paused(true),
+        Command::Resume=>player.set_paused(false),Command::Seek(ms)=>player.seek(ms),
+        Command::Stop=>{player.stop();Ok(())}
+    };
+    Ok(match accepted{
+        Ok(())=>true,Err(DirectError::NotReady|DirectError::Domain(_))=>false,Err(_)=>return Err(failed()),
+    })
+}
+
+fn command_status(player:&mut DirectPlayer,command:Command,accepted:bool)->io::Result<Status>{
+    Ok(if command==Command::Stop {
+        let end=Instant::now()+Duration::from_secs(3);
+        loop{
+            let s=snapshot(player,accepted)?;
+            if s.joined{break s;}
+            if Instant::now()>=end{return Err(failed());}
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }else{snapshot(player,accepted)?})
+}
+
 fn snapshot(player:&mut DirectPlayer,accepted:bool)->io::Result<Status>{
     let Some(s)=player.poll().map_err(|_|failed())? else{
         return Ok(Status{phase:Phase::Loading,accepted,pending:true,joined:false,position_ms:0,listened_ms:0});

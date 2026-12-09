@@ -21,7 +21,13 @@ pub fn write_reply(writer: &mut impl Write, reply: &Reply) -> io::Result<()> {
 pub fn read_reply(reader: &mut impl Read) -> io::Result<Option<Reply>> {
     let Some((id, body)) = read_frame(reader, REPLY)? else { return Ok(None); };
     let mut r = Decoder(&body);
-    let response = match r.byte()? {
+    let response = decode_response(&mut r)?;
+    r.finish()?;
+    Ok(Some(Reply { id, response }))
+}
+
+fn decode_response(r: &mut Decoder<'_>) -> io::Result<Response> {
+    Ok(match r.byte()? {
         0 => Response::Listed(r.names()?),
         1 => Response::Selected(r.status()?),
         2 => Response::Status(r.status()?),
@@ -33,7 +39,27 @@ pub fn read_reply(reader: &mut impl Read) -> io::Result<Option<Reply>> {
         8 => Response::Confirmed,
         9 => Response::Ready, 10=>Response::Mixer(r.mixer_answer()?),
         _ => return Err(invalid("unknown music IPC response")),
-    };
-    r.finish()?;
-    Ok(Some(Reply { id, response }))
+    })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replies_reject_unknown_codes_invalid_scalars_and_trailing_bytes() {
+        for (body, message) in [
+            (&[255u8][..], "unknown music IPC response"),
+            (&[3, 2][..], "invalid boolean"),
+            (&[4, 0][..], "trailing music IPC bytes"),
+            (&[3][..], "truncated music IPC field"),
+        ] {
+            let mut frame = Vec::new();
+            write_frame(&mut frame, REPLY, 1, body).unwrap();
+            let error = read_reply(&mut frame.as_slice()).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), message);
+        }
+    }
 }
