@@ -6,21 +6,7 @@ use super::*;
 pub(crate) fn verify_root_staged_dir(
     dir: &File, trust: &RootPinnedReleaseTrust, now_unix: u64,
 )->Result<RootVerifiedFd,PinError>{
-    if rustix::process::geteuid().as_raw()!=0 {
-        return Err(PinError::BadOwnerOrMode);
-    }
-    let d=dir.metadata()?;
-    if !d.is_dir()||d.uid()!=0||d.nlink()==0||
-        d.permissions().mode()&0o7777!=0o700
-    {
-        return Err(PinError::BadOwnerOrMode);
-    }
-    if trust.trusted_signer.ed25519_public==[0;32]||
-       trust.approved_package_sha256==[0;32]||
-       trust.approved_manifest_fingerprint==[0;32]||
-       trust.approved_release_sequence==0{
-        return Err(PinError::BadTrustAnchor);
-    }
+    verify_stage_trust(dir,trust)?;
     let (mut mf,_)=open_fixed(dir,"manifest",0o400,MAX_MANIFEST as u64)?;
     let mut raw=Vec::new();
     mf.read_to_end(&mut raw)?;
@@ -54,4 +40,23 @@ pub(crate) fn verify_root_staged_dir(
         verified_publisher_key:trust.trusted_signer.ed25519_public,
         verified_publisher_id:trust.trusted_signer.signer_id.clone(),
     })
+}
+
+fn verify_stage_trust(dir: &File, trust: &RootPinnedReleaseTrust) -> Result<(), PinError> {
+    if rustix::process::geteuid().as_raw()!=0 {
+        return Err(PinError::BadOwnerOrMode);
+    }
+    let d=dir.metadata()?;
+    if !d.is_dir()||d.uid()!=0||d.nlink()==0||
+        d.permissions().mode()&0o7777!=0o700
+    {
+        return Err(PinError::BadOwnerOrMode);
+    }
+    if trust.trusted_signer.ed25519_public==[0;32]||
+       trust.approved_package_sha256==[0;32]||
+       trust.approved_manifest_fingerprint==[0;32]||
+       trust.approved_release_sequence==0{
+        return Err(PinError::BadTrustAnchor);
+    }
+    Ok(())
 }

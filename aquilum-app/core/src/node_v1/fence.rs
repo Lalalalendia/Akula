@@ -41,24 +41,82 @@ fn guarded_clock(tx: &Transaction<'_>, now: i64) -> Result<(), NodeV1Error> {
     Ok(())
 }
 
+fn open_challenge_directory(state: &Path) -> Result<File, NodeV1Error> {
+    let metadata = fs::symlink_metadata(state)?;
+    if !metadata.is_dir()
+        || metadata.uid() != rustix::process::geteuid().as_raw()
+        || metadata.permissions().mode() & 0o7777 != 0o700
+    {
+        return Err(NodeV1Error::Hold("unsafe Node challenge state directory"));
+    }
+    let dir = File::from(open(
+        state, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW
+            | OFlags::CLOEXEC, Mode::empty(),
+    ).map_err(std::io::Error::from)?);
+    let physical = dir.metadata()?;
+    if physical.dev() != metadata.dev() || physical.ino() != metadata.ino() {
+        return Err(NodeV1Error::Hold("Node challenge directory replaced"));
+    }
+    Ok(dir)
+}
+
+fn initialize_challenge_schema(db: &Connection) -> Result<(), NodeV1Error> {
+    let version: i64 = db.query_row(
+        "PRAGMA user_version", [], |row| row.get(0),
+    )?;
+    match version {
+        0 => db.execute_batch(
+            "BEGIN IMMEDIATE;
+             CREATE TABLE issued (
+               challenge BLOB PRIMARY KEY CHECK(length(challenge) = 32),
+               peer BLOB NOT NULL CHECK(length(peer) = 32),
+               grant_digest BLOB NOT NULL CHECK(length(grant_digest) = 32),
+               policy_digest BLOB NOT NULL CHECK(length(policy_digest) = 32),
+               expires_at INTEGER NOT NULL CHECK(expires_at > 0)
+             );
+             CREATE TABLE put_issued (
+               challenge BLOB PRIMARY KEY CHECK(length(challenge) = 32),
+               peer BLOB NOT NULL CHECK(length(peer) = 32),
+               grant_digest BLOB NOT NULL CHECK(length(grant_digest) = 32),
+               policy_digest BLOB NOT NULL CHECK(length(policy_digest) = 32),
+               expires_at INTEGER NOT NULL CHECK(expires_at > 0)
+             );
+             CREATE TABLE clock_guard (
+               id INTEGER PRIMARY KEY CHECK(id = 1),
+               seen INTEGER NOT NULL CHECK(seen >= 0)
+             );
+             INSERT INTO clock_guard(id, seen) VALUES (1, 0);
+             PRAGMA user_version = 2;
+             COMMIT;",
+        )?,
+        1 => db.execute_batch(
+            "BEGIN IMMEDIATE;
+             CREATE TABLE put_issued (
+               challenge BLOB PRIMARY KEY CHECK(length(challenge) = 32),
+               peer BLOB NOT NULL CHECK(length(peer) = 32),
+               grant_digest BLOB NOT NULL CHECK(length(grant_digest) = 32),
+               policy_digest BLOB NOT NULL CHECK(length(policy_digest) = 32),
+               expires_at INTEGER NOT NULL CHECK(expires_at > 0)
+             );
+             PRAGMA user_version = 2;
+             COMMIT;",
+        )?,
+        2 => {},
+        _ => return Err(NodeV1Error::Hold("unsupported Node challenge schema")),
+    }
+    let count: i64 = db.query_row(
+        "SELECT COUNT(*) FROM clock_guard WHERE id = 1", [], |row| row.get(0),
+    )?;
+    if count != 1 {
+        return Err(NodeV1Error::Hold("corrupt Node challenge clock"));
+    }
+    Ok(())
+}
+
 impl DurableChallengeFence {
     pub fn open(state: &Path, trust: RootTrust) -> Result<Self, NodeV1Error> {
         trust.require_current()?;
-        let metadata = fs::symlink_metadata(state)?;
-        if !metadata.is_dir()
-            || metadata.uid() != rustix::process::geteuid().as_raw()
-            || metadata.permissions().mode() & 0o7777 != 0o700
-        {
-            return Err(NodeV1Error::Hold("unsafe Node challenge state directory"));
-        }
-        let dir = File::from(open(
-            state, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW
-                | OFlags::CLOEXEC, Mode::empty(),
-        ).map_err(std::io::Error::from)?);
-        let physical = dir.metadata()?;
-        if physical.dev() != metadata.dev() || physical.ino() != metadata.ino() {
-            return Err(NodeV1Error::Hold("Node challenge directory replaced"));
-        }
+        let dir = open_challenge_directory(state)?;
         let db_file = match openat(
             &dir, FILE_NAME, OFlags::RDONLY | OFlags::NOFOLLOW
                 | OFlags::CLOEXEC, Mode::empty(),
@@ -97,55 +155,7 @@ impl DurableChallengeFence {
              PRAGMA foreign_keys = ON;
              PRAGMA secure_delete = ON;",
         )?;
-        let version: i64 = db.query_row(
-            "PRAGMA user_version", [], |row| row.get(0),
-        )?;
-        match version {
-            0 => db.execute_batch(
-                "BEGIN IMMEDIATE;
-                 CREATE TABLE issued (
-                   challenge BLOB PRIMARY KEY CHECK(length(challenge) = 32),
-                   peer BLOB NOT NULL CHECK(length(peer) = 32),
-                   grant_digest BLOB NOT NULL CHECK(length(grant_digest) = 32),
-                   policy_digest BLOB NOT NULL CHECK(length(policy_digest) = 32),
-                   expires_at INTEGER NOT NULL CHECK(expires_at > 0)
-                 );
-                 CREATE TABLE put_issued (
-                   challenge BLOB PRIMARY KEY CHECK(length(challenge) = 32),
-                   peer BLOB NOT NULL CHECK(length(peer) = 32),
-                   grant_digest BLOB NOT NULL CHECK(length(grant_digest) = 32),
-                   policy_digest BLOB NOT NULL CHECK(length(policy_digest) = 32),
-                   expires_at INTEGER NOT NULL CHECK(expires_at > 0)
-                 );
-                 CREATE TABLE clock_guard (
-                   id INTEGER PRIMARY KEY CHECK(id = 1),
-                   seen INTEGER NOT NULL CHECK(seen >= 0)
-                 );
-                 INSERT INTO clock_guard(id, seen) VALUES (1, 0);
-                 PRAGMA user_version = 2;
-                 COMMIT;",
-            )?,
-            1 => db.execute_batch(
-                "BEGIN IMMEDIATE;
-                 CREATE TABLE put_issued (
-                   challenge BLOB PRIMARY KEY CHECK(length(challenge) = 32),
-                   peer BLOB NOT NULL CHECK(length(peer) = 32),
-                   grant_digest BLOB NOT NULL CHECK(length(grant_digest) = 32),
-                   policy_digest BLOB NOT NULL CHECK(length(policy_digest) = 32),
-                   expires_at INTEGER NOT NULL CHECK(expires_at > 0)
-                 );
-                 PRAGMA user_version = 2;
-                 COMMIT;",
-            )?,
-            2 => {},
-            _ => return Err(NodeV1Error::Hold("unsupported Node challenge schema")),
-        }
-        let count: i64 = db.query_row(
-            "SELECT COUNT(*) FROM clock_guard WHERE id = 1", [], |row| row.get(0),
-        )?;
-        if count != 1 {
-            return Err(NodeV1Error::Hold("corrupt Node challenge clock"));
-        }
+        initialize_challenge_schema(&db)?;
         Ok(Self { db, trust })
     }
 

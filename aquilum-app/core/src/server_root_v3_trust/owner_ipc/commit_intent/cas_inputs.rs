@@ -29,14 +29,8 @@ pub(super) fn bind_verified_b1d0_inputs(
 ) -> Result<CheckedB1d0Inputs, OwnerIpcError> {
     let claim = &owner.claim;
     let binding = claim.scope_binding;
-    if witness != WitnessCheckpoint::genesis()
-        || claim.previous_head != witness.accepted_floor
-        || claim.expected_witness_revision != witness.revision
-        || claim.proposed_head.generation != 1
-        || claim.proposed_head.chain_tip == [0; 32]
-        || claim.proposed_head.floor != receipt.proposed_floor
-        || claim.proposed_head.floor.sequence == 0
-        || checked.install_id != binding.install_id.0
+    verify_genesis_receipt(owner, &receipt, witness)?;
+    if checked.install_id !=        || checked.install_id != binding.install_id.0
         || checked.plan_digest != binding.plan_digest.0
         || checked.node_sha256 != receipt.package_sha256
         || checked.bootstrap_helper_sha256 == [0; 32]
@@ -73,6 +67,21 @@ pub(super) fn bind_verified_b1d0_inputs(
         },
         expected_before: witness,
     })
+}
+
+fn verify_genesis_receipt(owner: &SignedOwnerApproval, receipt: &VerifiedPackageReceipt, witness: WitnessCheckpoint) -> Result<(), OwnerIpcError> {
+    let claim = &owner.claim;
+    if witness != WitnessCheckpoint::genesis()
+        || claim.previous_head != witness.accepted_floor
+        || claim.expected_witness_revision != witness.revision
+        || claim.proposed_head.generation != 1
+        || claim.proposed_head.chain_tip == [0; 32]
+        || claim.proposed_head.floor != receipt.proposed_floor
+        || claim.proposed_head.floor.sequence == 0
+    {
+        return Err(OwnerIpcError::InvalidFrame);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

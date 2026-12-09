@@ -40,21 +40,7 @@ impl NodeIdentity {
     fn load(state: &Path, allow_create: bool, require_absent: bool)
         -> Result<Self, NodeV1Error>
     {
-        let stat = fs::symlink_metadata(state)?;
-        if !stat.file_type().is_dir()
-            || stat.uid() != rustix::process::geteuid().as_raw()
-            || stat.permissions().mode() & 0o7777 != 0o700
-        {
-            return Err(NodeV1Error::Hold("unsafe Node StateDirectory"));
-        }
-        let dir = File::from(open(
-            state, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW
-                | OFlags::CLOEXEC, Mode::empty(),
-        ).map_err(std::io::Error::from)?);
-        let physical = dir.metadata()?;
-        if physical.dev() != stat.dev() || physical.ino() != stat.ino() {
-            return Err(NodeV1Error::Hold("Node StateDirectory changed"));
-        }
+        let dir = open_identity_directory(state)?;
         let mut key_file = match openat(
             &dir, KEY_FILE, OFlags::RDONLY | OFlags::NOFOLLOW
                 | OFlags::CLOEXEC, Mode::empty(),
@@ -62,21 +48,7 @@ impl NodeIdentity {
             Ok(fd) if !require_absent => File::from(fd),
             Ok(_) => return Err(NodeV1Error::Hold("Node identity already enrolled")),
             Err(rustix::io::Errno::NOENT) if allow_create => {
-                let bytes = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
-                    .map_err(|_| NodeV1Error::Hold("Node key generation failed"))?;
-                let mut fresh = File::from(openat(
-                    &dir, KEY_FILE, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL
-                        | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                    Mode::RUSR | Mode::WUSR,
-                ).map_err(std::io::Error::from)?);
-                fresh.write_all(bytes.as_ref())?;
-                fresh.sync_all()?;
-                dir.sync_all()?;
-                drop(fresh);
-                File::from(openat(
-                    &dir, KEY_FILE, OFlags::RDONLY | OFlags::NOFOLLOW
-                        | OFlags::CLOEXEC, Mode::empty(),
-                ).map_err(std::io::Error::from)?)
+                create_identity_file(&dir)?
             }
             Err(rustix::io::Errno::NOENT) => {
                 return Err(NodeV1Error::Hold("Node identity not enrolled"));
@@ -128,6 +100,43 @@ impl NodeIdentity {
         self.key.sign(&claim).as_ref().try_into()
             .map_err(|_| NodeV1Error::Hold("invalid Node signature"))
     }
+}
+
+fn open_identity_directory(state: &Path) -> Result<File, NodeV1Error> {
+    let stat = fs::symlink_metadata(state)?;
+    if !stat.file_type().is_dir()
+        || stat.uid() != rustix::process::geteuid().as_raw()
+        || stat.permissions().mode() & 0o7777 != 0o700
+    {
+        return Err(NodeV1Error::Hold("unsafe Node StateDirectory"));
+    }
+    let dir = File::from(open(
+        state, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW
+            | OFlags::CLOEXEC, Mode::empty(),
+    ).map_err(std::io::Error::from)?);
+    let physical = dir.metadata()?;
+    if physical.dev() != stat.dev() || physical.ino() != stat.ino() {
+        return Err(NodeV1Error::Hold("Node StateDirectory changed"));
+    }
+    Ok(dir)
+}
+
+fn create_identity_file(dir: &File) -> Result<File, NodeV1Error> {
+    let bytes = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+        .map_err(|_| NodeV1Error::Hold("Node key generation failed"))?;
+    let mut fresh = File::from(openat(
+        dir, KEY_FILE, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL
+            | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    ).map_err(std::io::Error::from)?);
+    fresh.write_all(bytes.as_ref())?;
+    fresh.sync_all()?;
+    dir.sync_all()?;
+    drop(fresh);
+    Ok(File::from(openat(
+        dir, KEY_FILE, OFlags::RDONLY | OFlags::NOFOLLOW
+            | OFlags::CLOEXEC, Mode::empty(),
+    ).map_err(std::io::Error::from)?))
 }
 
 #[cfg(test)]
