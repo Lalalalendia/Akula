@@ -464,3 +464,29 @@ fn folder_rename_blocks_closed_tab_unreviewed_draft() {
     assert_eq!(restored.body.to_string(), "unsaved closed-tab text");
     assert!(!restored.already_saved);
 }
+
+
+#[test]
+fn note_action_dispatch_preserves_widget_consumption_and_toolbar_action_types() {
+    use crate::ui::editor::TextAction;
+    use masonry::core::ErasedAction;
+
+    let mut h = Harness::new();
+    h.app.open(&mut h.root, h.vault.path().join("a.md"));
+    let ids = h.app.note_ids.as_ref().unwrap();
+    let (body, title, focus) = (ids.body.id(), ids.title.id(), ids.focus);
+    let cancel = ErasedAction::from(Box::new(TextAction::Cancelled));
+
+    // The editor and title consume their own unsupported actions, while a
+    // non-Pressed action on the toolbar remains available to other routers.
+    assert!(h.app.on_note_action(&mut h.root, body, &cancel).is_some());
+    let outcome = h.app.on_note_action(&mut h.root, title, &cancel).unwrap();
+    assert!(!outcome.title);
+    let before = h.app.interface.focus_mode();
+    assert!(h.app.on_note_action(&mut h.root, focus, &cancel).is_none());
+    assert_eq!(h.app.interface.focus_mode(), before);
+
+    let pressed = ErasedAction::from(Box::new(crate::ui::widgets::Pressed));
+    assert!(h.app.on_note_action(&mut h.root, focus, &pressed).is_some());
+    assert_ne!(h.app.interface.focus_mode(), before);
+}
