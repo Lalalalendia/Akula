@@ -146,41 +146,46 @@ impl YandexPkcePending {
         {
             return Err(YandexOAuthError::CallbackWrongOrigin);
         }
-        let mut code: Option<String> = None;
-        let mut state: Option<String> = None;
-        let mut error: Option<String> = None;
-        let mut description_seen = false;
-        for (key, value) in callback.query_pairs() {
-            match key.as_ref() {
-                "code" if code.is_none() => code = Some(value.into_owned()),
-                "state" if state.is_none() => state = Some(value.into_owned()),
-                "error" if error.is_none() => error = Some(value.into_owned()),
-                "error_description" if !description_seen => description_seen = true,
-                _ => return Err(YandexOAuthError::CallbackMalformed),
-            }
-        }
-        if state.as_deref() != Some(self.state.as_str()) {
-            return Err(YandexOAuthError::CallbackWrongState);
-        }
-        if error.is_some() && code.is_some() {
-            return Err(YandexOAuthError::CallbackMalformed);
-        }
-        if error.is_some() {
-            return Err(YandexOAuthError::AuthorizationDenied);
-        }
-        let code = code.ok_or(YandexOAuthError::InvalidCode)?;
-        if code.is_empty()
-            || code.len() > 2048
-            || !code.bytes().all(|c| c.is_ascii_graphic())
-        {
-            return Err(YandexOAuthError::InvalidCode);
-        }
+        let code = callback_code(&callback, self.state.as_str())?;
         Ok(YandexTokenExchange {
             client_id: self.client_id,
             authorization_code: Zeroizing::new(code),
             verifier: self.verifier,
         })
     }
+}
+
+fn callback_code(callback: &Url, expected_state: &str) -> Result<String, YandexOAuthError> {
+    let mut code: Option<String> = None;
+    let mut state: Option<String> = None;
+    let mut error: Option<String> = None;
+    let mut description_seen = false;
+    for (key, value) in callback.query_pairs() {
+        match key.as_ref() {
+            "code" if code.is_none() => code = Some(value.into_owned()),
+            "state" if state.is_none() => state = Some(value.into_owned()),
+            "error" if error.is_none() => error = Some(value.into_owned()),
+            "error_description" if !description_seen => description_seen = true,
+            _ => return Err(YandexOAuthError::CallbackMalformed),
+        }
+    }
+    if state.as_deref() != Some(expected_state) {
+        return Err(YandexOAuthError::CallbackWrongState);
+    }
+    if error.is_some() && code.is_some() {
+        return Err(YandexOAuthError::CallbackMalformed);
+    }
+    if error.is_some() {
+        return Err(YandexOAuthError::AuthorizationDenied);
+    }
+    let code = code.ok_or(YandexOAuthError::InvalidCode)?;
+    if code.is_empty()
+        || code.len() > 2048
+        || !code.bytes().all(|c| c.is_ascii_graphic())
+    {
+        return Err(YandexOAuthError::InvalidCode);
+    }
+    Ok(code)
 }
 
 fn validate_redirect(uri: &str) -> Result<Url, YandexOAuthError> {

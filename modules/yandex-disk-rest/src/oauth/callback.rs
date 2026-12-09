@@ -129,6 +129,18 @@ fn read_request(
     stream: &mut TcpStream,
     port: u16,
 ) -> Result<Option<Zeroizing<String>>, CallbackError> {
+    let bytes = read_header(stream)?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| CallbackError::InvalidRequest)?;
+    let mut lines = text.split("\r\n");
+    let target = request_target(lines.next().ok_or(CallbackError::InvalidRequest)?)?;
+    validate_headers(lines, port)?;
+    if target != CALLBACK_PATH && !target.starts_with(&format!("{CALLBACK_PATH}?")) {
+        return Ok(None);
+    }
+    Ok(Some(Zeroizing::new(target.to_owned())))
+}
+
+fn read_header(stream: &mut TcpStream) -> Result<Zeroizing<Vec<u8>>, CallbackError> {
     let mut bytes = Zeroizing::new(Vec::with_capacity(1024));
     let mut chunk = Zeroizing::new([0u8; 1024]);
     let header_end = loop {
@@ -147,9 +159,10 @@ fn read_request(
     if header_end > MAX_HEADER || bytes.len() != header_end {
         return Err(CallbackError::InvalidRequest);
     }
-    let text = std::str::from_utf8(&bytes).map_err(|_| CallbackError::InvalidRequest)?;
-    let mut lines = text.split("\r\n");
-    let request = lines.next().ok_or(CallbackError::InvalidRequest)?;
+    Ok(bytes)
+}
+
+fn request_target(request: &str) -> Result<&str, CallbackError> {
     if request.contains('\t') {
         return Err(CallbackError::InvalidRequest);
     }
@@ -164,6 +177,10 @@ fn read_request(
         return Err(CallbackError::InvalidRequest);
     }
 
+    Ok(target)
+}
+
+fn validate_headers<'a>(lines: impl Iterator<Item = &'a str>, port: u16) -> Result<(), CallbackError> {
     let mut found_host = false;
     let expected_host = format!("127.0.0.1:{port}");
     for line in lines {
@@ -191,10 +208,7 @@ fn read_request(
     if !found_host {
         return Err(CallbackError::InvalidRequest);
     }
-    if target != CALLBACK_PATH && !target.starts_with(&format!("{CALLBACK_PATH}?")) {
-        return Ok(None);
-    }
-    Ok(Some(Zeroizing::new(target.to_owned())))
+    Ok(())
 }
 
 fn reply(stream: &mut TcpStream, status: u16, body: &str) {
