@@ -167,28 +167,11 @@ pub fn reattach(
     let Some(delta) = delta else {
         return Ok(Reattachment::Hold(HoldReason::NoVerifiedEdit));
     };
+    let Some(removed) = verified_delta_removed(previous, current, &delta) else {
+        return Ok(Reattachment::Hold(HoldReason::InvalidEdit));
+    };
     let start = delta.replaced.start;
     let end = delta.replaced.end;
-    if start > end || end > previous.len()
-        || !previous.is_char_boundary(start) || !previous.is_char_boundary(end)
-    {
-        return Ok(Reattachment::Hold(HoldReason::InvalidEdit));
-    }
-    let removed = end - start;
-    let Some(new_size) = previous.len().checked_sub(removed)
-        .and_then(|n| n.checked_add(delta.inserted.len())) else {
-        return Ok(Reattachment::Hold(HoldReason::InvalidEdit));
-    };
-    let Some(next_suffix) = start.checked_add(delta.inserted.len()) else {
-        return Ok(Reattachment::Hold(HoldReason::InvalidEdit));
-    };
-    if new_size != current.len()
-        || current.get(..start) != previous.get(..start)
-        || current.get(start..next_suffix) != Some(delta.inserted)
-        || current.get(next_suffix..) != previous.get(end..)
-    {
-        return Ok(Reattachment::Hold(HoldReason::InvalidEdit));
-    }
 
     let (next_start, next_end) = if end <= saved.byte_start {
         let Some(a) = shifted(saved.byte_start, removed, delta.inserted.len()) else {
@@ -217,6 +200,28 @@ pub fn reattach(
         selected_digest: saved.selected_digest,
         document_digest: doc_digest(current),
     }))
+}
+
+// Validate the full UTF-8 edit and all size arithmetic before shifting an anchor.
+fn verified_delta_removed(previous: &str, current: &str, delta: &EditorDelta<'_>) -> Option<usize> {
+    let start = delta.replaced.start;
+    let end = delta.replaced.end;
+    if start > end || end > previous.len()
+        || !previous.is_char_boundary(start) || !previous.is_char_boundary(end)
+    {
+        return None;
+    }
+    let removed = end - start;
+    let new_size = previous.len().checked_sub(removed)?.checked_add(delta.inserted.len())?;
+    let next_suffix = start.checked_add(delta.inserted.len())?;
+    if new_size != current.len()
+        || current.get(..start) != previous.get(..start)
+        || current.get(start..next_suffix) != Some(delta.inserted)
+        || current.get(next_suffix..) != previous.get(end..)
+    {
+        return None;
+    }
+    Some(removed)
 }
 
 #[cfg(test)]

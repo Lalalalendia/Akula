@@ -103,6 +103,10 @@ impl Session {
         let candidates = rows
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(crate::background_jobs::Error::from)?;
+        Ok(self.collect_verified_hits(queue, candidates, vault, library, cancel))
+    }
+
+    fn collect_verified_hits(&mut self, queue: &Queue, candidates: Vec<Hit>, vault: Option<&Path>, library: Option<&Path>, cancel: &Cancel) -> Vec<Hit> {
         let mut rejected = HashSet::new();
         let mut attempts = 0;
         let mut hits = Vec::new();
@@ -118,39 +122,46 @@ impl Session {
             if !eligible || !hit.path.is_file() || std::fs::File::open(&hit.path).is_err() {
                 continue;
             }
-            if !self
-                .verified
-                .get(&hit.target.job)
-                .is_some_and(|source| source.current_path() == Some(hit.path.as_path()))
-            {
-                self.verified.remove(&hit.target.job);
-                if attempts >= MAX_VERIFICATIONS {
-                    continue;
-                }
-                attempts += 1;
-                let verified = Transcript::verify_checking(queue, hit.target.job, &mut || {
-                    if cancel.is_cancelled() {
-                        Err(Error::Invalid("speech search cancelled".into()))
-                    } else {
-                        Ok(())
-                    }
-                });
-                match verified {
-                    Ok(source) => {
-                        if self.verified.len() >= 32 {
-                            self.verified.clear();
-                        }
-                        self.verified.insert(hit.target.job, source);
-                    }
-                    Err(_) => {
-                        rejected.insert(hit.target.job);
-                        continue;
-                    }
-                }
+            if !self.verify_search_hit(queue, &hit, cancel, &mut attempts, &mut rejected) {
+                continue;
             }
             hits.push(hit);
         }
-        Ok(hits)
+        hits
+    }
+
+    fn verify_search_hit(&mut self, queue: &Queue, hit: &Hit, cancel: &Cancel, attempts: &mut usize, rejected: &mut HashSet<JobId>) -> bool {
+        if !self
+            .verified
+            .get(&hit.target.job)
+            .is_some_and(|source| source.current_path() == Some(hit.path.as_path()))
+        {
+            self.verified.remove(&hit.target.job);
+            if *attempts >= MAX_VERIFICATIONS {
+                return false;
+            }
+            *attempts += 1;
+            let verified = Transcript::verify_checking(queue, hit.target.job, &mut || {
+                if cancel.is_cancelled() {
+                    Err(Error::Invalid("speech search cancelled".into()))
+                } else {
+                    Ok(())
+                }
+            });
+            match verified {
+                Ok(source) => {
+                    if self.verified.len() >= 32 {
+                        self.verified.clear();
+                    }
+                    self.verified.insert(hit.target.job, source);
+                }
+                Err(_) => {
+                    rejected.insert(hit.target.job);
+                    return false;
+                }
+            }
+        }
+        true
     }
 }
 

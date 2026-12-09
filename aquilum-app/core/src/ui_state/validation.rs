@@ -1,5 +1,5 @@
 use super::error::UiStateError;
-use super::models::{OpenSessionInput, SaveStateBatchInput, TabKind};
+use super::models::{OpenSessionInput, SaveStateBatchInput, SessionStateInput, TabKind, ViewStateInput};
 use std::collections::HashSet;
 
 fn invalid(message: impl Into<String>) -> UiStateError {
@@ -25,28 +25,7 @@ pub fn validate_batch(input: &SaveStateBatchInput) -> Result<(), UiStateError> {
         return Err(invalid("sequence must not be negative"));
     }
     if let Some(session) = &input.session {
-        let tabs = session.tabs.as_deref().unwrap_or(&[]);
-        let mut tab_ids = HashSet::with_capacity(tabs.len());
-        for tab in tabs {
-            if !tab_ids.insert(tab.tab_id) {
-                return Err(invalid("duplicate tab id"));
-            }
-            match (&tab.kind, tab.document_id) {
-                (TabKind::Document, None)
-                | (TabKind::Empty, Some(_))
-                | (TabKind::Graph, Some(_)) => {
-                    return Err(invalid("tab kind does not match document id"));
-                }
-                _ => {}
-            }
-        }
-        if session.tabs.is_some()
-            && session
-                .active_tab_id
-                .is_some_and(|active| !tab_ids.contains(&active))
-        {
-            return Err(invalid("active tab is not present"));
-        }
+        validate_session(session)?;
     }
     if let Some(camera) = &input.graph_camera {
         if !camera.center_x.is_finite() || !camera.center_y.is_finite() {
@@ -57,20 +36,51 @@ pub fn validate_batch(input: &SaveStateBatchInput) -> Result<(), UiStateError> {
         }
     }
     for view in &input.views {
-        validate_label(&view.pane_id, "pane id")?;
-        validate_label(&view.focused_surface, "focused surface")?;
-        if view.fallback_anchor < 0 || view.fallback_head < 0 || view.fallback_scroll_anchor < 0 {
-            return Err(invalid("fallback position must not be negative"));
+        validate_view(view)?;
+    }
+    Ok(())
+}
+
+fn validate_session(session: &SessionStateInput) -> Result<(), UiStateError> {
+    let tabs = session.tabs.as_deref().unwrap_or(&[]);
+    let mut tab_ids = HashSet::with_capacity(tabs.len());
+    for tab in tabs {
+        if !tab_ids.insert(tab.tab_id) {
+            return Err(invalid("duplicate tab id"));
         }
-        if !view.scroll_offset_px.is_finite() {
-            return Err(invalid("scroll offset must be finite"));
+        match (&tab.kind, tab.document_id) {
+            (TabKind::Document, None)
+            | (TabKind::Empty, Some(_))
+            | (TabKind::Graph, Some(_)) => {
+                return Err(invalid("tab kind does not match document id"));
+            }
+            _ => {}
         }
-        if view.cursor_anchor.len() > 4_096
-            || view.cursor_head.len() > 4_096
-            || view.scroll_anchor.len() > 4_096
-        {
-            return Err(invalid("relative position is too large"));
-        }
+    }
+    if session.tabs.is_some()
+        && session
+            .active_tab_id
+            .is_some_and(|active| !tab_ids.contains(&active))
+    {
+        return Err(invalid("active tab is not present"));
+    }
+    Ok(())
+}
+
+fn validate_view(view: &ViewStateInput) -> Result<(), UiStateError> {
+    validate_label(&view.pane_id, "pane id")?;
+    validate_label(&view.focused_surface, "focused surface")?;
+    if view.fallback_anchor < 0 || view.fallback_head < 0 || view.fallback_scroll_anchor < 0 {
+        return Err(invalid("fallback position must not be negative"));
+    }
+    if !view.scroll_offset_px.is_finite() {
+        return Err(invalid("scroll offset must be finite"));
+    }
+    if view.cursor_anchor.len() > 4_096
+        || view.cursor_head.len() > 4_096
+        || view.scroll_anchor.len() > 4_096
+    {
+        return Err(invalid("relative position is too large"));
     }
     Ok(())
 }

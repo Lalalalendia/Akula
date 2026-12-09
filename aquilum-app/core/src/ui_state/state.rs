@@ -39,6 +39,36 @@ impl UiStateDatabase {
         if !accepted {
             return Ok(false);
         }
+        Self::save_session_state(&transaction, input)?;
+        Self::save_view_states(&transaction, input)?;
+        if let Some(camera) = &input.graph_camera {
+            transaction.execute(
+                "UPDATE sessions SET graph_center_x = ?3, graph_center_y = ?4, graph_scale = ?5
+                 WHERE workspace_id = ?1 AND window_id = ?2",
+                params![
+                    input.workspace_id.to_string(),
+                    input.window_id,
+                    camera.center_x,
+                    camera.center_y,
+                    camera.scale
+                ],
+            )?;
+        }
+        transaction.execute(
+            "UPDATE sessions SET last_sequence = ?3, updated_at_ms = ?4
+             WHERE workspace_id = ?1 AND window_id = ?2",
+            params![
+                input.workspace_id.to_string(),
+                input.window_id,
+                input.sequence,
+                input.now_ms
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    fn save_session_state(transaction: &rusqlite::Transaction<'_>, input: &SaveStateBatchInput) -> Result<(), UiStateError> {
         if let Some(session) = &input.session {
             if session.tabs.is_none() {
                 if let Some(active_tab_id) = session.active_tab_id {
@@ -89,6 +119,10 @@ impl UiStateDatabase {
                 ],
             )?;
         }
+        Ok(())
+    }
+
+    fn save_view_states(transaction: &rusqlite::Transaction<'_>, input: &SaveStateBatchInput) -> Result<(), UiStateError> {
         if !input.views.is_empty() {
             let mut upsert_view = transaction.prepare_cached(
                 "INSERT INTO view_states(
@@ -123,30 +157,7 @@ impl UiStateDatabase {
                 ])?;
             }
         }
-        if let Some(camera) = &input.graph_camera {
-            transaction.execute(
-                "UPDATE sessions SET graph_center_x = ?3, graph_center_y = ?4, graph_scale = ?5
-                 WHERE workspace_id = ?1 AND window_id = ?2",
-                params![
-                    input.workspace_id.to_string(),
-                    input.window_id,
-                    camera.center_x,
-                    camera.center_y,
-                    camera.scale
-                ],
-            )?;
-        }
-        transaction.execute(
-            "UPDATE sessions SET last_sequence = ?3, updated_at_ms = ?4
-             WHERE workspace_id = ?1 AND window_id = ?2",
-            params![
-                input.workspace_id.to_string(),
-                input.window_id,
-                input.sequence,
-                input.now_ms
-            ],
-        )?;
-        transaction.commit()?;
-        Ok(true)
+        Ok(())
     }
+
 }
