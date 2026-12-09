@@ -87,61 +87,13 @@ pub fn plan_snapshot(
     use ObservedObject as O;
     use PlannedAction as A;
 
-    if diff.local.is_untrusted() || diff.remote.is_untrusted() {
-        return A::Hold(HoldReason::UntrustedObservation);
-    }
-
-    let verify_revision = |observed: &O| -> Result<(), HoldReason> {
-        let Some(id) = observed.revision() else {
-            return Ok(());
-        };
-        let node = dag.get(id).ok_or(HoldReason::UnknownRevision)?;
-        if node.document_id != diff.document_id {
-            return Err(HoldReason::IdentityMismatch);
-        }
-        match (observed, &node.operation) {
-            (
-                O::Present { content_hash, .. },
-                RevisionOperation::Content { blob_hash, .. }
-                | RevisionOperation::Rename { blob_hash, .. },
-            ) if content_hash == blob_hash => Ok(()),
-            (O::Tombstone { .. }, RevisionOperation::Tombstone { .. }) => Ok(()),
-            _ => Err(HoldReason::HashMismatch),
-        }
-    };
-    for observed in [&diff.local, &diff.remote] {
-        if let Err(reason) = verify_revision(observed) {
-            return A::Hold(reason);
-        }
-    }
-    if let Some(base) = diff.confirmed_baseline {
-        let Some(base_node) = dag.get(base) else {
-            return A::Hold(HoldReason::UnknownRevision);
-        };
-        if base_node.document_id != diff.document_id {
-            return A::Hold(HoldReason::IdentityMismatch);
-        }
-        for state in [&diff.local, &diff.remote] {
-            if let Some(head) = state.revision() {
-                if !dag.is_ancestor(base, head).unwrap_or(false) {
-                    return A::Hold(HoldReason::BaselineDrift);
-                }
-            }
-        }
+    if let Err(reason) = validate_snapshot_observations(diff, dag) {
+        return A::Hold(reason);
     }
 
     match (&diff.local, &diff.remote) {
         (O::Present { revision: left, .. }, O::Present { revision: right, .. }) => {
-            if left == right {
-                return A::NoChange;
-            }
-            if dag.is_ancestor(*right, *left) == Ok(true) {
-                return A::UploadImmutable { revision: *left };
-            }
-            if dag.is_ancestor(*left, *right) == Ok(true) {
-                return A::StageDownload { revision: *right };
-            }
-            A::PreserveConflict { local: *left, remote: *right }
+            plan_present_pair(dag, *left, *right)
         }
         (O::Tombstone { revision: left }, O::Tombstone { revision: right }) => {
             if left == right { A::NoChange }
@@ -373,4 +325,66 @@ mod tests {
             ObservedObject::VerifiedAbsent), &dag, SafetyPolicy::default()),
             PlannedAction::Hold(HoldReason::TombstoneNeedsReview));
     }
+}
+
+fn validate_snapshot_observations(diff: &SnapshotDiff, dag: &RevisionDag) -> Result<(), HoldReason> {
+    use ObservedObject as O;
+
+    if diff.local.is_untrusted() || diff.remote.is_untrusted() {
+        return Err(HoldReason::UntrustedObservation);
+    }
+
+    let verify_revision = |observed: &O| -> Result<(), HoldReason> {
+        let Some(id) = observed.revision() else {
+            return Ok(());
+        };
+        let node = dag.get(id).ok_or(HoldReason::UnknownRevision)?;
+        if node.document_id != diff.document_id {
+            return Err(HoldReason::IdentityMismatch);
+        }
+        match (observed, &node.operation) {
+            (
+                O::Present { content_hash, .. },
+                RevisionOperation::Content { blob_hash, .. }
+                | RevisionOperation::Rename { blob_hash, .. },
+            ) if content_hash == blob_hash => Ok(()),
+            (O::Tombstone { .. }, RevisionOperation::Tombstone { .. }) => Ok(()),
+            _ => Err(HoldReason::HashMismatch),
+        }
+    };
+    for observed in [&diff.local, &diff.remote] {
+        if let Err(reason) = verify_revision(observed) {
+            return Err(reason);
+        }
+    }
+    if let Some(base) = diff.confirmed_baseline {
+        let Some(base_node) = dag.get(base) else {
+            return Err(HoldReason::UnknownRevision);
+        };
+        if base_node.document_id != diff.document_id {
+            return Err(HoldReason::IdentityMismatch);
+        }
+        for state in [&diff.local, &diff.remote] {
+            if let Some(head) = state.revision() {
+                if !dag.is_ancestor(base, head).unwrap_or(false) {
+                    return Err(HoldReason::BaselineDrift);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn plan_present_pair(dag: &RevisionDag, left: RevisionId, right: RevisionId) -> PlannedAction {
+    use PlannedAction as A;
+    if left == right {
+        return A::NoChange;
+    }
+    if dag.is_ancestor(right, left) == Ok(true) {
+        return A::UploadImmutable { revision: left };
+    }
+    if dag.is_ancestor(left, right) == Ok(true) {
+        return A::StageDownload { revision: right };
+    }
+    A::PreserveConflict { local: left, remote: right }
 }

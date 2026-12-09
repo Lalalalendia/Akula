@@ -218,16 +218,7 @@ pub(super) fn create_with_hook(
 
     // A mutation is *potentially* visible now. Even if verification fails,
     // do not delete the destination: another process could own it already.
-    let mut opened = open_published(parent, leaf)?;
-    if identity(&opened)? != staged_id {
-        return Err(VaultPortError::FileChanged);
-    }
-    let mut observed = Vec::new();
-    (&mut opened).take(bytes.len() as u64 + 1).read_to_end(&mut observed)
-        .map_err(|error| VaultPortError::Io(error.to_string()))?;
-    if observed != bytes || identity(&opened)? != staged_id {
-        return Err(VaultPortError::FileChanged);
-    }
+    let _opened = verify_new_publication(parent, leaf, staged_id, bytes)?;
     #[cfg(unix)]
     parent.sync_all().map_err(|error| VaultPortError::Io(error.to_string()))?;
     // Windows does not provide a generally reliable directory fsync through
@@ -239,4 +230,23 @@ pub(super) fn create_with_hook(
         #[cfg(unix)]
         native_parent_synced: true,
     })
+}
+
+fn verify_new_publication(
+    parent: &File,
+    leaf: &str,
+    staged_id: PinnedFileIdentity,
+    bytes: &[u8],
+) -> Result<File, VaultPortError> {
+    let mut opened = open_published(parent, leaf)?;
+    if identity(&opened)? != staged_id {
+        return Err(VaultPortError::FileChanged);
+    }
+    let mut observed = Vec::new();
+    (&mut opened).take(bytes.len() as u64 + 1).read_to_end(&mut observed)
+        .map_err(|error| VaultPortError::Io(error.to_string()))?;
+    if observed != bytes || identity(&opened)? != staged_id {
+        return Err(VaultPortError::FileChanged);
+    }
+    Ok(opened)
 }

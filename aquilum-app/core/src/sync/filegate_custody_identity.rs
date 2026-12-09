@@ -174,20 +174,7 @@ impl SqliteCustodyIdentityStore {
         validate_store_location(admission, &self.database_path)?;
         let record = load(&self.connection, admission.registered_workspace_id())?
             .ok_or(CustodyBindingError::MissingBinding)?;
-        let root = admission.registered_root_identity_for_profile()?;
-        let root_path = admission.registered_root_path().to_str()
-            .ok_or(CustodyBindingError::InvalidAppdata)?;
-        let scope_path = fs::canonicalize(existing_scope)?;
-        let scope_name = scope_path.to_str()
-            .ok_or(CustodyBindingError::InvalidAppdata)?;
-        if record.vault_id != expected_vault
-            || record.workspace_id != admission.registered_workspace_id()
-            || (record.registered_root_volume, record.registered_root_file) != root
-            || record.registered_root_path != root_path
-            || record.custody_scope_path != scope_name
-        {
-            return Err(CustodyBindingError::ConflictingIdentity);
-        }
+        let root = verify_writer_scope(admission, &record, expected_vault, existing_scope)?;
 
         let completed: Result<T, CustodyBindingError> =
             filegate_lock_custody::with_cooperative_scope_lock(
@@ -354,4 +341,27 @@ fn validate_store_location(
         Err(error) => return Err(CustodyBindingError::Io(error)),
     }
     Ok(())
+}
+
+fn verify_writer_scope(
+    admission: &RegisteredReadAdmission<'_>,
+    record: &StoredCustodyIdentity,
+    expected_vault: VaultId,
+    existing_scope: &Path,
+) -> Result<(u64, u64), CustodyBindingError> {
+    let root = admission.registered_root_identity_for_profile()?;
+    let root_path = admission.registered_root_path().to_str()
+        .ok_or(CustodyBindingError::InvalidAppdata)?;
+    let scope_path = fs::canonicalize(existing_scope)?;
+    let scope_name = scope_path.to_str()
+        .ok_or(CustodyBindingError::InvalidAppdata)?;
+    if record.vault_id != expected_vault
+        || record.workspace_id != admission.registered_workspace_id()
+        || (record.registered_root_volume, record.registered_root_file) != root
+        || record.registered_root_path != root_path
+        || record.custody_scope_path != scope_name
+    {
+        return Err(CustodyBindingError::ConflictingIdentity);
+    }
+    Ok(root)
 }

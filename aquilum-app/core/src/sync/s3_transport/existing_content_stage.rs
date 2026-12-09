@@ -140,17 +140,7 @@ impl AwsS3ProbeClient {
         if old != current {
             return Err(E::MissingOrChangedBaseline);
         }
-        let phase = journal.begin(intent.clone())?;
-        if !matches!(phase, JournalPhase::Pending | JournalPhase::Staged) {
-            return Err(E::WrongPreviousOperation);
-        }
-        let hash = cache.store_blob(&payload.bytes)?;
-        if hash != intent.expected_content_hash
-            || cache.verified_blob(&hash)? != payload.bytes
-        {
-            return Err(E::Stage(S3CoreStageError::IntegrityMismatch));
-        }
-        journal.mark_staged(intent.operation_id, &payload.bytes)?;
+        let (phase, hash) = persist_existing_staged(journal, cache, &intent, &payload.bytes)?;
         admission.recheck_registered_root()?;
         if self.core_stage_current_head(verified).await? != head_before {
             return Err(E::Stage(S3CoreStageError::RemoteHeadChanged));
@@ -473,4 +463,25 @@ mod tests {
         assert!(matches!(journal.mark_applied(operation_id),
             Err(JournalError::LocalDownloadNeedsNativeReceipt)));
     }
+}
+
+fn persist_existing_staged(
+    journal: &mut SqliteSyncJournal,
+    cache: &mut SqliteDagStore,
+    intent: &OperationIntent,
+    bytes: &[u8],
+) -> Result<(JournalPhase, String), S3ExistingStageError> {
+    use S3ExistingStageError as E;
+    let phase = journal.begin((*intent).clone())?;
+    if !matches!(phase, JournalPhase::Pending | JournalPhase::Staged) {
+        return Err(E::WrongPreviousOperation);
+    }
+    let hash = cache.store_blob(bytes)?;
+    if hash != intent.expected_content_hash
+        || cache.verified_blob(&hash)?.as_slice() != bytes
+    {
+        return Err(E::Stage(S3CoreStageError::IntegrityMismatch));
+    }
+    journal.mark_staged(intent.operation_id, bytes)?;
+    Ok((phase, hash))
 }
