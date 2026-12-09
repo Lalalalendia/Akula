@@ -7,6 +7,8 @@
 //! There is no transition to StageDownload Applied/Verified/Committed here.
 //! All cold-recovered candidates remain HOLD / NeedsReview.
 
+mod field_validation;
+
 use super::*;
 use crate::history::service::VerifiedHistoryVersion;
 use crate::sync::protection_store::BoundProtectedOriginal;
@@ -152,35 +154,6 @@ impl InertExistingReplaceReceiptCandidate {
     /// until a registered Core actually reads the matching external version.
     pub(crate) fn cold_history_fields(&self) -> (&str, &str, u64) {
         (&self.history_version_id, &self.history_hash, self.history_length)
-    }
-
-    /// Check every field, not only the outer SQLite payload digest.
-    fn check_fields(&self) -> JournalResult<()> {
-        let good_hash = |v: &str| v.len() == 64
-            && v.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
-        if !good_hash(&self.preimage_hash)
-            || !good_hash(&self.target_hash)
-            || self.preimage_hash == self.target_hash
-            || !good_hash(&self.intent_digest)
-            || !good_hash(&self.history_hash)
-            || self.history_hash != self.target_hash
-            || self.history_version_id.is_empty()
-            || self.history_version_id.len() > 255
-            || self.history_version_id.chars().any(|c|
-                c.is_control() || c == '/' || c == '\\')
-            || self.target_length > 32 * 1024 * 1024
-            || self.original_length > 32 * 1024 * 1024
-            || self.history_length != self.target_length
-            || self.original_root.device == 0 || self.original_root.file == 0
-            || self.original_file.device == 0 || self.original_file.file == 0
-            || self.published_file.device == 0 || self.published_file.file == 0
-            || self.original_root.device != self.original_file.device
-            || self.original_root.device != self.published_file.device
-            || self.published_file == self.original_file
-        {
-            return Err(JournalError::InvalidTransition);
-        }
-        Ok(())
     }
 
     fn check_claim_and_baseline(

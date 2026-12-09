@@ -50,6 +50,11 @@ impl S3ConnectionProfile {
         {
             return Err(S3TransportError::InvalidProfile);
         }
+        self.validate_endpoint()?;
+        Ok(())
+    }
+
+    fn validate_endpoint(&self) -> Result<(), S3TransportError> {
         if let Some(endpoint) = &self.endpoint {
             let url = url::Url::parse(endpoint).map_err(|_| S3TransportError::UnsafeEndpoint)?;
             if url.host_str().is_none()
@@ -82,6 +87,18 @@ mod tests {
             bucket: "akula-private".into(), region: "ru-central1".into(),
             endpoint: endpoint.map(str::to_string), force_path_style: path_style,
         }
+    }
+
+    #[test]
+    fn invalid_bucket_or_region_is_rejected_before_endpoint_validation() {
+        let mut profile = candidate(Some("file:///tmp/s3"), true);
+        profile.bucket = "a..b".into();
+        assert_eq!(profile.validate(), Err(S3TransportError::InvalidProfile));
+        profile.bucket = "akula-private".into();
+        profile.region = "UPPERCASE".into();
+        assert_eq!(profile.validate(), Err(S3TransportError::InvalidProfile));
+        profile.region = "ru-central1".into();
+        assert_eq!(profile.validate(), Err(S3TransportError::UnsafeEndpoint));
     }
 
     #[test]

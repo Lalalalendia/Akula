@@ -108,6 +108,25 @@ fn anchor_identity(
     Ok((id, manifest.total_revisions as usize))
 }
 
+fn validate_verified_hint_input(
+    scope: &S3RemoteAnchorScope,
+    snapshot: &str,
+    expected_count: usize,
+    verified: &S3VerifiedRevisionMetadataStore,
+) -> Result<(), S3VerifiedHintsError> {
+    if !verified.is_verified_for(scope.keyspace().vault_id(), snapshot)
+        || verified.len() != expected_count
+    {
+        return Err(S3VerifiedHintsError::InvalidVerifiedInput);
+    }
+    if verified.len() > MAX_REVISIONS
+        || verified.total_bytes() > MAX_S3_REVISION_METADATA_CACHE_BYTES
+    {
+        return Err(S3VerifiedHintsError::BudgetExceeded);
+    }
+    Ok(())
+}
+
 /// Dedicated SQLite file in private app-data. Never shares a table with the
 /// native document operation journal, and cannot write to S3 or the user vault.
 pub struct S3VerifiedHintsJournal {
@@ -161,16 +180,7 @@ impl S3VerifiedHintsJournal {
         verified: &S3VerifiedRevisionMetadataStore,
     ) -> Result<(), S3VerifiedHintsError> {
         let (snapshot, expected_count) = anchor_identity(scope, anchor_journal)?;
-        if !verified.is_verified_for(scope.keyspace().vault_id(), &snapshot)
-            || verified.len() != expected_count
-        {
-            return Err(S3VerifiedHintsError::InvalidVerifiedInput);
-        }
-        if verified.len() > MAX_REVISIONS
-            || verified.total_bytes() > MAX_S3_REVISION_METADATA_CACHE_BYTES
-        {
-            return Err(S3VerifiedHintsError::BudgetExceeded);
-        }
+        validate_verified_hint_input(scope, &snapshot, expected_count, verified)?;
         let profile_id = scope.profile_id();
         let vault = scope.keyspace().vault_id().to_string();
         let fingerprint = scope.binding_fingerprint();

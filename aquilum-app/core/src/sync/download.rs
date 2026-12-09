@@ -74,6 +74,34 @@ pub fn stage_remote_download(
         _ => return Err(StageDownloadError::InvalidPhase),
     }
 
+    let (bytes, after) = read_verified_download(remote, &intent, max_bytes)?;
+
+    // The cache verifies both the requested key and the stored bytes on read.
+    // A corrupted existing record cannot be silently overwritten/accepted.
+    let stored_hash = cache.store_blob(&bytes)?;
+    if stored_hash != intent.expected_content_hash {
+        return Err(StageDownloadError::ContentMismatch);
+    }
+    if cache.verified_blob(&stored_hash)? != bytes {
+        return Err(StageDownloadError::ContentMismatch);
+    }
+
+    if previous == JournalPhase::Pending {
+        journal.mark_staged(intent.operation_id, &bytes)?;
+    }
+    Ok(StagedDownload {
+        content_hash: stored_hash,
+        byte_length: bytes.len() as u64,
+        observed_provider_revision: after.revision,
+        was_already_staged: previous == JournalPhase::Staged,
+    })
+}
+
+fn read_verified_download(
+    remote: &dyn RemoteStore,
+    intent: &OperationIntent,
+    max_bytes: u64,
+) -> Result<(Vec<u8>, RemoteObject), StageDownloadError> {
     let before = remote.head(&intent.remote_object_id)?;
     validate_object(&before, &intent.remote_object_id)?;
     if before.byte_length > max_bytes {
@@ -96,26 +124,7 @@ pub fn stage_remote_download(
     {
         return Err(StageDownloadError::ContentMismatch);
     }
-
-    // The cache verifies both the requested key and the stored bytes on read.
-    // A corrupted existing record cannot be silently overwritten/accepted.
-    let stored_hash = cache.store_blob(&bytes)?;
-    if stored_hash != intent.expected_content_hash {
-        return Err(StageDownloadError::ContentMismatch);
-    }
-    if cache.verified_blob(&stored_hash)? != bytes {
-        return Err(StageDownloadError::ContentMismatch);
-    }
-
-    if previous == JournalPhase::Pending {
-        journal.mark_staged(intent.operation_id, &bytes)?;
-    }
-    Ok(StagedDownload {
-        content_hash: stored_hash,
-        byte_length: bytes.len() as u64,
-        observed_provider_revision: after.revision,
-        was_already_staged: previous == JournalPhase::Staged,
-    })
+    Ok((bytes, after))
 }
 
 fn validate_object(object: &RemoteObject, requested_id: &str)
