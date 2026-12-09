@@ -101,16 +101,8 @@ impl AwsS3ProbeClient {
         let all = self.materialize_verified_revision_metadata_store(
             16 * 1024 * 1024,
         ).await?.ok_or(S3PairReceiveError::ForeignScope)?;
-        let mut records = Vec::new();
+        let records = collect_pair_records(&all)?;
         let mut same_document = BTreeSet::new();
-        for (_, json) in all.verified_entries() {
-            let record: RevisionRecord = serde_json::from_slice(json)
-                .map_err(|_| S3PairReceiveError::InvalidRevision)?;
-            records.push(record);
-        }
-        if records.len() > MAX_IMPORT_FILES {
-            return Err(S3PairReceiveError::InvalidRevision);
-        }
         let admission = RegisteredReadAdmission::open(core, registered_root)?;
         let mut bindings = SqliteRegisteredS3Bindings::open(
             &admission, &appdata.join("s3-profiles.sqlite"),
@@ -133,52 +125,7 @@ impl AwsS3ProbeClient {
             ..Default::default()
         };
         for record in records {
-            let RevisionOperation::Content { path, blob_hash } = &record.operation else {
-                report.needs_review += 1;
-                continue;
-            };
-            // v0 intentionally rejects nested paths until a host-owned,
-            // crash-safe directory-creation operation has been accepted.
-            if !record.parents.is_empty() || path.as_str().contains('/')
-                || !same_document.insert(record.document_id)
-            {
-                report.needs_review += 1;
-                continue;
-            }
-            let target = registered_root.join(path.as_str());
-            match fs::symlink_metadata(&target) {
-                Ok(_) => {
-                    // A device's own newly uploaded note is already present.
-                    // Treat it as identical only via registered CLOSED pinned
-                    // read; a symlink, dirty note or hash mismatch stays HOLD.
-                    let identical = admission.read_closed_preflight(path, MAX_NOTE_BYTES)
-                        .is_ok_and(|local| local.content_hash == *blob_hash);
-                    if identical {
-                        report.already_present_identical += 1;
-                    } else {
-                        report.needs_review += 1;
-                    }
-                    continue;
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
-            let remote_key = ns.immutable_blob_key(blob_hash)
-                .map_err(|_| S3PairReceiveError::InvalidRevision)?;
-            let intent = OperationIntent {
-                operation_id: OperationId::new(),
-                vault_id: ns.vault_id(),
-                document_id: record.document_id,
-                profile_id: profile_id.to_owned(),
-                revision_id: record.id,
-                action: JournalAction::StageDownload,
-                path: SyncRelativePath::parse(path.as_str())
-                    .map_err(|_| S3PairReceiveError::InvalidRevision)?,
-                remote_object_id: remote_key,
-                remote_guard: None,
-                expected_content_hash: blob_hash.clone(),
-                expected_baseline: None,
-            };
+            let Some(intent) = plan_pair_receive(&record, &admission, registered_root, ns, profile_id, &mut same_document, &mut report)? else { continue; };
             // No file bytes are written except by the existing no-replace
             // File Gate. An uncertain post-create result is a HOLD.
             self.receive_single_verified_s3_additive_once(
@@ -204,4 +151,67 @@ mod tests {
         assert_ne!(report.created_unconfirmed, report.needs_review);
         assert_eq!(report.observed_remote_revisions, 1);
     }
+}
+
+fn collect_pair_records(all: &super::S3VerifiedRevisionMetadataStore) -> Result<Vec<RevisionRecord>, S3PairReceiveError> {
+    let mut records = Vec::new();
+    for (_, json) in all.verified_entries() {
+        let record: RevisionRecord = serde_json::from_slice(json)
+            .map_err(|_| S3PairReceiveError::InvalidRevision)?;
+        records.push(record);
+    }
+    if records.len() > MAX_IMPORT_FILES {
+        return Err(S3PairReceiveError::InvalidRevision);
+    }
+    Ok(records)
+}
+
+fn plan_pair_receive(record: &RevisionRecord, admission: &RegisteredReadAdmission<'_>, registered_root: &Path, ns: &S3Keyspace, profile_id: &str, same_document: &mut BTreeSet<crate::sync::DocumentId>, report: &mut S3PairReceiveReport) -> Result<Option<OperationIntent>, S3PairReceiveError> {
+    let RevisionOperation::Content { path, blob_hash } = &record.operation else {
+        report.needs_review += 1;
+        return Ok(None);
+    };
+    // v0 intentionally rejects nested paths until a host-owned,
+    // crash-safe directory-creation operation has been accepted.
+    if !record.parents.is_empty() || path.as_str().contains('/')
+        || !same_document.insert(record.document_id)
+    {
+        report.needs_review += 1;
+        return Ok(None);
+    }
+    let target = registered_root.join(path.as_str());
+    match fs::symlink_metadata(&target) {
+        Ok(_) => {
+            // A device's own newly uploaded note is already present.
+            // Treat it as identical only via registered CLOSED pinned
+            // read; a symlink, dirty note or hash mismatch stays HOLD.
+            let identical = admission.read_closed_preflight(path, MAX_NOTE_BYTES)
+                .is_ok_and(|local| local.content_hash == *blob_hash);
+            if identical {
+                report.already_present_identical += 1;
+            } else {
+                report.needs_review += 1;
+            }
+            return Ok(None);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let remote_key = ns.immutable_blob_key(blob_hash)
+        .map_err(|_| S3PairReceiveError::InvalidRevision)?;
+    let intent = OperationIntent {
+        operation_id: OperationId::new(),
+        vault_id: ns.vault_id(),
+        document_id: record.document_id,
+        profile_id: profile_id.to_owned(),
+        revision_id: record.id,
+        action: JournalAction::StageDownload,
+        path: SyncRelativePath::parse(path.as_str())
+            .map_err(|_| S3PairReceiveError::InvalidRevision)?,
+        remote_object_id: remote_key,
+        remote_guard: None,
+        expected_content_hash: blob_hash.clone(),
+        expected_baseline: None,
+    };
+    Ok(Some(intent))
 }

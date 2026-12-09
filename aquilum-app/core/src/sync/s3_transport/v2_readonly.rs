@@ -184,33 +184,7 @@ fn verify_packed_members(
     }
     let mut cursor = 10_usize;
     for member in &desc.members {
-        let frame = slice_at(bytes, cursor, 8)?;
-        let revision_len = u32::from_le_bytes(frame[..4].try_into()
-            .map_err(|_| S3PinnedV2ReadError::InvalidPackPayload)?) as usize;
-        let blob_len = u32::from_le_bytes(frame[4..8].try_into()
-            .map_err(|_| S3PinnedV2ReadError::InvalidPackPayload)?) as usize;
-        let revision_offset = cursor.checked_add(8)
-            .ok_or(S3PinnedV2ReadError::InvalidPackPayload)?;
-        if revision_offset != member.revision_offset as usize
-            || revision_len != member.revision_len as usize
-            || member.reference.blob_bytes != member.blob_offset.map(|_| blob_len as u64)
-        {
-            return Err(S3PinnedV2ReadError::InvalidPackPayload);
-        }
-        let json = slice_at(bytes, revision_offset, revision_len)?;
-        if blake3::hash(json).to_hex().as_str() != member.reference.revision_blake3 {
-            return Err(S3PinnedV2ReadError::InvalidRevision);
-        }
-        let blob_offset = revision_offset.checked_add(revision_len)
-            .ok_or(S3PinnedV2ReadError::InvalidPackPayload)?;
-        if member.blob_offset.map(|x| x as usize)
-            != member.reference.blob_bytes.map(|_| blob_offset)
-        {
-            return Err(S3PinnedV2ReadError::InvalidPackPayload);
-        }
-        let blob = slice_at(bytes, blob_offset, blob_len)?;
-        cursor = blob_offset.checked_add(blob_len)
-            .ok_or(S3PinnedV2ReadError::InvalidPackPayload)?;
+        let (json, blob) = read_verified_member_frame(bytes, &mut cursor, member)?;
         let record: RevisionRecord = serde_json::from_slice(json)
             .map_err(|_| S3PinnedV2ReadError::InvalidRevision)?;
         if record.id != member.reference.revision_id
@@ -219,21 +193,7 @@ fn verify_packed_members(
         {
             return Err(S3PinnedV2ReadError::InvalidRevision);
         }
-        match &record.operation {
-            RevisionOperation::Content { blob_hash, .. }
-            | RevisionOperation::Rename { blob_hash, .. } => {
-                if member.reference.blob_bytes != Some(blob_len as u64)
-                    || blake3::hash(blob).to_hex().as_str() != blob_hash
-                {
-                    return Err(S3PinnedV2ReadError::InvalidPackPayload);
-                }
-            }
-            RevisionOperation::Tombstone { .. } => {
-                if !blob.is_empty() || member.reference.blob_bytes.is_some() {
-                    return Err(S3PinnedV2ReadError::InvalidPackPayload);
-                }
-            }
-        }
+        verify_v2_member_blob(&record, member, blob)?;
         dag.ingest(record)?;
     }
     if cursor != bytes.len() {
@@ -262,22 +222,7 @@ impl AwsS3ProbeClient {
         }
         let ns = self.bound_keyspace();
         let expected = trusted_root.encode(ns)?;
-        if trusted_etag.is_empty() || trusted_etag.len() > 256
-            || trusted_etag.bytes().any(|c| c.is_ascii_control())
-        {
-            return Err(S3PinnedV2ReadError::MissingTrustedRoot);
-        }
-        if trusted_root.generation() == 1 {
-            if trusted_previous_root.is_some() {
-                return Err(S3PinnedV2ReadError::InvalidAncestry);
-            }
-        } else {
-            let previous = trusted_previous_root
-                .ok_or(S3PinnedV2ReadError::MissingTrustedRoot)?;
-            if !trusted_root.is_direct_successor_of(ns, previous) {
-                return Err(S3PinnedV2ReadError::InvalidAncestry);
-            }
-        }
+        validate_v2_trusted_ancestry(ns, trusted_root, trusted_etag, trusted_previous_root)?;
         let key = ns.current_head_key();
         let first = self.get_bounded(&key, MAX_PACK_V2_ROOT_BYTES as u64).await?;
         if first.object.etag != trusted_etag || first.bytes != expected {
@@ -290,79 +235,10 @@ impl AwsS3ProbeClient {
         let (manifest, references) = pinned_manifest_references(
             self, ns, root.manifest_id(), root.manifest_blake3(),
         ).await?;
-        if manifest.generation != root.generation() {
-            return Err(S3PinnedV2ReadError::InvalidAncestry);
-        }
-        if let Some(previous) = trusted_previous_root {
-            if manifest.previous_manifest_id != Some(previous.manifest_id())
-                || manifest.previous_manifest_blake3.as_deref()
-                    != Some(previous.manifest_blake3())
-            {
-                return Err(S3PinnedV2ReadError::InvalidAncestry);
-            }
-            let (older_manifest, older_refs) = pinned_manifest_references(
-                self, ns, previous.manifest_id(), previous.manifest_blake3(),
-            ).await?;
-            if !manifest.is_successor_of(&older_manifest, previous.manifest_blake3())
-                || !older_refs.iter().all(|(id, reference)|
-                    references.get(id) == Some(reference))
-            {
-                return Err(S3PinnedV2ReadError::InvalidAncestry);
-            }
-        } else if manifest.previous_manifest_id.is_some()
-            || manifest.previous_manifest_blake3.is_some()
-        {
-            return Err(S3PinnedV2ReadError::InvalidAncestry);
-        }
+        self.verify_pinned_v2_manifest_ancestry(ns, &root, &manifest, &references, trusted_previous_root).await?;
 
-        let index_raw = self.get_bounded(
-            &ns.immutable_manifest_key(root.index_id()),
-            MAX_PACK_V2_INDEX_BYTES as u64,
-        ).await?;
-        if index_raw.blake3 != root.index_blake3() {
-            return Err(S3PinnedV2ReadError::InvalidPackPayload);
-        }
-        let index = S3PackIndexRootV2::decode(
-            ns, root.index_id(), &index_raw.bytes,
-        )?;
-        let mut shards = Vec::with_capacity(index.shards.len());
-        for reference in &index.shards {
-            let data = self.get_bounded(
-                &ns.immutable_manifest_key(reference.shard_id),
-                MAX_PACK_V2_SHARD_BYTES as u64,
-            ).await?;
-            if data.blake3 != reference.shard_blake3 {
-                return Err(S3PinnedV2ReadError::InvalidPackPayload);
-            }
-            shards.push((reference.shard_id, data.bytes));
-        }
-        index.verify_complete(
-            ns, &root, &manifest,
-            &references.into_values().collect::<Vec<_>>(),
-            &shards,
-        )?;
-        let mut dag = RevisionDag::new();
-        let mut seen = BTreeSet::new();
-        let mut pack_bytes = 0_u64;
-        let mut pack_count = 0_usize;
-        for (id, bytes) in shards {
-            let shard = S3PackIndexShardV2::decode(ns, id, &bytes)?;
-            for desc in shard.packs {
-                let object = self.get_bounded(
-                    &ns.immutable_blob_key(&desc.pack_blake3)?,
-                    MAX_PACK_V2_BYTES as u64,
-                ).await?;
-                verify_packed_members(&object.bytes, &desc, &mut dag, &mut seen)?;
-                pack_bytes = pack_bytes.checked_add(object.bytes.len() as u64)
-                    .ok_or(S3PinnedV2ReadError::InvalidPackPayload)?;
-                pack_count += 1;
-            }
-        }
-        if seen.len() != manifest.total_revisions as usize
-            || dag.active_len() != seen.len() || dag.pending_len() != 0
-        {
-            return Err(S3PinnedV2ReadError::IncompleteDAG);
-        }
+        let shards = self.read_complete_v2_index_shards(ns, &root, &manifest, references).await?;
+        let (dag, seen, pack_bytes, pack_count) = self.read_complete_v2_packs(ns, &manifest, shards).await?;
         // Final root check fails closed on concurrent CAS or read-after-write
         // inconsistency even when immutable object hashes match.
         let last = self.get_bounded(&key, MAX_PACK_V2_ROOT_BYTES as u64).await?;
@@ -395,3 +271,160 @@ impl AwsS3ProbeClient {
 #[cfg(test)]
 #[path = "v2_readonly_tests.rs"]
 mod tests;
+
+fn read_verified_member_frame<'a>(bytes: &'a [u8], cursor: &mut usize, member: &crate::sync::S3PackMemberV2) -> Result<(&'a [u8], &'a [u8]), S3PinnedV2ReadError> {
+    let frame = slice_at(bytes, *cursor, 8)?;
+    let revision_len = u32::from_le_bytes(frame[..4].try_into()
+        .map_err(|_| S3PinnedV2ReadError::InvalidPackPayload)?) as usize;
+    let blob_len = u32::from_le_bytes(frame[4..8].try_into()
+        .map_err(|_| S3PinnedV2ReadError::InvalidPackPayload)?) as usize;
+    let revision_offset = (*cursor).checked_add(8)
+        .ok_or(S3PinnedV2ReadError::InvalidPackPayload)?;
+    if revision_offset != member.revision_offset as usize
+        || revision_len != member.revision_len as usize
+        || member.reference.blob_bytes != member.blob_offset.map(|_| blob_len as u64)
+    {
+        return Err(S3PinnedV2ReadError::InvalidPackPayload);
+    }
+    let json = slice_at(bytes, revision_offset, revision_len)?;
+    if blake3::hash(json).to_hex().as_str() != member.reference.revision_blake3 {
+        return Err(S3PinnedV2ReadError::InvalidRevision);
+    }
+    let blob_offset = revision_offset.checked_add(revision_len)
+        .ok_or(S3PinnedV2ReadError::InvalidPackPayload)?;
+    if member.blob_offset.map(|x| x as usize)
+        != member.reference.blob_bytes.map(|_| blob_offset)
+    {
+        return Err(S3PinnedV2ReadError::InvalidPackPayload);
+    }
+    let blob = slice_at(bytes, blob_offset, blob_len)?;
+    *cursor = blob_offset.checked_add(blob_len)
+        .ok_or(S3PinnedV2ReadError::InvalidPackPayload)?;
+    Ok((json, blob))
+}
+
+fn verify_v2_member_blob(record: &RevisionRecord, member: &crate::sync::S3PackMemberV2, blob: &[u8]) -> Result<(), S3PinnedV2ReadError> {
+    match &record.operation {
+        RevisionOperation::Content { blob_hash, .. }
+        | RevisionOperation::Rename { blob_hash, .. } => {
+            if member.reference.blob_bytes != Some(blob.len() as u64)
+                || blake3::hash(blob).to_hex().as_str() != blob_hash
+            {
+                return Err(S3PinnedV2ReadError::InvalidPackPayload);
+            }
+        }
+        RevisionOperation::Tombstone { .. } => {
+            if !blob.is_empty() || member.reference.blob_bytes.is_some() {
+                return Err(S3PinnedV2ReadError::InvalidPackPayload);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_v2_trusted_ancestry(ns: &S3Keyspace, trusted_root: &S3PackedHeadV2, trusted_etag: &str, trusted_previous_root: Option<&S3PackedHeadV2>) -> Result<(), S3PinnedV2ReadError> {
+    if trusted_etag.is_empty() || trusted_etag.len() > 256
+        || trusted_etag.bytes().any(|c| c.is_ascii_control())
+    {
+        return Err(S3PinnedV2ReadError::MissingTrustedRoot);
+    }
+    if trusted_root.generation() == 1 {
+        if trusted_previous_root.is_some() {
+            return Err(S3PinnedV2ReadError::InvalidAncestry);
+        }
+    } else {
+        let previous = trusted_previous_root
+            .ok_or(S3PinnedV2ReadError::MissingTrustedRoot)?;
+        if !trusted_root.is_direct_successor_of(ns, previous) {
+            return Err(S3PinnedV2ReadError::InvalidAncestry);
+        }
+    }
+    Ok(())
+}
+
+impl AwsS3ProbeClient {
+    async fn verify_pinned_v2_manifest_ancestry(&self, ns: &S3Keyspace, root: &S3PackedHeadV2, manifest: &S3ManifestV1, references: &BTreeMap<RevisionId, S3RevisionRefV1>, trusted_previous_root: Option<&S3PackedHeadV2>) -> Result<(), S3PinnedV2ReadError> {
+        if manifest.generation != root.generation() {
+            return Err(S3PinnedV2ReadError::InvalidAncestry);
+        }
+        if let Some(previous) = trusted_previous_root {
+            if manifest.previous_manifest_id != Some(previous.manifest_id())
+                || manifest.previous_manifest_blake3.as_deref()
+                    != Some(previous.manifest_blake3())
+            {
+                return Err(S3PinnedV2ReadError::InvalidAncestry);
+            }
+            let (older_manifest, older_refs) = pinned_manifest_references(
+                self, ns, previous.manifest_id(), previous.manifest_blake3(),
+            ).await?;
+            if !manifest.is_successor_of(&older_manifest, previous.manifest_blake3())
+                || !older_refs.iter().all(|(id, reference)|
+                    references.get(id) == Some(reference))
+            {
+                return Err(S3PinnedV2ReadError::InvalidAncestry);
+            }
+        } else if manifest.previous_manifest_id.is_some()
+            || manifest.previous_manifest_blake3.is_some()
+        {
+            return Err(S3PinnedV2ReadError::InvalidAncestry);
+        }
+
+        Ok(())
+    }
+
+    async fn read_complete_v2_index_shards(&self, ns: &S3Keyspace, root: &S3PackedHeadV2, manifest: &S3ManifestV1, references: BTreeMap<RevisionId, S3RevisionRefV1>) -> Result<Vec<(OperationId, Vec<u8>)>, S3PinnedV2ReadError> {
+        let index_raw = self.get_bounded(
+            &ns.immutable_manifest_key(root.index_id()),
+            MAX_PACK_V2_INDEX_BYTES as u64,
+        ).await?;
+        if index_raw.blake3 != root.index_blake3() {
+            return Err(S3PinnedV2ReadError::InvalidPackPayload);
+        }
+        let index = S3PackIndexRootV2::decode(
+            ns, root.index_id(), &index_raw.bytes,
+        )?;
+        let mut shards = Vec::with_capacity(index.shards.len());
+        for reference in &index.shards {
+            let data = self.get_bounded(
+                &ns.immutable_manifest_key(reference.shard_id),
+                MAX_PACK_V2_SHARD_BYTES as u64,
+            ).await?;
+            if data.blake3 != reference.shard_blake3 {
+                return Err(S3PinnedV2ReadError::InvalidPackPayload);
+            }
+            shards.push((reference.shard_id, data.bytes));
+        }
+        index.verify_complete(
+            ns, root, manifest,
+            &references.into_values().collect::<Vec<_>>(),
+            &shards,
+        )?;
+        Ok(shards)
+    }
+
+    async fn read_complete_v2_packs(&self, ns: &S3Keyspace, manifest: &S3ManifestV1, shards: Vec<(OperationId, Vec<u8>)>) -> Result<(RevisionDag, BTreeSet<RevisionId>, u64, usize), S3PinnedV2ReadError> {
+        let mut dag = RevisionDag::new();
+        let mut seen = BTreeSet::new();
+        let mut pack_bytes = 0_u64;
+        let mut pack_count = 0_usize;
+        for (id, bytes) in shards {
+            let shard = S3PackIndexShardV2::decode(ns, id, &bytes)?;
+            for desc in shard.packs {
+                let object = self.get_bounded(
+                    &ns.immutable_blob_key(&desc.pack_blake3)?,
+                    MAX_PACK_V2_BYTES as u64,
+                ).await?;
+                verify_packed_members(&object.bytes, &desc, &mut dag, &mut seen)?;
+                pack_bytes = pack_bytes.checked_add(object.bytes.len() as u64)
+                    .ok_or(S3PinnedV2ReadError::InvalidPackPayload)?;
+                pack_count += 1;
+            }
+        }
+        if seen.len() != manifest.total_revisions as usize
+            || dag.active_len() != seen.len() || dag.pending_len() != 0
+        {
+            return Err(S3PinnedV2ReadError::IncompleteDAG);
+        }
+        Ok((dag, seen, pack_bytes, pack_count))
+    }
+}

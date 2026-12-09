@@ -54,24 +54,7 @@ pub(crate) fn preview_verified_s3_existing_content_update(
     intent: &OperationIntent,
 ) -> Result<S3GuardedUpdatePreview, S3GuardedUpdatePlanError> {
     use S3GuardedUpdatePlanError as Error;
-    if baseline.vault_id != keyspace.vault_id()
-        || intent.vault_id != baseline.vault_id
-        || intent.document_id != baseline.document_id
-        || intent.profile_id != baseline.profile_id
-        || intent.action != JournalAction::StageDownload
-        || intent.remote_guard.is_some()
-        || intent.expected_baseline != Some(baseline.revision_id)
-        || intent.revision_id == baseline.revision_id
-        || keyspace.immutable_blob_key(&intent.expected_content_hash)
-            .ok().as_deref() != Some(intent.remote_object_id.as_str())
-        || intent.path.as_str().split('/').any(|part| {
-            part.eq_ignore_ascii_case(".aquilum")
-                || part.eq_ignore_ascii_case(".trash")
-                || part.eq_ignore_ascii_case(".git")
-        })
-    {
-        return Err(Error::WrongVaultOrIntent);
-    }
+    validate_guarded_update_intent(keyspace, baseline, intent)?;
     let inventory = verified.verified_revision_inventory()
         .map_err(Error::UnverifiedSnapshot)?;
     if !inventory.complete || inventory.vault_id != baseline.vault_id
@@ -81,93 +64,8 @@ pub(crate) fn preview_verified_s3_existing_content_update(
         return Err(Error::IncompleteHistory);
     }
 
-    let mut dag = RevisionDag::new();
-    let mut examined = 0usize;
-    let destination = intent.path.collision_key();
-    for (reference, json) in verified.verified_entries() {
-        let record: RevisionRecord = serde_json::from_slice(json)
-            .map_err(|_| Error::MalformedRecord)?;
-        if reference.revision_id != record.id
-            || reference.document_id != record.document_id
-            || reference.revision_blake3 != blake3::hash(json).to_hex().to_string()
-            || !inventory.revisions.contains(&record.id)
-        {
-            return Err(Error::MalformedRecord);
-        }
-        if record.document_id == intent.document_id {
-            // A single current tip does not prove a linear history:
-            // fork A -> {B,C} -> merge D has just one head, yet B/C
-            // could represent competing edits. Until a separate signed
-            // merge policy exists, *any* multi-parent node is a HOLD.
-            if record.parents.len() > 1 {
-                return Err(Error::AmbiguousDocumentHistory);
-            }
-            match &record.operation {
-                RevisionOperation::Content { path, .. } if path == &intent.path => {}
-                _ => return Err(Error::AmbiguousDocumentHistory),
-            }
-        } else {
-            let collides = match &record.operation {
-                RevisionOperation::Content { path, .. }
-                | RevisionOperation::Tombstone { path } => {
-                    path.collision_key() == destination
-                }
-                RevisionOperation::Rename { from, to, .. } => {
-                    from.collision_key() == destination
-                        || to.collision_key() == destination
-                }
-            };
-            if collides {
-                return Err(Error::Collision);
-            }
-        }
-        dag.ingest(record).map_err(|_| Error::MalformedRecord)?;
-        examined += 1;
-    }
-    if examined != inventory.revisions.len()
-        || dag.pending_len() != 0 || dag.active_len() != examined
-    {
-        return Err(Error::IncompleteHistory);
-    }
-    let heads = dag.heads(intent.document_id);
-    if heads.len() != 1 || !heads.contains(&intent.revision_id) {
-        return Err(Error::AmbiguousDocumentHistory);
-    }
-    let expected = &intent.path;
-    let previous = dag.get(baseline.revision_id)
-        .ok_or(Error::IncompleteHistory)?;
-    let next = dag.get(intent.revision_id)
-        .ok_or(Error::IncompleteHistory)?;
-    if !matches!(
-        &previous.operation,
-        RevisionOperation::Content { path, blob_hash }
-            if path == expected && blob_hash == &baseline.content_hash
-    ) || !matches!(
-        &next.operation,
-        RevisionOperation::Content { path, blob_hash }
-            if path == expected && blob_hash == &intent.expected_content_hash
-    ) {
-        return Err(Error::NotFastForward);
-    }
-
-    // Existing provider-neutral policy remains the source of truth for
-    // ancestry and when two content heads may be treated as fast-forward.
-    // There is no new last-writer-wins, delete or merge rule here.
-    let diff = SnapshotDiff {
-        document_id: intent.document_id,
-        confirmed_baseline: Some(baseline.revision_id),
-        local: ObservedObject::Present {
-            revision: baseline.revision_id, content_hash: baseline.content_hash.clone(),
-        },
-        remote: ObservedObject::Present {
-            revision: intent.revision_id, content_hash: intent.expected_content_hash.clone(),
-        },
-    };
-    if plan_snapshot(&diff, &dag, SafetyPolicy::default())
-        != (PlannedAction::StageDownload { revision: intent.revision_id })
-    {
-        return Err(Error::NotFastForward);
-    }
+    let dag = build_guarded_update_dag(verified, &inventory, intent)?;
+    validate_guarded_fast_forward(&dag, baseline, intent)?;
     Ok(S3GuardedUpdatePreview {
         snapshot_id: inventory.snapshot_id,
         previous_revision: baseline.revision_id,
@@ -385,4 +283,130 @@ mod tests {
         assert!(preview_verified_s3_existing_content_update(
             &snapshot, &ns, &base, &stale).is_err());
     }
+}
+
+fn validate_guarded_update_intent(keyspace: &S3Keyspace, baseline: &ConfirmedBaseline, intent: &OperationIntent) -> Result<(), S3GuardedUpdatePlanError> {
+    use S3GuardedUpdatePlanError as Error;
+    if baseline.vault_id != keyspace.vault_id()
+        || intent.vault_id != baseline.vault_id
+        || intent.document_id != baseline.document_id
+        || intent.profile_id != baseline.profile_id
+        || intent.action != JournalAction::StageDownload
+        || intent.remote_guard.is_some()
+        || intent.expected_baseline != Some(baseline.revision_id)
+        || intent.revision_id == baseline.revision_id
+        || keyspace.immutable_blob_key(&intent.expected_content_hash)
+            .ok().as_deref() != Some(intent.remote_object_id.as_str())
+        || intent.path.as_str().split('/').any(|part| {
+            part.eq_ignore_ascii_case(".aquilum")
+                || part.eq_ignore_ascii_case(".trash")
+                || part.eq_ignore_ascii_case(".git")
+        })
+    {
+        return Err(Error::WrongVaultOrIntent);
+    }
+    Ok(())
+}
+
+fn build_guarded_update_dag(verified: &S3VerifiedRevisionMetadataStore, inventory: &crate::sync::RevisionInventory, intent: &OperationIntent) -> Result<RevisionDag, S3GuardedUpdatePlanError> {
+    use S3GuardedUpdatePlanError as Error;
+    let mut dag = RevisionDag::new();
+    let mut examined = 0usize;
+    let destination = intent.path.collision_key();
+    for (reference, json) in verified.verified_entries() {
+        let record: RevisionRecord = serde_json::from_slice(json)
+            .map_err(|_| Error::MalformedRecord)?;
+        if reference.revision_id != record.id
+            || reference.document_id != record.document_id
+            || reference.revision_blake3 != blake3::hash(json).to_hex().to_string()
+            || !inventory.revisions.contains(&record.id)
+        {
+            return Err(Error::MalformedRecord);
+        }
+        validate_guarded_record_path(&record, intent, &destination)?;
+        dag.ingest(record).map_err(|_| Error::MalformedRecord)?;
+        examined += 1;
+    }
+    if examined != inventory.revisions.len()
+        || dag.pending_len() != 0 || dag.active_len() != examined
+    {
+        return Err(Error::IncompleteHistory);
+    }
+    Ok(dag)
+}
+
+fn validate_guarded_record_path(record: &RevisionRecord, intent: &OperationIntent, destination: &str) -> Result<(), S3GuardedUpdatePlanError> {
+    use S3GuardedUpdatePlanError as Error;
+    if record.document_id == intent.document_id {
+        // A single current tip does not prove a linear history:
+        // fork A -> {B,C} -> merge D has just one head, yet B/C
+        // could represent competing edits. Until a separate signed
+        // merge policy exists, *any* multi-parent node is a HOLD.
+        if record.parents.len() > 1 {
+            return Err(Error::AmbiguousDocumentHistory);
+        }
+        match &record.operation {
+            RevisionOperation::Content { path, .. } if path == &intent.path => {}
+            _ => return Err(Error::AmbiguousDocumentHistory),
+        }
+    } else {
+        let collides = match &record.operation {
+            RevisionOperation::Content { path, .. }
+            | RevisionOperation::Tombstone { path } => {
+                path.collision_key() == destination
+            }
+            RevisionOperation::Rename { from, to, .. } => {
+                from.collision_key() == destination
+                    || to.collision_key() == destination
+            }
+        };
+        if collides {
+            return Err(Error::Collision);
+        }
+    }
+    Ok(())
+}
+
+fn validate_guarded_fast_forward(dag: &RevisionDag, baseline: &ConfirmedBaseline, intent: &OperationIntent) -> Result<(), S3GuardedUpdatePlanError> {
+    use S3GuardedUpdatePlanError as Error;
+    let heads = dag.heads(intent.document_id);
+    if heads.len() != 1 || !heads.contains(&intent.revision_id) {
+        return Err(Error::AmbiguousDocumentHistory);
+    }
+    let expected = &intent.path;
+    let previous = dag.get(baseline.revision_id)
+        .ok_or(Error::IncompleteHistory)?;
+    let next = dag.get(intent.revision_id)
+        .ok_or(Error::IncompleteHistory)?;
+    if !matches!(
+        &previous.operation,
+        RevisionOperation::Content { path, blob_hash }
+            if path == expected && blob_hash == &baseline.content_hash
+    ) || !matches!(
+        &next.operation,
+        RevisionOperation::Content { path, blob_hash }
+            if path == expected && blob_hash == &intent.expected_content_hash
+    ) {
+        return Err(Error::NotFastForward);
+    }
+
+    // Existing provider-neutral policy remains the source of truth for
+    // ancestry and when two content heads may be treated as fast-forward.
+    // There is no new last-writer-wins, delete or merge rule here.
+    let diff = SnapshotDiff {
+        document_id: intent.document_id,
+        confirmed_baseline: Some(baseline.revision_id),
+        local: ObservedObject::Present {
+            revision: baseline.revision_id, content_hash: baseline.content_hash.clone(),
+        },
+        remote: ObservedObject::Present {
+            revision: intent.revision_id, content_hash: intent.expected_content_hash.clone(),
+        },
+    };
+    if plan_snapshot(&diff, dag, SafetyPolicy::default())
+        != (PlannedAction::StageDownload { revision: intent.revision_id })
+    {
+        return Err(Error::NotFastForward);
+    }
+    Ok(())
 }

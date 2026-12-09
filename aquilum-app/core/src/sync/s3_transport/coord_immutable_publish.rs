@@ -110,45 +110,8 @@ impl AwsS3ProbeClient {
         if !scope.matches_connection(self.bound_profile(), ns) {
             return Err(S3CoordImmutablePublishError::ScopeMismatch);
         }
-        if !proposed.is_direct_successor_of(&previous.pointer)
-            || !candidate.is_successor_of(
-                &previous.manifest, previous.pointer.manifest_blake3(),
-            )
-            || proposed.manifest_id() != candidate.manifest_id
-            || proposed.manifest_blake3() != candidate.digest(ns)
-                .map_err(|_| S3CoordImmutablePublishError::InvalidCandidate)?
-            || previous_pinned.snapshot_id != format!(
-                "{}:{}", previous.pointer.manifest_id(),
-                previous.pointer.manifest_blake3()
-            )
-        {
-            return Err(S3CoordImmutablePublishError::InvalidPredecessor);
-        }
-        let declared = prepared.packs.iter()
-            .try_fold(0_u64, |sum, pack| {
-                sum.checked_add(pack.payload.len() as u64)
-            }).ok_or(S3CoordImmutablePublishError::InvalidPack)?;
-        if prepared.references.is_empty()
-            || prepared.packs.is_empty()
-            || declared == 0 || declared > MAX_OFFLINE_PACK_BYTES
-            || declared != prepared.packed_bytes as u64
-            || prepared.packs.len() != letter.packs().len()
-            || prepared.references.as_slice() != letter.revisions()
-            || prepared.packs.iter().zip(letter.packs()).any(|(pack, index)| {
-                let start = pack.index.first_revision_index as usize;
-                let end = start.checked_add(pack.index.revision_count as usize);
-                &pack.index != index
-                    || pack.index.pack_blake3 != pack.descriptor.digest
-                    || ns.immutable_blob_key(&pack.index.pack_blake3)
-                        .ok().as_deref() != Some(pack.descriptor.key.as_str())
-                    || end.and_then(|end| prepared.references.get(start..end))
-                        != Some(pack.descriptor.references.as_slice())
-                    || blake3::hash(&pack.payload).to_hex().as_str()
-                        != pack.index.pack_blake3
-            })
-        {
-            return Err(S3CoordImmutablePublishError::InvalidPack);
-        }
+        validate_coord_predecessor(ns, previous, previous_pinned, proposed, candidate)?;
+        validate_coord_prepared(ns, letter, prepared)?;
 
         // Establish that the mutable S3 head is still the independent
         // previously verified value BEFORE touching any immutable key.
@@ -176,27 +139,107 @@ impl AwsS3ProbeClient {
             return Err(S3CoordImmutablePublishError::InvalidCandidate);
         }
 
-        // Do not rely on the fact that a caller happened to use our
-        // production encoder: independently decode every supplied packed
-        // member and verify JSON/blob hashes and complete exact new UUID
-        // membership before the FIRST write. Parent closure is separately
-        // established by the canonical fully pinned candidate V1 DAG.
-        let mut pack_dag = RevisionDag::new();
-        let mut packed_seen = BTreeSet::new();
-        for pack in &prepared.packs {
-            ingest_verified_pack(
-                &pack.payload, &pack.descriptor,
-                &mut pack_dag, &mut packed_seen,
-            ).map_err(|_| S3CoordImmutablePublishError::InvalidPack)?;
-        }
-        let expected: BTreeSet<_> =
-            coverage.added_revision_ids.iter().copied().collect();
-        if packed_seen != expected
-            || pack_dag.active_len() + pack_dag.pending_len() != expected.len()
-        {
-            return Err(S3CoordImmutablePublishError::InvalidPack);
-        }
+        validate_coord_payloads(prepared, &coverage.added_revision_ids)?;
 
+        let (letter_digest, locator_bytes) = self.store_coord_publication(ns, proposed, letter, prepared).await?;
+
+        // A concurrent V1 root CAS must not be disguised as successful
+        // preparation for an obsolete parent. The caller still must use
+        // the EXISTING crash-durable S3HeadJournal and publish_head_cas.
+        let final_head = self.read_verified_head().await?
+            .ok_or(S3CoordImmutablePublishError::RemoteRootChanged)?;
+        if final_head != initial {
+            return Err(S3CoordImmutablePublishError::RemoteRootChanged);
+        }
+        Ok(S3CoordImmutablePrepublishPreview {
+            generation: proposed.generation(),
+            pack_count: prepared.packs.len(),
+            checked_pack_bytes: prepared.packed_bytes,
+            letter_blake3: letter_digest,
+            locator_blake3: blake3::hash(&locator_bytes).to_hex().to_string(),
+        })
+    }
+}
+
+fn validate_coord_predecessor(ns: &crate::sync::S3Keyspace, previous: &S3VerifiedHead, previous_pinned: &S3PinnedRevisionSnapshot, proposed: &S3HeadPointerV1, candidate: &S3ManifestV1) -> Result<(), S3CoordImmutablePublishError> {
+    if !proposed.is_direct_successor_of(&previous.pointer)
+        || !candidate.is_successor_of(
+            &previous.manifest, previous.pointer.manifest_blake3(),
+        )
+        || proposed.manifest_id() != candidate.manifest_id
+        || proposed.manifest_blake3() != candidate.digest(ns)
+            .map_err(|_| S3CoordImmutablePublishError::InvalidCandidate)?
+        || previous_pinned.snapshot_id != format!(
+            "{}:{}", previous.pointer.manifest_id(),
+            previous.pointer.manifest_blake3()
+        )
+    {
+        return Err(S3CoordImmutablePublishError::InvalidPredecessor);
+    }
+    Ok(())
+}
+
+fn validate_coord_prepared(ns: &crate::sync::S3Keyspace, letter: &S3DeltaEnvelopeV2, prepared: &PreparedDeltaPacksV2) -> Result<(), S3CoordImmutablePublishError> {
+    let declared = prepared.packs.iter()
+        .try_fold(0_u64, |sum, pack| {
+            sum.checked_add(pack.payload.len() as u64)
+        }).ok_or(S3CoordImmutablePublishError::InvalidPack)?;
+    if prepared.references.is_empty()
+        || prepared.packs.is_empty()
+        || declared == 0 || declared > MAX_OFFLINE_PACK_BYTES
+        || declared != prepared.packed_bytes as u64
+        || prepared.packs.len() != letter.packs().len()
+        || prepared.references.as_slice() != letter.revisions()
+    {
+        return Err(S3CoordImmutablePublishError::InvalidPack);
+    }
+    if !coord_pack_indexes_match(ns, letter, prepared) {
+        return Err(S3CoordImmutablePublishError::InvalidPack);
+    }
+    Ok(())
+}
+
+fn coord_pack_indexes_match(ns: &crate::sync::S3Keyspace, letter: &S3DeltaEnvelopeV2, prepared: &PreparedDeltaPacksV2) -> bool {
+    !prepared.packs.iter().zip(letter.packs()).any(|(pack, index)| {
+            let start = pack.index.first_revision_index as usize;
+            let end = start.checked_add(pack.index.revision_count as usize);
+            &pack.index != index
+                || pack.index.pack_blake3 != pack.descriptor.digest
+                || ns.immutable_blob_key(&pack.index.pack_blake3)
+                    .ok().as_deref() != Some(pack.descriptor.key.as_str())
+                || end.and_then(|end| prepared.references.get(start..end))
+                    != Some(pack.descriptor.references.as_slice())
+                || blake3::hash(&pack.payload).to_hex().as_str()
+                    != pack.index.pack_blake3
+        })
+}
+
+fn validate_coord_payloads(prepared: &PreparedDeltaPacksV2, expected_ids: &[crate::sync::RevisionId]) -> Result<(), S3CoordImmutablePublishError> {
+    // Do not rely on the fact that a caller happened to use our
+    // production encoder: independently decode every supplied packed
+    // member and verify JSON/blob hashes and complete exact new UUID
+    // membership before the FIRST write. Parent closure is separately
+    // established by the canonical fully pinned candidate V1 DAG.
+    let mut pack_dag = RevisionDag::new();
+    let mut packed_seen = BTreeSet::new();
+    for pack in &prepared.packs {
+        ingest_verified_pack(
+            &pack.payload, &pack.descriptor,
+            &mut pack_dag, &mut packed_seen,
+        ).map_err(|_| S3CoordImmutablePublishError::InvalidPack)?;
+    }
+    let expected: BTreeSet<_> =
+        expected_ids.iter().copied().collect();
+    if packed_seen != expected
+        || pack_dag.active_len() + pack_dag.pending_len() != expected.len()
+    {
+        return Err(S3CoordImmutablePublishError::InvalidPack);
+    }
+    Ok(())
+}
+
+impl AwsS3ProbeClient {
+    async fn store_coord_publication(&self, ns: &crate::sync::S3Keyspace, proposed: &S3HeadPointerV1, letter: &S3DeltaEnvelopeV2, prepared: &PreparedDeltaPacksV2) -> Result<(String, Vec<u8>), S3CoordImmutablePublishError> {
         // Publication ordering is critical: bytes -> letter -> locator.
         // An unreachable orphan after network loss is preferable to a
         // canonical V1 root whose referenced delta locator is still absent.
@@ -220,21 +263,6 @@ impl AwsS3ProbeClient {
             &ns.immutable_coord_letter_locator_key(proposed.manifest_id()),
             &locator_bytes,
         ).await?;
-
-        // A concurrent V1 root CAS must not be disguised as successful
-        // preparation for an obsolete parent. The caller still must use
-        // the EXISTING crash-durable S3HeadJournal and publish_head_cas.
-        let final_head = self.read_verified_head().await?
-            .ok_or(S3CoordImmutablePublishError::RemoteRootChanged)?;
-        if final_head != initial {
-            return Err(S3CoordImmutablePublishError::RemoteRootChanged);
-        }
-        Ok(S3CoordImmutablePrepublishPreview {
-            generation: proposed.generation(),
-            pack_count: prepared.packs.len(),
-            checked_pack_bytes: prepared.packed_bytes,
-            letter_blake3: letter_digest,
-            locator_blake3: blake3::hash(&locator_bytes).to_hex().to_string(),
-        })
+        Ok((letter_digest, locator_bytes))
     }
 }
