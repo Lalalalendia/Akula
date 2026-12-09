@@ -37,6 +37,14 @@ fn u32be(b:&[u8],p:&mut usize)->Result<u32,PinError>{
 fn u64be(b:&[u8],p:&mut usize)->Result<u64,PinError>{
     Ok(u64::from_be_bytes(take::<8>(b,p)?))
 }
+fn take_signer_id(b: &[u8], p: &mut usize) -> Result<String, PinError> {
+    let n = take::<1>(b, p)?[0] as usize;
+    let end = p.checked_add(n).ok_or(PinError::BadManifest)?;
+    let signer = b.get(*p..end).ok_or(PinError::BadManifest)?;
+    *p = end;
+    String::from_utf8(signer.to_vec()).map_err(|_| PinError::BadManifest)
+}
+
 /// Parse only byte-for-byte canonical B1a binary manifests.
 pub fn decode_b1a_wire(b:&[u8])->Result<ReleaseManifestV1,PinError>{
     if b.len()>MAX_MANIFEST||!b.starts_with(DOMAIN){return Err(PinError::BadManifest);}
@@ -51,11 +59,7 @@ pub fn decode_b1a_wire(b:&[u8])->Result<ReleaseManifestV1,PinError>{
     let not_before_unix=u64be(b,&mut p)?;
     let expires_unix=u64be(b,&mut p)?;
     let package_sha256=take::<32>(b,&mut p)?;
-    let n=take::<1>(b,&mut p)?[0] as usize;
-    let end=p.checked_add(n).ok_or(PinError::BadManifest)?;
-    let signer=b.get(p..end).ok_or(PinError::BadManifest)?;
-    p=end;
-    let signer_id=String::from_utf8(signer.to_vec()).map_err(|_|PinError::BadManifest)?;
+    let signer_id=take_signer_id(b,&mut p)?;
     let m=ReleaseManifestV1{
         platform:TargetPlatform::LinuxX86_64,version,release_sequence,
         package_size,not_before_unix,expires_unix,package_sha256,signer_id,

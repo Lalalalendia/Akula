@@ -43,6 +43,21 @@ fn take_floor(input: &[u8], cursor: &mut usize) -> Result<OwnerFloorWire, WireEr
     })
 }
 
+fn take_approver_id(input: &[u8], cursor: &mut usize) -> Result<String, WireError> {
+    if field::<1>(input, cursor)? != [1] {
+        return Err(WireError::MalformedClaim);
+    }
+    let id_len = field::<1>(input, cursor)?[0] as usize;
+    if !(1..=MAX_ID_BYTES).contains(&id_len)
+        || input.len() != DOMAIN.len() + 2 + id_len + FIXED_BYTES
+    {
+        return Err(WireError::MalformedClaim);
+    }
+    Ok(std::str::from_utf8(take(input, cursor, id_len)?)
+        .map_err(|_| WireError::MalformedClaim)?
+        .to_owned())
+}
+
 impl OwnerApprovalWireV1 {
     /// Parse only the existing canonical signed bytes. Pure data; no trust pin
     /// or privileged action can be supplied by the incoming frame.
@@ -51,18 +66,7 @@ impl OwnerApprovalWireV1 {
             return Err(WireError::MalformedClaim);
         }
         let mut cursor = DOMAIN.len();
-        if field::<1>(input, &mut cursor)? != [1] {
-            return Err(WireError::MalformedClaim);
-        }
-        let id_len = field::<1>(input, &mut cursor)?[0] as usize;
-        if !(1..=MAX_ID_BYTES).contains(&id_len)
-            || input.len() != DOMAIN.len() + 2 + id_len + FIXED_BYTES
-        {
-            return Err(WireError::MalformedClaim);
-        }
-        let approver_id = std::str::from_utf8(take(input, &mut cursor, id_len)?)
-            .map_err(|_| WireError::MalformedClaim)?
-            .to_owned();
+        let approver_id = take_approver_id(input, &mut cursor)?;
         let install_id = field::<16>(input, &mut cursor)?;
         let plan_digest = field::<32>(input, &mut cursor)?;
         let ssh_host_sha256 = field::<32>(input, &mut cursor)?;

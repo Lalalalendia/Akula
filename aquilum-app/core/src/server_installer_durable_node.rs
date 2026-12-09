@@ -97,6 +97,26 @@ fn absent(dir: &File, name: &str) -> Result<(), DurableError> {
         Err(DurableError::NeedsRepair)
     } else { Ok(()) }
 }
+fn verify_enrollment(root: &File, expected_marker: &[u8]) -> Result<(), DurableError> {
+    let mut marker = checked_open(root, "enrollment")?
+        .ok_or(DurableError::Unenrolled)?;
+    let before = marker.metadata()?;
+    if !file_ok(&before, 0o600) || before.len() != expected_marker.len() as u64 {
+        return Err(DurableError::Unenrolled);
+    }
+    let mut data = vec![0u8; expected_marker.len()];
+    marker.read_exact(&mut data)?;
+    let after = marker.metadata()?;
+    if data.as_slice() != expected_marker
+        || before.dev() != after.dev() || before.ino() != after.ino()
+        || before.ctime() != after.ctime()
+        || before.ctime_nsec() != after.ctime_nsec()
+    {
+        return Err(DurableError::Unenrolled);
+    }
+    Ok(())
+}
+
 fn open_root(dest: Destination) -> Result<File, DurableError> {
     if rustix::process::geteuid().as_raw() != 0 {
         return Err(DurableError::NotRoot);
@@ -129,22 +149,7 @@ fn open_root(dest: Destination) -> Result<File, DurableError> {
     if !dir_ok(&root.metadata()?, 0o755) {
         return Err(DurableError::UntrustedRoot);
     }
-    let mut marker = checked_open(&root, "enrollment")?
-        .ok_or(DurableError::Unenrolled)?;
-    let before = marker.metadata()?;
-    if !file_ok(&before, 0o600) || before.len() != expected_marker.len() as u64 {
-        return Err(DurableError::Unenrolled);
-    }
-    let mut data = vec![0u8; expected_marker.len()];
-    marker.read_exact(&mut data)?;
-    let after = marker.metadata()?;
-    if data.as_slice() != expected_marker
-        || before.dev() != after.dev() || before.ino() != after.ino()
-        || before.ctime() != after.ctime()
-        || before.ctime_nsec() != after.ctime_nsec()
-    {
-        return Err(DurableError::Unenrolled);
-    }
+    verify_enrollment(&root, expected_marker)?;
     Ok(root)
 }
 
@@ -182,7 +187,7 @@ impl LocalReceipt {
         out.extend_from_slice(hash.finalize().as_bytes());
         out
     }
-    fn decode(raw: &[u8]) -> Result<Self, DurableError> {
+    fn verified_body_len(raw: &[u8]) -> Result<usize, DurableError> {
         const BODY: usize = 16 + 7*32 + 2*16;
         if raw.len() != RECORD_DOMAIN.len() + BODY + 32
             || !raw.starts_with(RECORD_DOMAIN)
@@ -197,6 +202,11 @@ impl LocalReceipt {
         ).is_err() {
             return Err(DurableError::InvalidReceipt);
         }
+        Ok(data_len)
+    }
+
+    fn decode(raw: &[u8]) -> Result<Self, DurableError> {
+        let data_len = Self::verified_body_len(raw)?;
         let mut p = RECORD_DOMAIN.len();
         fn take<const N: usize>(raw: &[u8], cursor: &mut usize)
             -> Result<[u8; N], DurableError>

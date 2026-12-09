@@ -109,22 +109,7 @@ impl RootTrust {
         if physical.dev() != meta.dev() || physical.ino() != meta.ino() {
             return Err(NodeV1Error::Hold("owner-policy directory replaced"));
         }
-        let mut file = File::from(openat(
-            &dir, POLICY_NAME, OFlags::RDONLY | OFlags::NOFOLLOW
-                | OFlags::CLOEXEC, Mode::empty(),
-        ).map_err(std::io::Error::from)?);
-        let info = file.metadata()?;
-        if !info.is_file() || info.uid() != owner_uid || info.nlink() != 1
-            || info.permissions().mode() & 0o022 != 0
-            || info.len() == 0 || info.len() > MAX_POLICY_BYTES
-        {
-            return Err(NodeV1Error::Hold("unsafe owner-policy file"));
-        }
-        let mut bytes = Vec::with_capacity(info.len() as usize);
-        file.take(MAX_POLICY_BYTES + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_POLICY_BYTES {
-            return Err(NodeV1Error::Hold("oversize owner policy"));
-        }
+        let bytes = read_policy_bytes(&dir, owner_uid)?;
         let policy: PolicyFile = serde_json::from_slice(&bytes)
             .map_err(|_| NodeV1Error::Hold("invalid owner policy"))?;
         if policy.version != 3 || policy.node_public != node_public
@@ -192,6 +177,26 @@ impl RootTrust {
     }
 
 
+}
+
+fn read_policy_bytes(dir: &File, owner_uid: u32) -> Result<Vec<u8>, NodeV1Error> {
+    let mut file = File::from(openat(
+        dir, POLICY_NAME, OFlags::RDONLY | OFlags::NOFOLLOW
+            | OFlags::CLOEXEC, Mode::empty(),
+    ).map_err(std::io::Error::from)?);
+    let info = file.metadata()?;
+    if !info.is_file() || info.uid() != owner_uid || info.nlink() != 1
+        || info.permissions().mode() & 0o022 != 0
+        || info.len() == 0 || info.len() > MAX_POLICY_BYTES
+    {
+        return Err(NodeV1Error::Hold("unsafe owner-policy file"));
+    }
+    let mut bytes = Vec::with_capacity(info.len() as usize);
+    file.take(MAX_POLICY_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_POLICY_BYTES {
+        return Err(NodeV1Error::Hold("oversize owner policy"));
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]

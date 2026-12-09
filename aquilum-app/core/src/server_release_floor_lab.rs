@@ -191,7 +191,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn decode_record(bytes: &[u8]) -> Result<LedgerRecord, LedgerError> {
+fn verify_record_checksum(bytes: &[u8]) -> Result<blake3::Hash, LedgerError> {
     if bytes.len() != RECORD_SIZE || !bytes.starts_with(RECORD_DOMAIN) {
         return Err(LedgerError::CorruptRecord);
     }
@@ -201,6 +201,25 @@ fn decode_record(bytes: &[u8]) -> Result<LedgerRecord, LedgerError> {
     if observed.as_bytes() != &bytes[RAW_RECORD_SIZE..] {
         return Err(LedgerError::CorruptRecord);
     }
+    Ok(observed)
+}
+
+fn validate_record_binding(
+    binding: &LabPlanBinding,
+    fingerprint: [u8; 32],
+    package_sha256: [u8; 32],
+    package_size: u64,
+) -> Result<(), LedgerError> {
+    binding.validate().map_err(|_| LedgerError::CorruptRecord)?;
+    if fingerprint != binding.signed_manifest_fingerprint || package_sha256 == [0; 32]
+        || package_size == 0 {
+        return Err(LedgerError::CorruptRecord);
+    }
+    Ok(())
+}
+
+fn decode_record(bytes: &[u8]) -> Result<LedgerRecord, LedgerError> {
+    let observed = verify_record_checksum(bytes)?;
     let mut reader = Reader { bytes, cursor: RECORD_DOMAIN.len() };
     let generation = reader.u64()?;
     let previous_tip = reader.take::<32>()?;
@@ -232,11 +251,7 @@ fn decode_record(bytes: &[u8]) -> Result<LedgerRecord, LedgerError> {
     let binding = LabPlanBinding {
         install_id, plan_digest, pinned_host_key_sha256, signed_manifest_fingerprint,
     };
-    binding.validate().map_err(|_| LedgerError::CorruptRecord)?;
-    if fingerprint != signed_manifest_fingerprint || package_sha256 == [0; 32]
-        || package_size == 0 {
-        return Err(LedgerError::CorruptRecord);
-    }
+    validate_record_binding(&binding, fingerprint, package_sha256, package_size)?;
     Ok(LedgerRecord {
         head, previous_tip, binding, package_sha256, package_size,
     })
