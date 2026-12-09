@@ -298,9 +298,13 @@ impl PinnedReadOnlyRoot {
             return Err(VaultPortError::PermissionDenied);
         }
 
-        #[cfg(any(unix, windows))]
+        #[cfg(unix)]
         {
-            self.read_platform_inner(relative, max_bytes, require_identity)
+            self.read_unix_inner(relative, max_bytes, require_identity)
+        }
+        #[cfg(windows)]
+        {
+            self.read_windows_inner(relative, max_bytes, require_identity)
         }
         #[cfg(not(any(unix, windows)))]
         {
@@ -310,7 +314,7 @@ impl PinnedReadOnlyRoot {
     }
 
     #[cfg(unix)]
-    fn read_platform_inner(&self, relative: &SyncRelativePath, max_bytes: u64, require_identity: bool) -> Result<IdentifiedRead, VaultPortError> {
+    fn read_unix_inner(&self, relative: &SyncRelativePath, max_bytes: u64, require_identity: bool) -> Result<IdentifiedRead, VaultPortError> {
         let mut file = self.open_relative_file(relative)?;
         let before = file.metadata()
             .map_err(|err| VaultPortError::Io(err.to_string()))?;
@@ -341,7 +345,7 @@ impl PinnedReadOnlyRoot {
     }
 
     #[cfg(windows)]
-    fn read_platform_inner(&self, relative: &SyncRelativePath, max_bytes: u64, require_identity: bool) -> Result<IdentifiedRead, VaultPortError> {
+    fn read_windows_inner(&self, relative: &SyncRelativePath, max_bytes: u64, require_identity: bool) -> Result<IdentifiedRead, VaultPortError> {
         let mut parent = self.open_relative_file(relative)?;
         let before = parent.metadata()
             .map_err(|error| VaultPortError::Io(error.to_string()))?;
