@@ -294,6 +294,8 @@ const OWNED_SUITES=Object.freeze({
     "aquilum-app/core/src/sync/local_create_tests.rs",
     "aquilum-app/core/src/sync/local_create.rs",
     "aquilum-app/core/src/sync/s3_transport/**",
+    "aquilum-app/core/src/sync/s3_pack_v2_minio_probe.rs",
+    "aquilum-app/core/src/sync/s3_pack_v2_minio_probe/verification.rs",
     "aquilum-app/core/src/sync/s3.rs",
     "aquilum-app/core/src/sync/s3_manifest.rs",
     "aquilum-app/core/src/sync/s3_manifest_delta.rs",

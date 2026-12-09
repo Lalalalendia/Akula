@@ -712,7 +712,7 @@ test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-ma
 });
 
 
-test('S3 MinIO preserves 32 direct non-main source paths and required main glob routing',()=>{
+test('S3 MinIO preserves 34 direct non-main source paths and required main glob routing',()=>{
   const owned=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const body=fs.readFileSync(path.join(__dirname,'../workflows/sync-s3-minio.yml'),'utf8');
@@ -735,6 +735,8 @@ test('S3 MinIO preserves 32 direct non-main source paths and required main glob 
   "aquilum-app/core/src/sync/local_create_tests.rs",
   "aquilum-app/core/src/sync/local_create.rs",
   "aquilum-app/core/src/sync/s3_transport/**",
+  "aquilum-app/core/src/sync/s3_pack_v2_minio_probe.rs",
+  "aquilum-app/core/src/sync/s3_pack_v2_minio_probe/verification.rs",
   "aquilum-app/core/src/sync/s3.rs",
   "aquilum-app/core/src/sync/s3_manifest.rs",
   "aquilum-app/core/src/sync/s3_manifest_delta.rs",
@@ -750,7 +752,7 @@ test('S3 MinIO preserves 32 direct non-main source paths and required main glob 
   "aquilum-app/core/src/sync/mod.rs",
   ".github/workflows/sync-s3-minio.yml"
 ];
-  assert.equal(oldPaths.length,32,'full original source path coverage plus four validation modules');
+  assert.equal(oldPaths.length,34,'original source path coverage plus validation modules and V2 fixture');
   assert.deepEqual(oldPaths.filter(p=>p.includes('*')),
     ['aquilum-app/core/src/sync/s3_transport/**'],'preserve exact nested transport glob');
   assert.match(body,/^on:\n  workflow_call:\n  pull_request:\n/m);
@@ -764,7 +766,7 @@ test('S3 MinIO preserves 32 direct non-main source paths and required main glob 
   assert.deepEqual(parse(body),{t:'paths',p:oldPaths},
     'non-main pull_request.paths must retain all original patterns');
   assert.deepEqual(owned.OWNED_SUITES.owned_s3_minio,oldPaths,
-    'required Main route owns exact same 32 path patterns');
+    'required Main route owns exact same 34 path patterns');
   for(const entry of oldPaths){
     assert.equal(matches(parse(body),entry),true,entry+' direct non-main match');
     assert.equal(owned.assess({paths:[entry]}).owned_s3_minio,true,entry+' required main source-only');
