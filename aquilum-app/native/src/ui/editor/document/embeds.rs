@@ -155,11 +155,7 @@ impl Document {
             return Some(embed.view.height());
         }
         let view = match fetched {
-            Fetched::Table => View::Table(table::parse_with(&lines, editing)?.layout(available, editing, |text, wrap, align, styled| match wrap {
-                Some(w) if styled => text::build(fcx, lcx, styles, text, None, Some(w as f32), align, Some((&context, &Block::Text, None))),
-                Some(w) => (text::spec_layout(fcx, lcx, styles, fonts, &Spec { wrap: Some(w), align, ..Spec::plain(text, Font::Editor, markdown::TEXT) }), markdown::Decor::default()),
-                None => (text::spec_layout(fcx, lcx, styles, fonts, &Spec::plain(text, Font::Mono(LABEL_SIZE), markdown::SYNTAX)), markdown::Decor::default()),
-            })),
+            Fetched::Table => build_table(&lines, editing, available, fcx, lcx, styles, &context)?,
             Fetched::Grid(grid) => View::Drawing(embed::dataview(&grid, available, &mut |spec| text::spec_layout(fcx, lcx, styles, fonts, spec))),
             Fetched::Media(line, fetched) => View::Media(MediaView::new(&fetched, line, available, self.uncropped == Some(start))),
             Fetched::Books(rows) => View::Drawing(embed::books(&rows, available, &mut |spec| text::spec_layout(fcx, lcx, styles, fonts, spec))),
@@ -175,6 +171,14 @@ impl Document {
         self.embeds.insert(first, Embed { key, view });
         Some(height)
     }
+}
+
+fn build_table(lines: &[&str], editing: Option<(usize, usize)>, available: f64, fcx: &mut FontContext, lcx: &mut LayoutContext<BrushIndex>, styles: &StyleSet, context: &markdown::Context<'_>) -> Option<View> {
+    Some(View::Table(table::parse_with(lines, editing)?.layout(available, editing, |text, wrap, align, styled| match wrap {
+                Some(w) if styled => text::build(fcx, lcx, styles, text, None, Some(w as f32), align, Some((context, &Block::Text, None))),
+                Some(w) => (text::spec_layout(fcx, lcx, styles, context.fonts, &Spec { wrap: Some(w), align, ..Spec::plain(text, Font::Editor, markdown::TEXT) }), markdown::Decor::default()),
+                None => (text::spec_layout(fcx, lcx, styles, context.fonts, &Spec::plain(text, Font::Mono(LABEL_SIZE), markdown::SYNTAX)), markdown::Decor::default()),
+            })))
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ impl Document {
                 Some(laid) => {
                     #[cfg(test)]
                     if near_bench::eager_reused_near() {
-                        std::hint::black_box(self.placed && self.heights.near(i, keep) || pinned.contains(&i));
+                        std::hint::black_box(near_line(self.placed, || self.heights.near(i, keep), pinned, i));
                     }
                     #[cfg(test)]
                     if tracing {
@@ -48,16 +48,13 @@ impl Document {
                     }
                 }
                 None => {
-                    let near = self.placed && self.heights.near(i, keep) || pinned.contains(&i);
+                    let near = near_line(self.placed, || self.heights.near(i, keep), pinned, i);
                     if current && !near {
                         #[cfg(test)]
                         if tracing {
                             skipped += 1;
                         }
-                        if stale.is_some_and(|stale| stale.contains(&i)) {
-                            let height = self.estimate(i, line);
-                            changed |= self.heights.set_text(i, height);
-                        }
+                        changed |= self.refresh_stale_estimate(i, line, stale);
                     } else {
                         #[cfg(test)]
                         let begun = tracing.then(std::time::Instant::now);
@@ -76,6 +73,15 @@ impl Document {
         #[cfg(test)]
         near_bench::record_trace(built, reused, skipped, rebroken, shape_time, rebreak_time, tracing);
         changed
+    }
+
+    fn refresh_stale_estimate(&mut self, i: usize, line: f64, stale: Option<&Range<usize>>) -> bool {
+        if stale.is_some_and(|stale| stale.contains(&i)) {
+            let height = self.estimate(i, line);
+            self.heights.set_text(i, height)
+        } else {
+            false
+        }
     }
 
     fn measurement_state<'a>(&self, i: usize, compose: Option<(usize, &'a str)>, caret: Option<usize>, rebreak: bool) -> (Option<(usize, &'a str)>, bool, bool) {
@@ -107,4 +113,9 @@ fn rebreak_measured(laid: &mut Laid, width: Option<f32>, no_wrap: bool) {
     let width = width.map(|w| (w - laid.decor.inset as f32).max(0.0));
     laid.layout.break_all_lines(if no_wrap { None } else { width });
     laid.layout.align(Alignment::Start, AlignmentOptions::default());
+}
+
+#[inline]
+fn near_line(placed: bool, near: impl FnOnce() -> bool, pinned: &[usize], i: usize) -> bool {
+    placed && near() || pinned.contains(&i)
 }
