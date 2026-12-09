@@ -239,32 +239,7 @@ fn run_case(size: usize, scenario: Scenario) {
             return;
         }
         case if case.fails_once() => {
-            match case {
-                Scenario::HeadUnavailable | Scenario::PutUnavailable
-                    | Scenario::ReadUnavailable => {
-                    assert!(matches!(result, Err(VerifiedUploadError::Remote(
-                        RemoteStoreError::Unavailable
-                    ))), "size={size} scenario={case:?} result={result:?}");
-                }
-                Scenario::CorruptedRead | Scenario::CorruptedHeadHash => {
-                    let wrong_length = case == Scenario::CorruptedRead && size == 0;
-                    if wrong_length {
-                        assert!(matches!(result,
-                            Err(VerifiedUploadError::RemoteChangedDuringReadback)),
-                            "size={size} scenario={case:?} result={result:?}");
-                    } else {
-                        assert!(matches!(result,
-                            Err(VerifiedUploadError::ContentMismatch)),
-                            "size={size} scenario={case:?} result={result:?}");
-                    }
-                }
-                Scenario::ChangedRevisionDuringRead => {
-                    assert!(matches!(result,
-                        Err(VerifiedUploadError::RemoteChangedDuringReadback)),
-                        "size={size} scenario={case:?} result={result:?}");
-                }
-                _ => unreachable!(),
-            }
+            assert_expected_fault(case, size, &result);
             assert!(journal.baseline(intent.vault_id, intent.document_id).unwrap().is_none());
             assert_eq!(journal.recovery_queue().unwrap().len(), 1);
             remote.disable_fault();
@@ -287,15 +262,7 @@ fn run_case(size: usize, scenario: Scenario) {
             "size={size} scenario={scenario:?} result={result:?}"),
     }
 
-    let baseline = journal.baseline(intent.vault_id, intent.document_id)
-        .unwrap().expect("only verified content may become a baseline");
-    assert_eq!(baseline.revision_id, intent.revision_id);
-    assert_eq!(baseline.content_hash, blake3::hash(&bytes).to_hex().to_string());
-    assert_eq!(journal.get(intent.operation_id).unwrap().unwrap().phase,
-        JournalPhase::Committed);
-    assert!(journal.recovery_queue().unwrap().is_empty());
-    assert_eq!(remote.count(), 1);
-    assert_eq!(remote.bytes(&key).unwrap(), bytes);
+    assert_committed_fault_case(&journal, &remote, &intent, &key, &bytes);
 
     let previous_put_calls = remote.put_calls();
     assert_eq!(
@@ -375,4 +342,46 @@ fn refusing_head_probes_on_uncertain_commit_preserves_a_retryable_journal() {
     assert_eq!(reopened.recovery_queue().unwrap().len(), 1);
     assert_eq!(reopened.recovery_queue().unwrap()[0].action,
         super::RecoveryAction::InspectBeforeRetry);
+}
+
+fn assert_committed_fault_case(journal: &SqliteSyncJournal, remote: &AdversarialRemote, intent: &OperationIntent, key: &str, bytes: &[u8]) {
+    let baseline = journal.baseline(intent.vault_id, intent.document_id)
+        .unwrap().expect("only verified content may become a baseline");
+    assert_eq!(baseline.revision_id, intent.revision_id);
+    assert_eq!(baseline.content_hash, blake3::hash(bytes).to_hex().to_string());
+    assert_eq!(journal.get(intent.operation_id).unwrap().unwrap().phase,
+        JournalPhase::Committed);
+    assert!(journal.recovery_queue().unwrap().is_empty());
+    assert_eq!(remote.count(), 1);
+    assert_eq!(remote.bytes(key).unwrap(), bytes);
+
+}
+
+fn assert_expected_fault(case: Scenario, size: usize, result: &Result<UploadOutcome, VerifiedUploadError>) {
+    match case {
+        Scenario::HeadUnavailable | Scenario::PutUnavailable
+            | Scenario::ReadUnavailable => {
+            assert!(matches!(result, Err(VerifiedUploadError::Remote(
+                RemoteStoreError::Unavailable
+            ))), "size={size} scenario={case:?} result={result:?}");
+        }
+        Scenario::CorruptedRead | Scenario::CorruptedHeadHash => {
+            let wrong_length = case == Scenario::CorruptedRead && size == 0;
+            if wrong_length {
+                assert!(matches!(result,
+                    Err(VerifiedUploadError::RemoteChangedDuringReadback)),
+                    "size={size} scenario={case:?} result={result:?}");
+            } else {
+                assert!(matches!(result,
+                    Err(VerifiedUploadError::ContentMismatch)),
+                    "size={size} scenario={case:?} result={result:?}");
+            }
+        }
+        Scenario::ChangedRevisionDuringRead => {
+            assert!(matches!(result,
+                Err(VerifiedUploadError::RemoteChangedDuringReadback)),
+                "size={size} scenario={case:?} result={result:?}");
+        }
+        _ => unreachable!(),
+    }
 }

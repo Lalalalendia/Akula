@@ -38,3 +38,24 @@ impl InertExistingReplaceReceiptCandidate {
         Ok(())
     }
 }
+
+impl InertExistingReplaceReceiptCandidate {
+    pub(super) fn require_matching_claim(&self, claim: &ReadOnlyExistingReplaceAttempt, error: JournalError) -> JournalResult<()> {
+        if self.operation_id != claim.operation_id
+            || self.vault_id != claim.vault_id
+            || self.document_id != claim.document_id
+            || self.path != claim.path
+            || self.baseline_revision != claim.baseline_revision
+            || self.baseline_operation != claim.baseline_operation
+            || self.intent_digest != claim.intent_digest
+            || self.preimage_hash != claim.preimage_hash
+            || self.target_hash != claim.target_hash
+            || self.original_root != claim.root
+            || self.original_file != claim.original_file
+            || self.original_length != claim.original_length
+        {
+            return Err(error);
+        }
+        Ok(())
+    }
+}
