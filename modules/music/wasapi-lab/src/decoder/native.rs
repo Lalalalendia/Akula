@@ -6,7 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 use windows::core::HSTRING;
 use windows::Win32::Media::MediaFoundation::{
-    IMFSourceReader, IMFSample, MFCreateFile, MFCreateMediaType, MFCreateSourceReaderFromByteStream,
+    IMFSourceReader, IMFSample, IMFMediaType, MFCreateFile, MFCreateMediaType, MFCreateSourceReaderFromByteStream,
     MFShutdown, MFStartup, MFSTARTUP_LITE, MF_VERSION, MF_ACCESSMODE_READ,
     MF_FILEFLAGS_NONE, MF_OPENMODE_FAIL_IF_NOT_EXIST, MFAudioFormat_PCM, MFMediaType_Audio,
     MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT,
@@ -58,6 +58,15 @@ pub(super) fn open(path: &Path) -> Result<(IMFSourceReader, Format), DecodeError
         }
         let format = Format::new(rate, channels as usize)
             .map_err(|_| DecodeError::UnsupportedFormat)?;
+        let _kind = configure_pcm(&reader, rate, channels)?;
+        verify_pcm(&reader, rate, channels)?;
+        Ok((reader, format))
+    }
+}
+
+// Retain the configured media type until verification has completed.
+fn configure_pcm(reader: &IMFSourceReader, rate: u32, channels: u32) -> Result<IMFMediaType, DecodeError> {
+    unsafe {
         let alignment = channels * 2;
         let kind = MFCreateMediaType()?;
         kind.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
@@ -68,6 +77,13 @@ pub(super) fn open(path: &Path) -> Result<(IMFSourceReader, Format), DecodeError
         kind.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, alignment)?;
         kind.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * alignment)?;
         reader.SetCurrentMediaType(STREAM, None, &kind)?;
+        Ok(kind)
+    }
+}
+
+fn verify_pcm(reader: &IMFSourceReader, rate: u32, channels: u32) -> Result<(), DecodeError> {
+    let alignment = channels * 2;
+    unsafe {
         let actual = reader.GetCurrentMediaType(STREAM)?;
         if actual.GetGUID(&MF_MT_MAJOR_TYPE)? != MFMediaType_Audio
             || actual.GetGUID(&MF_MT_SUBTYPE)? != MFAudioFormat_PCM
@@ -78,8 +94,8 @@ pub(super) fn open(path: &Path) -> Result<(IMFSourceReader, Format), DecodeError
         {
             return Err(DecodeError::UnsupportedFormat);
         }
-        Ok((reader, format))
     }
+    Ok(())
 }
 
 pub(super) fn copy_sample(sample: &IMFSample, expected: usize, ticket: Ticket,

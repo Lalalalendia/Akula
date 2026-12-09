@@ -19,6 +19,11 @@ impl TrackedOutput {
         };
         let value=FrameReceipt {ticket:s.ticket,sample_rate:rate,confirmed_frames:s.confirmed_frames};
         if self.writer.is_none() { self.open(rate)?; }
+        self.poll_writer(s,rate,joined,outcome,value)
+    }
+
+    fn poll_writer(&mut self,s:Snapshot,rate:u32,joined:bool,outcome:Option<StoredOutcome>,
+        value:FrameReceipt)->Result<TrackingState,TrackingError> {
         let w=self.writer.as_mut().ok_or(TrackingError::Protocol)?;
         // Probe join first, including unreported panic.
         let writer_done=w.join_finished().map_err(|_|TrackingError::Storage)?;
@@ -29,20 +34,11 @@ impl TrackedOutput {
             _=>None,
         };
         if let Some(p)=committed {
-            if p.owner!=self.load.owner().get() || p.generation!=self.load.session()
-                || p.sample_rate!=rate || p.revision>s.ticket.revision()
-                || p.confirmed_frames>s.confirmed_frames
-            { return Err(TrackingError::Protocol); }
+            validate_committed(p,self.load,s,rate)?;
             self.admitted=true;
         }
         if let Some((last,outcome))=self.finalizing {
-            if writer_done {
-                let Some(p)=committed else { return Ok(TrackingState::Finishing(None)); };
-                if !matches_final(p,last,outcome) { return Err(TrackingError::Protocol); }
-                self.lease=None; self.completed=Some(Some(p));
-                return Ok(TrackingState::Complete(Some(p)));
-            }
-            return Ok(TrackingState::Finishing(committed));
+            return self.poll_finalizing(writer_done,committed,last,outcome);
         }
         if writer_done { return Err(TrackingError::Storage); }
         if !self.admitted { return Ok(TrackingState::Opening); }
@@ -64,6 +60,17 @@ impl TrackedOutput {
             }
         }
         Ok(if outcome.is_some() {TrackingState::Finishing(committed)} else {TrackingState::Recording(committed)})
+    }
+
+    fn poll_finalizing(&mut self,writer_done:bool,committed:Option<FrameProgress>,
+        last:FrameReceipt,outcome:StoredOutcome)->Result<TrackingState,TrackingError> {
+        if writer_done {
+            let Some(p)=committed else { return Ok(TrackingState::Finishing(None)); };
+            if !matches_final(p,last,outcome) { return Err(TrackingError::Protocol); }
+            self.lease=None; self.completed=Some(Some(p));
+            return Ok(TrackingState::Complete(Some(p)));
+        }
+        Ok(TrackingState::Finishing(committed))
     }
 
     fn check(&self,s:Snapshot)->Result<(),TrackingError> {
@@ -94,6 +101,14 @@ impl TrackedOutput {
         self.writer=Some(w);
         Ok(())
     }
+}
+
+fn validate_committed(p:FrameProgress,load:akula_music::playback::Ticket,s:Snapshot,rate:u32)->Result<(),TrackingError> {
+    if p.owner!=load.owner().get() || p.generation!=load.session()
+        || p.sample_rate!=rate || p.revision>s.ticket.revision()
+        || p.confirmed_frames>s.confirmed_frames
+    { return Err(TrackingError::Protocol); }
+    Ok(())
 }
 
 fn matches_final(p:FrameProgress,r:FrameReceipt,outcome:StoredOutcome)->bool {
