@@ -120,29 +120,7 @@ pub(super) fn stage_from_admin_fds(
         let policy = RootEnrolledV3::from_trust_fd(trust)?;
         let candidate = read_root_file(admin, ADMIN_CANDIDATE, 256)?;
         let approval = FirstReleaseApproval::decode(&candidate)?;
-        // No staging after any first-release approval or partial publish.
-        for leaf in [
-            STAGE_PENDING,
-            FIRST_RELEASE_STAGE,
-            "b1a.first.approval.pending",
-            FIRST_APPROVAL_FILE,
-            "b1a.first.enrollment.pending",
-            FIRST_APPROVAL_MARKER,
-        ] {
-            absent(trust, leaf)?;
-        }
-        let source = File::from(
-            openat(
-                admin,
-                ADMIN_SOURCE,
-                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::empty(),
-            )
-            .map_err(syscall)?,
-        );
-        if !root_dir_ok(&source.metadata()?, 0o700) {
-            return Err(FirstStageError::UntrustedSource);
-        }
+        let source = open_unpublished_source(trust, admin)?;
         let anchor = RootPinnedReleaseTrust {
             trusted_signer: TrustedReleaseSigner {
                 signer_id: policy.release_signer_id,
@@ -158,22 +136,7 @@ pub(super) fn stage_from_admin_fds(
             return Err(FirstReleaseError::InvalidApproval.into());
         }
 
-        // Exclusive pending state and fsync BEFORE copying; a crash leaves
-        // a hard refusal rather than replacing an incomplete or stale stage.
-        mkdirat(trust, STAGE_PENDING, Mode::RUSR | Mode::WUSR | Mode::XUSR).map_err(syscall)?;
-        trust.sync_all()?;
-        let pending = File::from(
-            openat(
-                trust,
-                STAGE_PENDING,
-                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::empty(),
-            )
-            .map_err(syscall)?,
-        );
-        if !root_dir_ok(&pending.metadata()?, 0o700) {
-            return Err(FirstStageError::UntrustedSource);
-        }
+        let pending = create_pending_stage(trust)?;
         copy_small_file(&source, &pending, "manifest", 256)?;
         copy_small_file(&source, &pending, "signature", 64)?;
         let mut node = new_protected_file(&pending, "node")?;
@@ -197,25 +160,82 @@ pub(super) fn stage_from_admin_fds(
         )
         .map_err(syscall)?;
         trust.sync_all()?;
-        // The published directory must remain readable to the independent
-        // first-release verifier, but STILL lacks the approval marker.
-        let published = File::from(
-            openat(
-                trust,
-                FIRST_RELEASE_STAGE,
-                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::empty(),
-            )
-            .map_err(syscall)?,
-        );
-        let final_receipt = verify_root_staged_dir(&published, &anchor, now_unix)?;
-        if final_receipt.receipt.byte_length != approval.package_size {
-            return Err(FirstReleaseError::InvalidApproval.into());
-        }
+        verify_published_stage(trust, &anchor, approval.package_size, now_unix)?;
         Ok(())
     })();
     flock(trust, FlockOperation::Unlock).map_err(syscall)?;
     result
+}
+
+fn open_unpublished_source(trust: &File, admin: &File) -> Result<File, FirstStageError> {
+    // No staging after any first-release approval or partial publish.
+    for leaf in [
+        STAGE_PENDING,
+        FIRST_RELEASE_STAGE,
+        "b1a.first.approval.pending",
+        FIRST_APPROVAL_FILE,
+        "b1a.first.enrollment.pending",
+        FIRST_APPROVAL_MARKER,
+    ] {
+        absent(trust, leaf)?;
+    }
+    let source = File::from(
+        openat(
+            admin,
+            ADMIN_SOURCE,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(syscall)?,
+    );
+    if !root_dir_ok(&source.metadata()?, 0o700) {
+        return Err(FirstStageError::UntrustedSource);
+    }
+    Ok(source)
+}
+
+fn create_pending_stage(trust: &File) -> Result<File, FirstStageError> {
+    // Exclusive pending state and fsync BEFORE copying; a crash leaves
+    // a hard refusal rather than replacing an incomplete or stale stage.
+    mkdirat(trust, STAGE_PENDING, Mode::RUSR | Mode::WUSR | Mode::XUSR).map_err(syscall)?;
+    trust.sync_all()?;
+    let pending = File::from(
+        openat(
+            trust,
+            STAGE_PENDING,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(syscall)?,
+    );
+    if !root_dir_ok(&pending.metadata()?, 0o700) {
+        return Err(FirstStageError::UntrustedSource);
+    }
+    Ok(pending)
+}
+
+fn verify_published_stage(
+    trust: &File,
+    anchor: &RootPinnedReleaseTrust,
+    package_size: u64,
+    now_unix: u64,
+) -> Result<(), FirstStageError> {
+    // The published directory must remain readable to the independent
+    // first-release verifier, but STILL lacks the approval marker.
+    let published = File::from(
+        openat(
+            trust,
+            FIRST_RELEASE_STAGE,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(syscall)?,
+    );
+    let final_receipt = verify_root_staged_dir(&published, anchor, now_unix)?;
+    if final_receipt.receipt.byte_length != package_size {
+        return Err(FirstReleaseError::InvalidApproval.into());
+    }
+    Ok(())
 }
 
 /// Requires a previously verified standalone binary run by an authorized UID0
