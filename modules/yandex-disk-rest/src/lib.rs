@@ -185,15 +185,38 @@ fn parse_page(
     let resource: WireResource =
         serde_json::from_slice(body).map_err(|_| YandexDiskRestError::InvalidResponse)?;
 
+    let (root_path, expected_folder) = observed_folder(&resource.entry, requested_folder, observed_root, requested_offset)?;
+    let embedded = resource
+        .embedded
+        .ok_or(YandexDiskRestError::IncompleteListing)?;
+    let after = page_end(&embedded, requested_offset, requested_limit)?;
+
+    let prefix = format!("{expected_folder}/");
+    let entries = page_entries(embedded.items, requested_folder, &prefix)?;
+
+    Ok(YandexDiskUnverifiedPage {
+        root_observation: YandexAppRootObservation { disk_path: root_path },
+        entries,
+        next_offset: (after < embedded.total).then_some(after),
+        total_hint: embedded.total,
+    })
+}
+
+fn observed_folder(
+    entry: &WireEntry,
+    requested_folder: &YandexAppPath,
+    observed_root: Option<&YandexAppRootObservation>,
+    requested_offset: u64,
+) -> Result<(String, String), YandexDiskRestError> {
     // The Yandex API takes app:/ paths but replies using absolute disk:/ paths.
     // For the first app:/ root page, the returned disk:/ path becomes a
     // point-in-time observation. Nested paths and subsequent root pages MUST
     // be pinned to that same observation to avoid accepting arbitrary siblings.
     let root_path = if requested_folder.as_str() == "app:/" && requested_offset == 0 {
-        if !valid_disk_absolute(&resource.entry.path) {
+        if !valid_disk_absolute(&entry.path) {
             return Err(YandexDiskRestError::InvalidResponse);
         }
-        let root_path = resource.entry.path.clone();
+        let root_path = entry.path.clone();
         if let Some(known) = observed_root {
             if known.disk_path != root_path {
                 return Err(YandexDiskRestError::InvalidResponse);
@@ -218,13 +241,14 @@ fn parse_page(
     } else {
         format!("{root_path}/{relative}")
     };
-    if resource.entry.kind != "dir" || resource.entry.path != expected_folder {
+    if entry.kind != "dir" || entry.path != expected_folder {
         return Err(YandexDiskRestError::InvalidResponse);
     }
 
-    let embedded = resource
-        .embedded
-        .ok_or(YandexDiskRestError::IncompleteListing)?;
+    Ok((root_path, expected_folder))
+}
+
+fn page_end(embedded: &WireEmbedded, requested_offset: u64, requested_limit: u16) -> Result<u64, YandexDiskRestError> {
     if embedded.offset != requested_offset
         || embedded.limit == 0
         || embedded.limit > requested_limit
@@ -239,16 +263,19 @@ fn parse_page(
         return Err(YandexDiskRestError::IncompleteListing);
     }
 
-    let prefix = format!("{expected_folder}/");
+    Ok(after)
+}
+
+fn page_entries(items: Vec<WireEntry>, requested_folder: &YandexAppPath, prefix: &str) -> Result<Vec<YandexDiskEntry>, YandexDiskRestError> {
     let mut seen = BTreeSet::new();
-    let mut entries = Vec::with_capacity(embedded.items.len());
-    for item in embedded.items {
+    let mut entries = Vec::with_capacity(items.len());
+    for item in items {
         if !valid_segment(&item.name) {
             return Err(YandexDiskRestError::InvalidResponse);
         }
         let leaf = item
             .path
-            .strip_prefix(&prefix)
+            .strip_prefix(prefix)
             .ok_or(YandexDiskRestError::InvalidResponse)?;
         if leaf.is_empty()
             || leaf.contains('/')
@@ -273,12 +300,7 @@ fn parse_page(
         });
     }
 
-    Ok(YandexDiskUnverifiedPage {
-        root_observation: YandexAppRootObservation { disk_path: root_path },
-        entries,
-        next_offset: (after < embedded.total).then_some(after),
-        total_hint: embedded.total,
-    })
+    Ok(entries)
 }
 
 fn classify_http_status(code: u16) -> YandexDiskRestError {
