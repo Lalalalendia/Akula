@@ -134,7 +134,7 @@ impl PluginManifest {
     }
 
     /// Reject ambiguous or unsupported declarations before any future install.
-    pub fn validate(&self) -> Result<(), ManifestError> {
+    fn validate_identity_and_api(&self) -> Result<(), ManifestError> {
         if self.schema != 1 {
             return Err(ManifestError::Invalid("unsupported manifest schema"));
         }
@@ -163,6 +163,11 @@ impl PluginManifest {
         if !valid_entry(&self.entry) {
             return Err(ManifestError::Invalid("invalid WASM package entry"));
         }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), ManifestError> {
+        self.validate_identity_and_api()?;
 
         if self.platforms.is_empty() || self.platforms.len() > 3 {
             return Err(ManifestError::Invalid("invalid platform count"));

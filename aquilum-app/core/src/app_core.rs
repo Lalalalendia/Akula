@@ -430,6 +430,51 @@ impl Core {
         Ok(guard)
     }
 
+    #[cfg(feature = "host-custody")]
+    fn unique_host_epoch_root(&self, target: &Path) -> Result<PathBuf, FileCommandError> {
+        let refused = |message: String| FileCommandError::Task { message };
+        let roots = self.ui_state.workspace_roots()
+            .map_err(|error| refused(format!("host root registration unavailable: {error:?}")))?;
+        // Only a registered, unique, existing physical workspace can be
+        // observed. Reject symlinks (including nested directory aliases) and
+        // paths that resolve outside the selected root.
+        let resolved = match std::fs::symlink_metadata(target) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(refused("host-bound writer rejects symlink leaf".into()));
+            }
+            Ok(_) => std::fs::canonicalize(target)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let parent = target.parent()
+                    .ok_or_else(|| refused("target lacks a parent directory".into()))?;
+                std::fs::canonicalize(parent)?.join(target.file_name()
+                    .ok_or_else(|| refused("target lacks a file name".into()))?)
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let mut owners = Vec::new();
+        for root in roots {
+            // ui_state may retain a normal Windows C:\\... spelling while
+            // the pinned caller supplies fs::canonicalize's \\\\?\\C:\\...
+            // spelling (and macOS /var may resolve to /private/var).
+            // Require a LEXICAL prefix under one of those two names as well
+            // as the independently resolved physical target: a symlink from
+            // elsewhere into the root is never accepted solely by resolving.
+            let canonical = std::fs::canonicalize(&root)?;
+            let relative = target.strip_prefix(&root)
+                .or_else(|_| target.strip_prefix(&canonical));
+            if let Ok(relative) = relative {
+                if canonical.join(relative) != resolved {
+                    return Err(refused("host-bound path changed or used an ambiguous alias".into()));
+                }
+                owners.push(root);
+            }
+        }
+        if owners.len() != 1 {
+            return Err(refused("host-bound writer needs exactly one registered workspace".into()));
+        }
+        Ok(owners.pop().unwrap())
+    }
+
     /// P0-B2a: a host-BOUND Core's limited ordinary write/create adapter.
     /// The SQLite BEGIN IMMEDIATE shares enrollment's writer lock, and is
     /// retained across the entire primary + history closure. All other
@@ -444,9 +489,7 @@ impl Core {
         target: &Path,
         operation: impl FnOnce(&HostUnenrolledEpochPermit<'_>) -> Result<T, FileCommandError>,
     ) -> Result<T, FileCommandError> {
-        use crate::sync::filegate_lock_probe::PinnedProbeRoot;
-        use crate::sync::host_custody_registry::PhysicalObjectId;
-        use std::fs;
+        use crate::sync::{filegate_lock_probe::PinnedProbeRoot, host_custody_registry::PhysicalObjectId};
 
         let refused = |message: String| FileCommandError::Task { message };
 
@@ -461,47 +504,7 @@ impl Core {
             ));
         }
 
-        let roots = self.ui_state.workspace_roots()
-            .map_err(|error| refused(format!("host root registration unavailable: {error:?}")))?;
-        // Only a registered, unique, existing physical workspace can be
-        // observed. Reject symlinks (including nested directory aliases) and
-        // paths that resolve outside the selected root.
-        let target_meta = fs::symlink_metadata(target);
-        let resolved = match target_meta {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(refused("host-bound writer rejects symlink leaf".into()));
-            }
-            Ok(_) => fs::canonicalize(target)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let parent = target.parent()
-                    .ok_or_else(|| refused("target lacks a parent directory".into()))?;
-                fs::canonicalize(parent)?.join(target.file_name()
-                    .ok_or_else(|| refused("target lacks a file name".into()))?)
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let mut owners = Vec::new();
-        for root in roots {
-            // ui_state may retain a normal Windows C:\\... spelling while
-            // the pinned caller supplies fs::canonicalize's \\\\?\\C:\\...
-            // spelling (and macOS /var may resolve to /private/var).
-            // Require a LEXICAL prefix under one of those two names as well
-            // as the independently resolved physical target: a symlink from
-            // elsewhere into the root is never accepted solely by resolving.
-            let canonical = fs::canonicalize(&root)?;
-            let relative = target.strip_prefix(&root)
-                .or_else(|_| target.strip_prefix(&canonical));
-            if let Ok(relative) = relative {
-                if canonical.join(relative) != resolved {
-                    return Err(refused("host-bound path changed or used an ambiguous alias".into()));
-                }
-                owners.push(root);
-            }
-        }
-        if owners.len() != 1 {
-            return Err(refused("host-bound writer needs exactly one registered workspace".into()));
-        }
-        let root = owners.pop().unwrap();
+        let root = self.unique_host_epoch_root(target)?;
         let pinned = PinnedProbeRoot::open(&root)?;
         let (device, file) = pinned.identity();
         let mut registry = self.open_installed_host_registry()?;

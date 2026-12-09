@@ -109,22 +109,7 @@ fn decode(bytes: &[u8]) -> Result<StudyState, StateError> {
     Ok(payload.state)
 }
 
-/// Mutate an already validated snapshot without reading disk.
-///
-/// selected is an index in the **complete** current note table array.
-/// A previously registered table that has been edited is held rather than
-/// assigned a fresh ID, because history might otherwise move incorrectly.
-pub fn bind_table(
-    state: &mut StudyState,
-    note: &NoteKey,
-    all_tables: &[Vec<Vec<String>>],
-    selected: usize,
-    columns: ColumnMapping,
-    collection_id: &str,
-    collection_name: &str,
-    candidate_table_id: &str,
-) -> Result<Source, StateError> {
-    validate(state)?;
+fn validate_binding_ids(note: &NoteKey, collection_id: &str, collection_name: &str, candidate_table_id: &str) -> Result<(), StateError> {
     if note.vault_id.trim().is_empty() || note.note_id.trim().is_empty()
         || note.vault_id.len() > 128 || note.note_id.len() > 128
     {
@@ -136,6 +121,10 @@ pub fn bind_table(
     {
         return Err(StateError::InvalidCollection);
     }
+    Ok(())
+}
+
+fn validate_selected_table(all_tables: &[Vec<Vec<String>>], selected: usize, columns: &ColumnMapping) -> Result<[u8; 32], StateError> {
     let digests = fingerprint_tables(all_tables).map_err(StateError::InvalidAnchors)?;
     let Some(&selected_digest) = digests.get(selected) else {
         return Err(StateError::InvalidSelection);
@@ -145,13 +134,15 @@ pub fn bind_table(
     }
     let rows = &all_tables[selected];
     columns.validate(rows[0].len()).map_err(|_| StateError::InvalidSelection)?;
-    let preview = super::preview_table(rows, &columns, 128)
+    let preview = super::preview_table(rows, columns, 128)
         .map_err(|_| StateError::InvalidSelection)?;
     if preview.items.is_empty() {
         return Err(StateError::EmptyStudyTable);
     }
-    // Do not alter the caller state until the entire candidate is valid.
-    let mut updated = state.clone();
+    Ok(selected_digest)
+}
+
+fn bind_table_anchor(updated: &mut StudyState, note: &NoteKey, all_tables: &[Vec<Vec<String>>], selected: usize, selected_digest: [u8; 32], candidate_table_id: &str) -> Result<String, StateError> {
     let record_pos = updated.anchors.iter().position(|r| &r.note == note);
     let table_id = if let Some(pos) = record_pos {
         let matches = reconcile_tables(&updated.anchors[pos], note, all_tables)
@@ -191,31 +182,60 @@ pub fn bind_table(
         });
         candidate_table_id.to_owned()
     };
+    Ok(table_id)
+}
+
+fn configure_study_collection(registry: &mut Registry, source: &Source, columns: ColumnMapping, collection_id: &str, collection_name: &str) -> Result<(), StateError> {
+    if let Some(existing) = registry.tables.iter().find(|table| &table.source == source) {
+        if existing.columns != columns {
+            return Err(StateError::MappingConflict);
+        }
+    } else {
+        registry.tables.push(ConfiguredTable { source: source.clone(), columns });
+    }
+    if registry.collections.iter().any(|group| group.id != collection_id && group.name.to_lowercase() == collection_name.to_lowercase()) { return Err(StateError::InvalidCollection); }
+    if let Some(group) = registry.collections.iter_mut().find(|g| g.id == collection_id) {
+        if !group.members.contains(source) {
+            group.members.push(source.clone());
+        }
+    } else {
+        registry.collections.push(Collection {
+            id: collection_id.to_owned(),
+            name: collection_name.to_owned(),
+            members: vec![source.clone()],
+        });
+    }
+    Ok(())
+}
+
+/// Mutate an already validated snapshot without reading disk.
+///
+/// selected is an index in the **complete** current note table array.
+/// A previously registered table that has been edited is held rather than
+/// assigned a fresh ID, because history might otherwise move incorrectly.
+pub fn bind_table(
+    state: &mut StudyState,
+    note: &NoteKey,
+    all_tables: &[Vec<Vec<String>>],
+    selected: usize,
+    columns: ColumnMapping,
+    collection_id: &str,
+    collection_name: &str,
+    candidate_table_id: &str,
+) -> Result<Source, StateError> {
+    validate(state)?;
+    validate_binding_ids(note, collection_id, collection_name, candidate_table_id)?;
+    let selected_digest = validate_selected_table(all_tables, selected, &columns)?;
+    // Do not alter the caller state until the entire candidate is valid.
+    let mut updated = state.clone();
+    let table_id = bind_table_anchor(&mut updated, note, all_tables, selected, selected_digest, candidate_table_id)?;
 
     let source = Source {
         vault_id: note.vault_id.clone(),
         note_id: note.note_id.clone(),
         table_id,
     };
-    if let Some(existing) = updated.registry.tables.iter().find(|table| table.source == source) {
-        if existing.columns != columns {
-            return Err(StateError::MappingConflict);
-        }
-    } else {
-        updated.registry.tables.push(ConfiguredTable { source: source.clone(), columns });
-    }
-    if updated.registry.collections.iter().any(|group| group.id != collection_id && group.name.to_lowercase() == collection_name.to_lowercase()) { return Err(StateError::InvalidCollection); }
-    if let Some(group) = updated.registry.collections.iter_mut().find(|g| g.id == collection_id) {
-        if !group.members.contains(&source) {
-            group.members.push(source.clone());
-        }
-    } else {
-        updated.registry.collections.push(Collection {
-            id: collection_id.to_owned(),
-            name: collection_name.to_owned(),
-            members: vec![source.clone()],
-        });
-    }
+    configure_study_collection(&mut updated.registry, &source, columns, collection_id, collection_name)?;
     validate(&updated)?;
     *state = updated;
     Ok(source)

@@ -38,15 +38,7 @@ fn matching_vaults(roots: &[PathBuf], candidate: &Path) -> Option<Vec<String>> {
     Some(physical)
 }
 
-fn local_overlap_owner(
-    roots: &[PathBuf],
-    owners: &[String],
-    from: &Path,
-    to: &Path,
-) -> Option<usize> {
-    if owners.len() < 2 || from.parent() != to.parent() {
-        return None;
-    }
+fn verify_plain_rename_source(from: &Path, to: &Path) -> Option<()> {
     let parent = from.parent()?;
     let physical_parent = fs::canonicalize(parent).ok()?;
     if identity(parent) != identity(&canonical_path(&physical_parent)) {
@@ -68,6 +60,19 @@ fn local_overlap_owner(
     if !matches!(fs::symlink_metadata(to), Err(e) if e.kind() == ErrorKind::NotFound) {
         return None;
     }
+    Some(())
+}
+
+fn local_overlap_owner(
+    roots: &[PathBuf],
+    owners: &[String],
+    from: &Path,
+    to: &Path,
+) -> Option<usize> {
+    if owners.len() < 2 || from.parent() != to.parent() {
+        return None;
+    }
+    verify_plain_rename_source(from, to)?;
     let selected = owner::unique_current(roots, from).ok()?;
     let fallback = roots.iter().position(|root|
         owners.contains(&identity(root)) && strip_root(root, from).is_some()

@@ -51,6 +51,57 @@ mod linux {
         token: String,
     }
 
+    fn validate_note_name(note: &str) -> Result<(), String> {
+        let components = Path::new(note).components().collect::<Vec<_>>();
+        if components.len() != 1
+            || !matches!(components[0], Component::Normal(_))
+            || !note.ends_with(".md")
+            || note.len() > 128
+        {
+            return Err("--note must be a top-level .md filename (not a path)".into());
+        }
+        Ok(())
+    }
+
+    fn parse_request_limit(requests: Option<String>) -> Result<usize, String> {
+        let requests: usize = requests.unwrap_or_else(|| "8".to_owned()).parse()
+            .map_err(|_| "invalid --max-requests")?;
+        if !(1..=MAX_REQUESTS).contains(&requests) {
+            return Err("--max-requests must be 1..=32".into());
+        }
+        Ok(requests)
+    }
+
+    fn read_operator_token() -> Result<String, String> {
+        let token = env::var("AKULA_NODE_D1_TOKEN")
+            .map_err(|_| "AKULA_NODE_D1_TOKEN is required")?;
+        if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("AKULA_NODE_D1_TOKEN must be 64 random hexadecimal characters".into());
+        }
+        Ok(token)
+    }
+
+    fn parse_catalog_options(raw_vault_id: Option<&str>, catalog_files: &[String], reader_files: &[String]) -> Result<Option<VaultId>, String> {
+        // This UUID is asserted by the trusted operator for a lab fixture.
+        // Production must bind a VaultId to independently registered host
+        // authority; a user-supplied UUID is NOT sufficient proof of custody.
+        let vault_id = if catalog_files.is_empty() {
+            if raw_vault_id.is_some() || !reader_files.is_empty() {
+                return Err("catalog options must be provided together".into());
+            }
+            None
+        } else {
+            if catalog_files.len() > 16 || reader_files.is_empty() {
+                return Err("catalog needs 1..=16 entries and at least one reader entry".into());
+            }
+            let id = VaultId::from_str(
+                raw_vault_id.ok_or("missing --vault-id")?
+            ).map_err(|_| "invalid --vault-id")?;
+            Some(id)
+        };
+        Ok(vault_id)
+    }
+
     fn parse_config() -> Result<Config, String> {
         let mut root = None;
         let mut appdata = None;
@@ -89,43 +140,12 @@ mod linux {
         let root = PathBuf::from(root.ok_or("missing --vault-root")?);
         let appdata = PathBuf::from(appdata.ok_or("missing --appdata")?);
         let note = note.ok_or("missing --note")?;
-        let components = Path::new(&note).components().collect::<Vec<_>>();
-        if components.len() != 1
-            || !matches!(components[0], Component::Normal(_))
-            || !note.ends_with(".md")
-            || note.len() > 128
-        {
-            return Err("--note must be a top-level .md filename (not a path)".into());
-        }
+        validate_note_name(&note)?;
         let port: u16 = port.unwrap_or_else(|| "0".to_owned()).parse()
             .map_err(|_| "invalid --port")?;
-        let requests: usize = requests.unwrap_or_else(|| "8".to_owned()).parse()
-            .map_err(|_| "invalid --max-requests")?;
-        if !(1..=MAX_REQUESTS).contains(&requests) {
-            return Err("--max-requests must be 1..=32".into());
-        }
-        let token = env::var("AKULA_NODE_D1_TOKEN")
-            .map_err(|_| "AKULA_NODE_D1_TOKEN is required")?;
-        if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err("AKULA_NODE_D1_TOKEN must be 64 random hexadecimal characters".into());
-        }
-        // This UUID is asserted by the trusted operator for a lab fixture.
-        // Production must bind a VaultId to independently registered host
-        // authority; a user-supplied UUID is NOT sufficient proof of custody.
-        let vault_id = if catalog_files.is_empty() {
-            if raw_vault_id.is_some() || !reader_files.is_empty() {
-                return Err("catalog options must be provided together".into());
-            }
-            None
-        } else {
-            if catalog_files.len() > 16 || reader_files.is_empty() {
-                return Err("catalog needs 1..=16 entries and at least one reader entry".into());
-            }
-            let id = VaultId::from_str(
-                raw_vault_id.as_deref().ok_or("missing --vault-id")?
-            ).map_err(|_| "invalid --vault-id")?;
-            Some(id)
-        };
+        let requests = parse_request_limit(requests)?;
+        let token = read_operator_token()?;
+        let vault_id = parse_catalog_options(raw_vault_id.as_deref(), &catalog_files, &reader_files)?;
         Ok(Config { root, appdata, note, vault_id, catalog_files, reader_files, port, requests, token })
     }
 
