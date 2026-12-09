@@ -49,21 +49,36 @@ fn functional_color(text: &str) -> Option<Rgba> {
     };
     match name {
         "rgb" | "rgba" => Some([fraction(parts.first()?, 255.0)?, fraction(parts.get(1)?, 255.0)?, fraction(parts.get(2)?, 255.0)?, alpha]),
-        "hsl" | "hsla" => {
-            let h: f64 = parts.first()?.trim_end_matches("deg").parse().ok()?;
-            let s: f64 = parts.get(1)?.trim_end_matches('%').parse::<f64>().ok()? / 100.0;
-            let l: f64 = parts.get(2)?.trim_end_matches('%').parse::<f64>().ok()? / 100.0;
-            let f = |n: f64| {
-                let k = (n + h / 30.0).rem_euclid(12.0);
-                let a = s * l.min(1.0 - l);
-                l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
-            };
-            Some([f(0.0), f(8.0), f(4.0), alpha])
-        }
+        "hsl" | "hsla" => hsl_color(&parts, alpha),
         _ => None,
     }
 }
 
+fn hsl_color(parts: &[&str], alpha: f64) -> Option<Rgba> {
+    let h: f64 = parts.first()?.trim_end_matches("deg").parse().ok()?;
+    let s: f64 = parts.get(1)?.trim_end_matches('%').parse::<f64>().ok()? / 100.0;
+    let l: f64 = parts.get(2)?.trim_end_matches('%').parse::<f64>().ok()? / 100.0;
+    let f = |n: f64| {
+        let k = (n + h / 30.0).rem_euclid(12.0);
+        let a = s * l.min(1.0 - l);
+        l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
+    };
+    Some([f(0.0), f(8.0), f(4.0), alpha])
+}
+
 pub(super) fn is_color(token: &str) -> bool {
     token.starts_with('#') || ["rgb(", "rgba(", "hsl(", "hsla("].iter().any(|p| token.starts_with(p)) || matches!(token, "transparent" | "white" | "black")
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::parse_color;
+
+    #[test]
+    fn functional_colors_keep_hsl_alpha_and_rgb_percentages() {
+        assert_eq!(parse_color("hsl(0deg 100% 50% / 25%)"), Some([1.0, 0.0, 0.0, 0.25]));
+        assert_eq!(parse_color("rgba(100%, 0%, 0%, 0.25)"), Some([1.0, 0.0, 0.0, 0.25]));
+        assert_eq!(parse_color("hsl(0 100%)"), None);
+    }
 }

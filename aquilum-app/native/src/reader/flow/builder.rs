@@ -104,6 +104,31 @@ impl Builder<'_> {
         }
     }
 
+    fn walk_block(&mut self, node: NodeId, name: &str) {
+        let dom = self.dom;
+        self.flush();
+        let saved = (self.role, self.depth, self.pre, self.align);
+        self.role = match name {
+            "pre" => Role::Pre,
+            "li" | "dd" => Role::Item,
+            "td" | "th" => Role::Cell,
+            "title" => Role::Heading(2),
+            _ => heading(name).map_or(self.role, Role::Heading),
+        };
+        if name == "blockquote" {
+            self.depth += 1;
+        }
+        if name == "pre" {
+            self.pre += 1;
+        }
+        if let Some(align) = align_of(dom, node).or((name == "center").then_some(Align::Center)) {
+            self.align = Some(align);
+        }
+        self.walk_children(node);
+        self.flush();
+        (self.role, self.depth, self.pre, self.align) = saved;
+    }
+
     fn walk(&mut self, node: NodeId) {
         let dom = self.dom;
         match &dom.node(node).kind {
@@ -133,27 +158,7 @@ impl Builder<'_> {
                     _ => {}
                 }
                 if BLOCKS.contains(&name) {
-                    self.flush();
-                    let saved = (self.role, self.depth, self.pre, self.align);
-                    self.role = match name {
-                        "pre" => Role::Pre,
-                        "li" | "dd" => Role::Item,
-                        "td" | "th" => Role::Cell,
-                        "title" => Role::Heading(2),
-                        _ => heading(name).map_or(self.role, Role::Heading),
-                    };
-                    if name == "blockquote" {
-                        self.depth += 1;
-                    }
-                    if name == "pre" {
-                        self.pre += 1;
-                    }
-                    if let Some(align) = align_of(dom, node).or((name == "center").then_some(Align::Center)) {
-                        self.align = Some(align);
-                    }
-                    self.walk_children(node);
-                    self.flush();
-                    (self.role, self.depth, self.pre, self.align) = saved;
+                    self.walk_block(node, name);
                     return;
                 }
                 let mut style = self.style();
