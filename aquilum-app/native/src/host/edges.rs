@@ -13,25 +13,21 @@ fn edge_at(position: winit::dpi::PhysicalPosition<f64>, size: winit::dpi::Physic
     let near_right = x > w - corner;
     let near_top = y < corner;
     let near_bottom = y > h - corner;
-    if (top && near_left) || (left && near_top) {
-        Some(ResizeDirection::NorthWest)
-    } else if (top && near_right) || (right && near_top) {
-        Some(ResizeDirection::NorthEast)
-    } else if (bottom && near_left) || (left && near_bottom) {
-        Some(ResizeDirection::SouthWest)
-    } else if (bottom && near_right) || (right && near_bottom) {
-        Some(ResizeDirection::SouthEast)
-    } else if top {
-        Some(ResizeDirection::North)
-    } else if bottom {
-        Some(ResizeDirection::South)
-    } else if left {
-        Some(ResizeDirection::West)
-    } else if right {
-        Some(ResizeDirection::East)
-    } else {
-        None
-    }
+    first_direction([
+        ((top && near_left) || (left && near_top), ResizeDirection::NorthWest),
+        ((top && near_right) || (right && near_top), ResizeDirection::NorthEast),
+        ((bottom && near_left) || (left && near_bottom), ResizeDirection::SouthWest),
+        ((bottom && near_right) || (right && near_bottom), ResizeDirection::SouthEast),
+    ]).or_else(|| first_direction([
+        (top, ResizeDirection::North),
+        (bottom, ResizeDirection::South),
+        (left, ResizeDirection::West),
+        (right, ResizeDirection::East),
+    ]))
+}
+
+fn first_direction<const N: usize>(candidates: [(bool, ResizeDirection); N]) -> Option<ResizeDirection> {
+    candidates.into_iter().find_map(|(matched, direction)| matched.then_some(direction))
 }
 
 impl Host {
@@ -43,5 +39,21 @@ impl Host {
             let cursor = edge.map_or(self.cursor, CursorIcon::from);
             self.window().set_cursor(cursor.into());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winit::dpi::{PhysicalPosition, PhysicalSize};
+
+    #[test]
+    fn corner_priority_and_strict_scaled_borders() {
+        let size = PhysicalSize::new(100, 100);
+        assert_eq!(edge_at(PhysicalPosition::new(11.0, 20.0), size, 2.0), Some(ResizeDirection::NorthWest));
+        assert_eq!(edge_at(PhysicalPosition::new(12.0, 50.0), size, 2.0), None);
+        assert_eq!(edge_at(PhysicalPosition::new(11.0, 50.0), size, 2.0), Some(ResizeDirection::West));
+        assert_eq!(edge_at(PhysicalPosition::new(89.0, 89.0), size, 2.0), Some(ResizeDirection::SouthEast));
+        assert_eq!(edge_at(PhysicalPosition::new(5.0, 5.0), PhysicalSize::new(8, 8), 1.0), Some(ResizeDirection::NorthWest));
     }
 }

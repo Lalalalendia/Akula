@@ -48,18 +48,7 @@ impl Host {
         // copied BGRA rows during a live replay. Normal and installed frames
         // do not check this environment variable.
         #[cfg(not(feature = "installed"))]
-        let full = full || {
-            static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            let enabled = *ENABLED.get_or_init(|| {
-                std::env::var("AKULA_EXPERIMENTAL_IMAGE_FORCE_FULL_REDRAW").ok().as_deref() == Some("1")
-            });
-            let active = enabled && self.replay.as_ref().is_some_and(crate::replay::Replay::running);
-            if active {
-                static FIRST: std::sync::Once = std::sync::Once::new();
-                FIRST.call_once(|| eprintln!("AKULA_IMAGE_REPLAY_FULL_REDRAW_APPLIED"));
-            }
-            active
-        };
+        let full = full || Self::force_full_replay(self.replay.as_ref());
         let raster_start = Instant::now();
         let drawn = match self.renderer.draw(&layers, width, height, scale, background, full, output) {
             Ok(drawn) => drawn,
@@ -71,11 +60,8 @@ impl Host {
         };
         let raster = raster_start.elapsed();
         let present_start = Instant::now();
-        #[cfg(feature = "memory-probe")]
         let presented = !drawn.is_empty();
-        #[cfg(all(feature = "installed", any(target_os = "macos", target_os = "linux", all(target_os = "windows", feature = "video-rust-bundle", feature = "video-ui-e2e"))))]
-        let startup_frame_presented = !drawn.is_empty();
-        if !drawn.is_empty() || cfg!(target_os = "windows") {
+        if presented || cfg!(target_os = "windows") {
             output.present(&drawn);
         }
         self.layers = Some(layers);
@@ -85,12 +71,30 @@ impl Host {
         // has been revealed; scheduling it before reveal could acknowledge a
         // hidden app which never reached its visible GUI startup path.
         #[cfg(all(feature = "installed", any(target_os = "macos", target_os = "linux", all(target_os = "windows", feature = "video-rust-bundle", feature = "video-ui-e2e"))))]
-        if startup_frame_presented {
+        if presented {
             crate::updater::on_first_presented_frame();
         }
         let present = present_start.elapsed();
+        self.record_frame_metrics(t0, scene, raster, present, presented);
+    }
+
+    #[cfg(not(feature = "installed"))]
+    fn force_full_replay(replay: Option<&crate::replay::Replay>) -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let enabled = *ENABLED.get_or_init(|| {
+            std::env::var("AKULA_EXPERIMENTAL_IMAGE_FORCE_FULL_REDRAW").ok().as_deref() == Some("1")
+        });
+        let active = enabled && replay.is_some_and(crate::replay::Replay::running);
+        if active {
+            static FIRST: std::sync::Once = std::sync::Once::new();
+            FIRST.call_once(|| eprintln!("AKULA_IMAGE_REPLAY_FULL_REDRAW_APPLIED"));
+        }
+        active
+    }
+
+    fn record_frame_metrics(&mut self, t0: Instant, scene: Duration, raster: Duration, present: Duration, _presented: bool) {
         #[cfg(feature = "memory-probe")]
-        if presented && crate::memory_probe::take_text_painted()
+        if _presented && crate::memory_probe::take_text_painted()
             && let Some(sample) = self.reader_frame.take()
         {
             let ms = |time: Duration| time.as_secs_f64() * 1000.0;
@@ -116,7 +120,7 @@ impl Host {
         // Replay sample = a non-empty CPU frame handed to the output surface.
         // No-op redraws must not inflate the diagnostic "present" count.
         #[cfg(not(feature = "installed"))]
-        if !drawn.is_empty() {
+        if _presented {
             if let Some(replay) = &mut self.replay {
                 if let Some(stage) = diagnostic_stage {
                     replay.frame_with_stage(Instant::now(), t0.elapsed(), stage);
