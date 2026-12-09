@@ -11,6 +11,8 @@
 //! An old shard missing from a new index is not proof of file deletion:
 //! re-sharding can replace the shard object while retaining all revisions.
 
+mod chain;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::s3::{S3ContractError, S3HeadPointerV1, S3Keyspace};
@@ -109,43 +111,13 @@ pub fn inspect_s3_manifest_delta(
     newest_first: &[Vec<u8>],
     limits: S3ManifestDeltaLimits,
 ) -> Result<S3ManifestDeltaOutcome, S3ManifestDeltaError> {
-    if limits.max_frames == 0
-        || limits.max_frames > MAX_FRAMES
-        || limits.max_total_shard_refs == 0
-        || limits.max_total_shard_refs > MAX_TOTAL_SHARD_REFS
-    {
-        return Err(S3ManifestDeltaError::InvalidLimits);
-    }
+    chain::validate_limits(limits)?;
     current_head
         .encode(keyspace)
         .map_err(S3ManifestDeltaError::InvalidHead)?;
 
     let prior = if let Some((checkpoint_head, checkpoint_bytes)) = checkpoint {
-        checkpoint_head
-            .encode(keyspace)
-            .map_err(S3ManifestDeltaError::InvalidHead)?;
-        if blake3::hash(checkpoint_bytes).to_hex().as_str()
-            != checkpoint_head.manifest_blake3()
-        {
-            return Err(S3ManifestDeltaError::ManifestDigestMismatch);
-        }
-        let prior = S3ManifestV1::decode(
-            keyspace,
-            checkpoint_head.manifest_id(),
-            checkpoint_bytes,
-        )
-        .map_err(S3ManifestDeltaError::InvalidManifest)?;
-        if prior.generation != checkpoint_head.generation()
-            || prior.previous_manifest_id != checkpoint_head.previous_manifest_id()
-        {
-            return Err(S3ManifestDeltaError::ManifestGenerationMismatch);
-        }
-        if checkpoint_head.generation() > current_head.generation()
-            || (checkpoint_head.generation() == current_head.generation()
-                && checkpoint_head != current_head)
-        {
-            return Err(S3ManifestDeltaError::RootRollbackOrFork);
-        }
+        let prior = chain::decode_checkpoint(keyspace, current_head, checkpoint_head, checkpoint_bytes)?;
         if checkpoint_head == current_head {
             return if newest_first.is_empty() {
                 Ok(S3ManifestDeltaOutcome::HeadUnchanged)
@@ -164,100 +136,7 @@ pub fn inspect_s3_manifest_delta(
         ));
     }
 
-    let mut expected_id = current_head.manifest_id();
-    let mut expected_hash = current_head.manifest_blake3().to_owned();
-    let mut expected_generation = current_head.generation();
-    let mut latest: Option<S3ManifestV1> = None;
-    let mut seen_ids = BTreeSet::new();
-    let mut total_shards = 0usize;
-
-    for (index, bytes) in newest_first.iter().enumerate() {
-        if blake3::hash(bytes).to_hex().as_str() != expected_hash {
-            return Err(S3ManifestDeltaError::ManifestDigestMismatch);
-        }
-        let manifest = S3ManifestV1::decode(keyspace, expected_id, bytes)
-            .map_err(S3ManifestDeltaError::InvalidManifest)?;
-        if manifest.generation != expected_generation {
-            return Err(S3ManifestDeltaError::ManifestGenerationMismatch);
-        }
-        if !seen_ids.insert(manifest.manifest_id) {
-            return Err(S3ManifestDeltaError::InvalidChain);
-        }
-        if index == 0
-            && manifest.previous_manifest_id != current_head.previous_manifest_id()
-        {
-            return Err(S3ManifestDeltaError::RootPreviousMismatch);
-        }
-        if latest.is_none() {
-            latest = Some(manifest.clone());
-        }
-        total_shards = total_shards.saturating_add(manifest.shards.len());
-        if total_shards > limits.max_total_shard_refs {
-            return Ok(S3ManifestDeltaOutcome::RequiresVerifiedSnapshot(
-                S3ManifestSnapshotReason::TooManyShardReferences,
-            ));
-        }
-
-        match (manifest.previous_manifest_id, manifest.previous_manifest_blake3) {
-            (None, None) => {
-                if prior.is_some() {
-                    return Ok(S3ManifestDeltaOutcome::RequiresVerifiedSnapshot(
-                        S3ManifestSnapshotReason::NoCommonAncestor,
-                    ));
-                }
-                if index + 1 != newest_first.len() {
-                    return Err(S3ManifestDeltaError::ExtraFrames);
-                }
-                return build_result(latest.as_ref().unwrap(), None, index + 1);
-            }
-            (Some(parent_id), Some(parent_hash)) => {
-                expected_generation = expected_generation
-                    .checked_sub(1)
-                    .ok_or(S3ManifestDeltaError::InvalidChain)?;
-                if expected_generation == 0 {
-                    return Err(S3ManifestDeltaError::InvalidChain);
-                }
-                expected_id = parent_id;
-                expected_hash = parent_hash;
-            }
-            _ => return Err(S3ManifestDeltaError::InvalidChain),
-        }
-
-        if let Some((checkpoint_head, checkpoint_manifest)) = &prior {
-            if expected_generation == checkpoint_head.generation() {
-                if expected_id != checkpoint_head.manifest_id()
-                    || expected_hash != checkpoint_head.manifest_blake3()
-                {
-                    return Ok(S3ManifestDeltaOutcome::RequiresVerifiedSnapshot(
-                        S3ManifestSnapshotReason::NoCommonAncestor,
-                    ));
-                }
-                if index + 1 != newest_first.len() {
-                    return Err(S3ManifestDeltaError::ExtraFrames);
-                }
-                return build_result(
-                    latest.as_ref().unwrap(),
-                    Some(checkpoint_manifest),
-                    index + 1,
-                );
-            }
-            if expected_generation < checkpoint_head.generation() {
-                return Err(S3ManifestDeltaError::InvalidChain);
-            }
-        }
-    }
-
-    if newest_first.len() == limits.max_frames {
-        Ok(S3ManifestDeltaOutcome::RequiresVerifiedSnapshot(
-            S3ManifestSnapshotReason::TooManyFrames,
-        ))
-    } else {
-        Ok(S3ManifestDeltaOutcome::NeedOlderManifest {
-            manifest_id: expected_id,
-            expected_blake3: expected_hash,
-            generation: expected_generation,
-        })
-    }
+    chain::inspect_frames(keyspace, current_head, prior.as_ref(), newest_first, limits)
 }
 
 fn build_result(

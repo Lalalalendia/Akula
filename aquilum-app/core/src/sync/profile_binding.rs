@@ -11,6 +11,7 @@
 //! nor possession of this record is authorization to sync or write files.
 
 mod appdata_location;
+mod binding_validation;
 
 use super::{
     RegisteredReadAdmission, S3ConnectionProfile, S3Keyspace,
@@ -180,30 +181,8 @@ impl SqliteRegisteredS3Bindings {
     ) -> Result<RegisteredS3Binding, S3BindingError> {
         admission.recheck_registered_root()?;
         validate_appdata_location(admission, &self.database_path)?;
-        if profile_id.is_empty()
-            || profile_id.len() > 96
-            || !profile_id.bytes().all(|b| b.is_ascii_lowercase()
-                || b.is_ascii_digit() || b == b'-' || b == b'_')
-            || profile.validate().is_err()
-            || verified.etag.is_empty()
-            || verified.etag.len() > 256
-            || verified.etag.bytes().any(|b| b.is_ascii_control())
-        {
-            return Err(S3BindingError::InvalidProfile);
-        }
-        // Require a self-consistent *existing* remote pointer and manifest.
-        // An absent root is not automatically an empty synchronized vault.
-        if verified.pointer.encode(keyspace).is_err()
-            || verified.manifest.encode(keyspace).is_err()
-            || verified.manifest.manifest_id != verified.pointer.manifest_id()
-            || verified.manifest.generation != verified.pointer.generation()
-            || verified.manifest.previous_manifest_id
-                != verified.pointer.previous_manifest_id()
-            || verified.manifest.digest(keyspace).ok().as_deref()
-                != Some(verified.pointer.manifest_blake3())
-        {
-            return Err(S3BindingError::UnverifiedHead);
-        }
+        binding_validation::validate_profile(profile_id, profile, verified)?;
+        binding_validation::validate_existing_head(keyspace, verified)?;
 
         let (device, file) = admission.registered_root_identity_for_profile()?;
         let proposal = RegisteredS3Binding {
@@ -232,21 +211,7 @@ impl SqliteRegisteredS3Bindings {
             admission.recheck_registered_root()?;
             return Ok(previous);
         }
-        let exists: Option<String> = tx.query_row(
-            "SELECT workspace_id FROM registered_s3_bindings
-             WHERE remote_scope_hash = ?1 OR profile_id = ?2 LIMIT 1",
-            params![&scope_hash, profile_id],
-            |r| r.get(0),
-        ).optional()?;
-        if exists.is_some() {
-            return Err(S3BindingError::BindingConflict);
-        }
-        tx.execute(
-            "INSERT INTO registered_s3_bindings
-             (workspace_id, profile_id, remote_scope_hash, record_json, record_hash)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![proposal.workspace_id.to_string(), profile_id, scope_hash, record_json, digest],
-        )?;
+        binding_validation::insert_binding(&tx, &proposal, profile_id, &scope_hash, &record_json, &digest)?;
         tx.commit()?;
         // A root change after commit creates an ambiguous but retained config,
         // not permission to continue. Never unlink or silently rebind it.

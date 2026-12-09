@@ -9,6 +9,7 @@ on:
       - 'aquilum-app/core/src/sync/s3_transport/selective_snapshot/**'
       - 'aquilum-app/core/src/sync/s3_manifest.rs'
       - 'aquilum-app/core/src/sync/s3_manifest_delta.rs'
+      - 'aquilum-app/core/src/sync/s3_manifest_delta/chain.rs'
       - 'docs/sync/delta-ab-benchmark.md'
       - '.github/workflows/sync-s3-delta-ab.yml'
   workflow_dispatch:
