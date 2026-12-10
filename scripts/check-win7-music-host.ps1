@@ -13,15 +13,20 @@ $helper = Join-Path $root '.artifacts/cargo-native/release/akula-music.exe'
 $helperHash = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($helperHash -cne $env:AKULA_MUSIC_HELPER_SHA256 -or
     (Get-Item -LiteralPath $helper).Length -ne [long]$env:AKULA_MUSIC_HELPER_BYTES) { throw 'Host binding differs from staged helper' }
+# The non-release lab pins its installed compiler. Existing signed-stage
+# callers without this explicit selection retain their previous nightly.
+$toolchain = 'nightly'
+if ($env:AKULA_WIN7_TOOLCHAIN) { $toolchain = $env:AKULA_WIN7_TOOLCHAIN }
+if ($toolchain -notmatch '^nightly(?:-\d{4}-\d{2}-\d{2})?$') { throw 'Invalid Win7 toolchain selection' }
 $target = 'x86_64-win7-windows-msvc'
 $features = 'installed,s3-pair-beta,music-control-preview'
 $env:RUSTFLAGS = '--cfg windows_slim_errors -C target-feature=+crt-static'
 $env:CARGO_INCREMENTAL = '0'
 $env:CARGO_TARGET_DIR = Join-Path $root '.artifacts/cargo-native'
-$graph = & cargo +nightly-2026-11-30 tree --locked --manifest-path aquilum-app/Cargo.toml -p aquilum-native --target $target --features $features --edges normal --prefix none
+$graph = & cargo "+$toolchain" tree --locked --manifest-path aquilum-app/Cargo.toml -p aquilum-native --target $target --features $features --edges normal --prefix none
 if ($LASTEXITCODE -ne 0 -or $graph -match '^akula-music-wasapi-lab ') { throw 'Legacy host graph is not WASAPI-free' }
 $graph | Set-Content -LiteralPath (Join-Path $out 'host-normal-graph.txt')
-& cargo +nightly-2026-11-30 build --manifest-path aquilum-app/Cargo.toml --release --locked -p aquilum-native --features $features --target $target -Z build-std=std,panic_abort *> (Join-Path $out 'build.log')
+& cargo "+$toolchain" build --manifest-path aquilum-app/Cargo.toml --release --locked -p aquilum-native --features $features --target $target -Z build-std=std,panic_abort *> (Join-Path $out 'build.log')
 $code = $LASTEXITCODE
 Get-Content -LiteralPath (Join-Path $out 'build.log') -Tail 35 | Write-Host
 if ($code -ne 0) { throw "Win7 music-enabled host build failed: $code" }

@@ -463,6 +463,8 @@ jobs:
       - name: Stage bound music-enabled Win7 host and modern helper
         shell: pwsh
         timeout-minutes: 60
+        env:
+          AKULA_WIN7_TOOLCHAIN: nightly-2026-11-30
         run: ./scripts/stage-win7-music-package.ps1
 
       - name: Package exact audited three-image NSIS (not published)
