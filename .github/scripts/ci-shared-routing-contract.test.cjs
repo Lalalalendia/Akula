@@ -639,7 +639,7 @@ test('Pinned Read keeps 56 exact sources on both OS, main required and non-main 
 });
 
 
-test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-main targets',()=>{
+test('Reserved S3 OS acceptance preserves direct and required owners including extracted tests',()=>{
   const owned=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const body=fs.readFileSync(path.join(__dirname,'../workflows/sync-reserved-s3-transaction.yml'),'utf8');
@@ -654,8 +654,10 @@ test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-ma
   "aquilum-app/core/src/sync/guarded_note_write.rs",
   "aquilum-app/core/src/sync/guarded_note_write/tests/**",
   "aquilum-app/core/src/sync/profile_binding.rs",
+  "aquilum-app/core/src/sync/profile_binding_tests.rs",
   "aquilum-app/core/src/sync/profile_binding/binding_validation.rs",
   "aquilum-app/core/src/sync/s3_preimage_capture.rs",
+  "aquilum-app/core/src/sync/s3_preimage_capture_tests.rs",
   "aquilum-app/core/src/sync/pinned_read.rs",
   "aquilum-app/core/src/sync/journal/**",
   "aquilum-app/core/src/sync/mod.rs",
@@ -666,7 +668,7 @@ test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-ma
   "docs/sync/p0g2-held-s3-editor-reservation.md",
   "docs/sync/p0g3a-single-filegate-prewrite.md"
 ];
-  assert.equal(expected.length,15,'original 14 path filters plus binding validation remain intact');
+  assert.equal(expected.length,17,'original 15 path filters plus two extracted test files');
   assert.equal(expected.filter(p=>p.includes('*')).length,3,'all three glob owners preserved');
   assert.deepEqual(parse(body),{t:'paths',p:expected});
   assert.deepEqual(owned.OWNED_SUITES.owned_s3_reservation,expected,
@@ -715,7 +717,7 @@ test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-ma
 });
 
 
-test('S3 MinIO preserves 33 direct non-main source paths and required main glob routing',()=>{
+test('S3 MinIO preserves direct non-main source paths and required main routing',()=>{
   const owned=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const body=fs.readFileSync(path.join(__dirname,'../workflows/sync-s3-minio.yml'),'utf8');
@@ -724,10 +726,12 @@ test('S3 MinIO preserves 33 direct non-main source paths and required main glob 
   "aquilum-app/core/tests/aws_credentials_regression.rs",
   "aquilum-app/core/src/sync/yandex_readonly_probe.rs",
   "aquilum-app/core/src/sync/profile_binding.rs",
+  "aquilum-app/core/src/sync/profile_binding_tests.rs",
   "aquilum-app/core/src/sync/profile_binding/binding_validation.rs",
   "aquilum-app/core/src/sync/host_admission.rs",
   "aquilum-app/core/src/sync/host_admission/verification.rs",
   "aquilum-app/core/src/sync/s3_preimage_capture.rs",
+  "aquilum-app/core/src/sync/s3_preimage_capture_tests.rs",
   "aquilum-app/core/src/sync/host_custody_registry.rs",
   "aquilum-app/core/src/sync/journal.rs",
   "aquilum-app/core/src/sync/journal/sqlite_lifecycle.rs",
@@ -754,7 +758,7 @@ test('S3 MinIO preserves 33 direct non-main source paths and required main glob 
   "aquilum-app/core/src/sync/mod.rs",
   ".github/workflows/sync-s3-minio.yml"
 ];
-  assert.equal(oldPaths.length,33,'original source path coverage plus validation modules and V2 fixture');
+  assert.equal(oldPaths.length,35,'original 33 direct owners plus two extracted test files');
   assert.deepEqual(oldPaths.filter(p=>p.includes('*')),
     ['aquilum-app/core/src/sync/s3_transport/**'],'preserve exact nested transport glob');
   assert.match(body,/^on:\n  workflow_call:\n  pull_request:\n/m);
@@ -771,12 +775,18 @@ test('S3 MinIO preserves 33 direct non-main source paths and required main glob 
   // count unchanged while requiring its live lab through the existing Main gate.
   const mainOnlyFixture='aquilum-app/core/src/sync/s3_pack_v2_minio_probe.rs';
   const mainPaths=[...oldPaths];
-  mainPaths.splice(mainPaths.indexOf('aquilum-app/core/src/sync/s3_pack_v2_minio_probe/verification.rs'),0,mainOnlyFixture);
+  const mainOnlyPack=['aquilum-app/core/src/sync/s3_pack_index.rs','aquilum-app/core/src/sync/s3_pack_index_tests.rs'];
+  mainPaths.splice(mainPaths.indexOf('aquilum-app/core/src/sync/s3_pack_v2_minio_probe/verification.rs'),0,...mainOnlyPack,mainOnlyFixture);
   assert.deepEqual(owned.OWNED_SUITES.owned_s3_minio,mainPaths,
-    'required Main route covers all 33 direct paths and the existing V2 fixture');
+    'required Main route covers all 35 direct paths and the V2 fixture and pack index');
   assert.equal(matches(parse(body),mainOnlyFixture),false,'no new direct consumer of existing fixture');
   assert.equal(owned.assess({paths:[mainOnlyFixture]}).owned_s3_minio,true,'fixture-only Main PR requires MinIO');
   assert.equal(owned.assess({paths:[mainOnlyFixture,owned.LOCK]}).owned_s3_minio,true,'mixed fixture Main PR requires MinIO');
+  for(const entry of mainOnlyPack){
+    assert.equal(matches(parse(body),entry),false,'no new direct consumer of '+entry);
+    assert.equal(owned.assess({paths:[entry]}).owned_s3_minio,true,'required Main MinIO owner '+entry);
+    assert.equal(owned.assess({paths:[entry,owned.LOCK]}).owned_s3_minio,true,'mixed Main MinIO owner '+entry);
+  }
   for(const entry of oldPaths){
     assert.equal(matches(parse(body),entry),true,entry+' direct non-main match');
     assert.equal(owned.assess({paths:[entry]}).owned_s3_minio,true,entry+' required main source-only');
