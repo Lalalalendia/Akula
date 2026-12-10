@@ -234,14 +234,17 @@ fn u32_at(wire: &[u8], offset: usize) -> Result<usize, TextDeltaError> {
     Ok(u32::from_le_bytes(bytes) as usize)
 }
 
-/// Decode returns untrusted *bytes only*. Passing old bytes is not proof they
-/// belong to an authenticated history; callers must establish that separately.
-/// This API has NO local mutation, S3 I/O, acknowledged baseline or writer role.
-pub fn decode(
-    wire: &[u8],
-    expected_revision: RevisionId,
-    old: Option<(RevisionId, &[u8])>,
-) -> Result<Vec<u8>, TextDeltaError> {
+struct DecodedHeader<'a> {
+    mode: TextDeltaMode,
+    base_id: &'a [u8],
+    target_id: RevisionId,
+    base_digest: &'a [u8],
+    target_digest: &'a [u8],
+    old_len: usize,
+    new_len: usize,
+}
+
+fn envelope_mode(wire: &[u8]) -> Result<TextDeltaMode, TextDeltaError> {
     if wire.len() < HEADER_BYTES + 1 || wire.len() > HEADER_BYTES + MAX_FRAME_BYTES
         || wire.get(..8) != Some(MAGIC.as_slice())
     {
@@ -254,6 +257,11 @@ pub fn decode(
     if wire[10] != 0 || wire[11] != 0 {
         return Err(TextDeltaError::InvalidEnvelope);
     }
+    Ok(mode)
+}
+
+fn parse_header(wire: &[u8], expected_revision: RevisionId) -> Result<DecodedHeader<'_>, TextDeltaError> {
+    let mode = envelope_mode(wire)?;
     let base_id = &wire[12..28];
     let target_id = RevisionId::from_uuid(
         Uuid::from_bytes(wire[28..44].try_into()
@@ -267,15 +275,24 @@ pub fn decode(
     let old_len = u32_at(wire,108)?;
     let new_len = u32_at(wire,112)?;
     let compressed_len = u32_at(wire,116)?;
+    validate_lengths(wire.len(), old_len, new_len, compressed_len)?;
+    Ok(DecodedHeader { mode, base_id, target_id, base_digest, target_digest, old_len, new_len })
+}
+
+fn validate_lengths(wire_len: usize, old_len: usize, new_len: usize, compressed_len: usize) -> Result<(), TextDeltaError> {
     if old_len > MAX_TEXT_BYTES || new_len > MAX_TEXT_BYTES
         || compressed_len == 0 || compressed_len > MAX_FRAME_BYTES
-        || wire.len() != HEADER_BYTES + compressed_len
+        || wire_len != HEADER_BYTES + compressed_len
     {
         return Err(TextDeltaError::OverBudget);
     }
-    let base = match mode {
+    Ok(())
+}
+
+fn decode_base<'a>(header: &DecodedHeader<'_>, old: Option<(RevisionId, &'a [u8])>) -> Result<Option<&'a [u8]>, TextDeltaError> {
+    Ok(match header.mode {
         TextDeltaMode::FullZstd => {
-            if base_id != [0;16] || base_digest != [0;32] || old_len != 0 {
+            if header.base_id != [0;16] || header.base_digest != [0;32] || header.old_len != 0 {
                 return Err(TextDeltaError::InvalidEnvelope);
             }
             None
@@ -283,19 +300,21 @@ pub fn decode(
         _ => {
             let (old_id, bytes) = old.ok_or(TextDeltaError::MissingBase)?;
             if old_id.as_uuid().is_nil()
-                || old_id.as_uuid().as_bytes().as_slice() != base_id
-                || old_id == target_id
-                || bytes.len() != old_len
+                || old_id.as_uuid().as_bytes().as_slice() != header.base_id
+                || old_id == header.target_id
+                || bytes.len() != header.old_len
                 || !std::str::from_utf8(bytes).is_ok()
-                || digest(bytes).as_slice() != base_digest
+                || digest(bytes).as_slice() != header.base_digest
             {
                 return Err(TextDeltaError::WrongBase);
             }
             Some(bytes)
         }
-    };
-    let payload = &wire[HEADER_BYTES..];
-    let output = match mode {
+    })
+}
+
+fn decode_payload(payload: &[u8], mode: TextDeltaMode, base: Option<&[u8]>, new_len: usize) -> Result<Vec<u8>, TextDeltaError> {
+    Ok(match mode {
         TextDeltaMode::FullZstd => zstd::bulk::decompress(payload, new_len)
             .map_err(|_| TextDeltaError::CorruptCompression)?,
         TextDeltaMode::SpliceZstd => {
@@ -310,8 +329,22 @@ pub fn decode(
             decoder.decompress(payload, new_len)
                 .map_err(|_| TextDeltaError::CorruptCompression)?
         }
-    };
-    if output.len() != new_len || digest(&output).as_slice() != target_digest {
+    })
+}
+
+/// Decode returns untrusted *bytes only*. Passing old bytes is not proof they
+/// belong to an authenticated history; callers must establish that separately.
+/// This API has NO local mutation, S3 I/O, acknowledged baseline or writer role.
+pub fn decode(
+    wire: &[u8],
+    expected_revision: RevisionId,
+    old: Option<(RevisionId, &[u8])>,
+) -> Result<Vec<u8>, TextDeltaError> {
+    let header = parse_header(wire, expected_revision)?;
+    let base = decode_base(&header, old)?;
+    let payload = &wire[HEADER_BYTES..];
+    let output = decode_payload(payload, header.mode, base, header.new_len)?;
+    if output.len() != header.new_len || digest(&output).as_slice() != header.target_digest {
         return Err(TextDeltaError::Integrity);
     }
     check_text(&output)?;
