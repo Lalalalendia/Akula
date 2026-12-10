@@ -59,12 +59,6 @@ impl From<notify::Error> for SearchError {
     }
 }
 
-impl From<crate::app_core::TaskFailed> for SearchError {
-    fn from(error: crate::app_core::TaskFailed) -> Self {
-        Self::task(error)
-    }
-}
-
 impl std::fmt::Display for SearchError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
