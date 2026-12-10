@@ -243,6 +243,7 @@ impl crate::server_owner_approval_wire::decode::SignedOwnerWireFrame {
     /// Pure conversion to the existing Linux B1b1b CAS input, with NO grant.
     #[cfg(all(target_os = "linux", feature = "server-bootstrap-b1b1b-approval-lab"))]
     pub fn into_inert_linux_claim(self) -> crate::server_owner_approval_lab::SignedOwnerApproval {
+        use crate::server_owner_approval_wire::OwnerFloorWire;
         use crate::server_owner_approval_lab::{SignedApprovalClaim, SignedOwnerApproval};
         use crate::server_release_floor_lab::{LabPlanBinding, TrustedFloorHead};
         use crate::server_release_lab::{ReleaseFloor, Version};
