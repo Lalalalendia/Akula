@@ -159,13 +159,7 @@ impl ReadCatalog {
             return Err(CatalogError::TooLarge);
         }
         let after = file.metadata().map_err(|_| CatalogError::Io)?;
-        if before.dev() != after.dev() || before.ino() != after.ino()
-            || before.len() != after.len() || after.len() != bytes.len() as u64
-            || before.mtime() != after.mtime() || before.mtime_nsec() != after.mtime_nsec()
-            || before.ctime() != after.ctime() || before.ctime_nsec() != after.ctime_nsec()
-        {
-            return Err(CatalogError::ReplacedObject);
-        }
+        validate_read_observation(&before, &after, bytes.len())?;
         let raw_revision = blake3::hash(&bytes).to_hex().to_string();
         if expected_revision.is_some_and(|rev| rev != raw_revision) {
             return Err(CatalogError::RevisionConflict);
@@ -173,6 +167,17 @@ impl ReadCatalog {
         let content = String::from_utf8(bytes).map_err(|_| CatalogError::InvalidUtf8)?;
         Ok(ReadDocument { id: id.to_owned(), content, raw_revision })
     }
+}
+
+fn validate_read_observation(before: &std::fs::Metadata, after: &std::fs::Metadata, byte_count: usize) -> Result<(), CatalogError> {
+    if before.dev() != after.dev() || before.ino() != after.ino()
+        || before.len() != after.len() || after.len() != byte_count as u64
+        || before.mtime() != after.mtime() || before.mtime_nsec() != after.mtime_nsec()
+        || before.ctime() != after.ctime() || before.ctime_nsec() != after.ctime_nsec()
+    {
+        return Err(CatalogError::ReplacedObject);
+    }
+    Ok(())
 }
 
 fn open_note(root: &File, filename: &str) -> Result<File, rustix::io::Errno> {

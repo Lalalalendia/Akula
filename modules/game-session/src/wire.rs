@@ -205,9 +205,22 @@ fn read_status(byte: u8) -> Result<Status, WireError> {
 
 /// Validate the public state invariants before accepting or transmitting it.
 fn validate_state(state: &GameState) -> Result<(), WireError> {
+    let (red, yellow) = piece_counts(&state.board);
+    if state.revision != (red + yellow) as u64 || red < yellow || red > yellow + 1 {
+        return Err(WireError::InvalidState);
+    }
+    validate_gravity(&state.board)?;
+    let legal = legal_status(state, red, yellow);
+    if !legal {
+        return Err(WireError::InvalidState);
+    }
+    Ok(())
+}
+
+fn piece_counts(board: &Board) -> (usize, usize) {
     let mut red = 0usize;
     let mut yellow = 0usize;
-    for row in &state.board {
+    for row in board {
         for cell in row {
             match cell {
                 Some(Player::Red) => red += 1,
@@ -216,13 +229,14 @@ fn validate_state(state: &GameState) -> Result<(), WireError> {
             }
         }
     }
-    if state.revision != (red + yellow) as u64 || red < yellow || red > yellow + 1 {
-        return Err(WireError::InvalidState);
-    }
+    (red, yellow)
+}
+
+fn validate_gravity(board: &Board) -> Result<(), WireError> {
     for col in 0..COLUMNS {
         let mut seen_empty_below = false;
         for row in (0..ROWS).rev() {
-            if state.board[row][col].is_some() {
+            if board[row][col].is_some() {
                 if seen_empty_below {
                     return Err(WireError::InvalidState);
                 }
@@ -231,27 +245,28 @@ fn validate_state(state: &GameState) -> Result<(), WireError> {
             }
         }
     }
+    Ok(())
+}
+
+fn legal_status(state: &GameState, red: usize, yellow: usize) -> bool {
     let red_wins = has_four(&state.board, Player::Red);
     let yellow_wins = has_four(&state.board, Player::Yellow);
-    let legal = match state.status {
+    let no_winner = !red_wins && !yellow_wins;
+    match state.status {
         Status::InProgress { next: Player::Red } => {
-            red == yellow && !red_wins && !yellow_wins && state.revision < 42
+            red == yellow && no_winner && state.revision < 42
         }
         Status::InProgress {
             next: Player::Yellow,
-        } => red == yellow + 1 && !red_wins && !yellow_wins && state.revision < 42,
+        } => red == yellow + 1 && no_winner && state.revision < 42,
         Status::Won {
             winner: Player::Red,
         } => red == yellow + 1 && red_wins && !yellow_wins,
         Status::Won {
             winner: Player::Yellow,
         } => red == yellow && yellow_wins && !red_wins,
-        Status::Draw => state.revision == 42 && red == yellow && !red_wins && !yellow_wins,
-    };
-    if !legal {
-        return Err(WireError::InvalidState);
+        Status::Draw => state.revision == 42 && red == yellow && no_winner,
     }
-    Ok(())
 }
 
 fn has_four(board: &Board, player: Player) -> bool {
