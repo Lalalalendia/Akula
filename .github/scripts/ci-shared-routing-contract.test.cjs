@@ -538,7 +538,7 @@ test('Linux beta source-only, mixed lock and workflow edits remain mandatory wit
 });
 
 
-test('Pinned Read keeps 56 exact sources on both OS, main required and non-main direct only',()=>{
+test('Pinned Read keeps 72 exact sources on both OS, main required and non-main direct only',()=>{
   const route=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const body=fs.readFileSync(path.join(__dirname,'../workflows/sync-pinned-read.yml'),'utf8');
@@ -557,6 +557,7 @@ test('Pinned Read keeps 56 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/plugins/vault_reader.rs",
   "aquilum-app/core/src/plugins/read_tests.rs",
   "aquilum-app/core/src/plugins/permission_broker.rs",
+  "aquilum-app/core/src/plugins/permission_broker/policy.rs",
   "aquilum-app/core/src/sync/pinned_read.rs",
   "aquilum-app/core/src/sync/local_create.rs",
   "aquilum-app/core/src/sync/native_existing_replace_probe.rs",
@@ -572,6 +573,7 @@ test('Pinned Read keeps 56 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/sync/journal.rs",
   "aquilum-app/core/src/sync/journal/sqlite_lifecycle.rs",
   "aquilum-app/core/src/sync/journal/publication_recovery.rs",
+  "aquilum-app/core/src/sync/journal/publication_recovery/review.rs",
   "aquilum-app/core/src/sync/journal/phase_transitions.rs",
   "aquilum-app/core/src/sync/journal/tests/mod.rs",
   "aquilum-app/core/src/sync/journal/tests/recovery.rs",
@@ -579,17 +581,29 @@ test('Pinned Read keeps 56 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/sync/path.rs",
   "aquilum-app/core/src/search/paths.rs",
   "aquilum-app/core/src/sync/host_admission.rs",
+  "aquilum-app/core/src/sync/host_admission/preimage.rs",
+  "aquilum-app/core/src/sync/host_admission/staged_create.rs",
+  "aquilum-app/core/src/sync/host_admission/publication_recovery.rs",
+  "aquilum-app/core/src/sync/host_admission_tests.rs",
   "aquilum-app/core/src/sync/host_admission/verification.rs",
   "aquilum-app/core/src/sync/guarded_note_write.rs",
+  "aquilum-app/core/src/sync/guarded_note_write/tests/inline_tests.rs",
   "aquilum-app/core/src/app_core.rs",
   "aquilum-app/core/src/files/gate/write.rs",
   "aquilum-app/core/src/files/gate/moves.rs",
   "aquilum-app/core/src/files/gate/trash.rs",
   "aquilum-app/core/src/files/gate/mod.rs",
   "aquilum-app/core/src/files/trash.rs",
+  "aquilum-app/core/src/files/trash_tests.rs",
   "aquilum-app/core/src/history/store.rs",
+  "aquilum-app/core/src/history/store_tests.rs",
   "aquilum-app/core/src/history/store/migration.rs",
   "aquilum-app/core/src/history/service.rs",
+  "aquilum-app/core/src/history/service/access.rs",
+  "aquilum-app/core/src/history/service/relocation.rs",
+  "aquilum-app/core/src/history/service/save.rs",
+  "aquilum-app/core/src/history/service_lifecycle_tests.rs",
+  "aquilum-app/core/src/history/service_version_tests.rs",
   "aquilum-app/core/src/history/service/save_steps.rs",
   "aquilum-app/core/src/history/recovery.rs",
   "aquilum-app/core/src/history/recovery/validation.rs",
@@ -599,8 +613,10 @@ test('Pinned Read keeps 56 exact sources on both OS, main required and non-main 
   "aquilum-app/native/src/app/templates/starters.rs",
   "aquilum-app/core/src/files/gate/tests.rs",
   "aquilum-app/core/src/files/gate/interprocess_probe.rs",
+  "aquilum-app/core/src/files/gate/interprocess_probe_tests.rs",
   "aquilum-app/core/src/sync/filegate_lock_probe.rs",
   "aquilum-app/core/src/documents/hub.rs",
+  "aquilum-app/core/src/documents/hub/guarded_admission.rs",
   "aquilum-app/core/src/documents/hub_tests.rs",
   "aquilum-app/core/src/documents/session.rs",
   "aquilum-app/core/src/documents/session_tests.rs",
@@ -611,10 +627,10 @@ test('Pinned Read keeps 56 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/sync/mod.rs",
   ".github/workflows/sync-pinned-read.yml"
 ];
-  assert.equal(originalPaths.length,56);
+  assert.equal(originalPaths.length,72);
   assert.deepEqual(configured,originalPaths,'all former paths still trigger non-main PR acceptance');
   assert.deepEqual(route.OWNED_SUITES.owned_pinned_read,originalPaths,
-    'all 56 paths also trigger mandatory main-branch OS checks');
+    'all 72 paths also trigger mandatory main-branch OS checks');
   assert.equal(parse(body).t,'paths');
   for(const source of originalPaths){
     assert.equal(matches(parse(body),source),true,source+' direct for non-main PR');
@@ -639,7 +655,7 @@ test('Pinned Read keeps 56 exact sources on both OS, main required and non-main 
 });
 
 
-test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-main targets',()=>{
+test('Reserved S3 OS acceptance preserves direct and required owners including extracted tests',()=>{
   const owned=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const body=fs.readFileSync(path.join(__dirname,'../workflows/sync-reserved-s3-transaction.yml'),'utf8');
@@ -654,19 +670,22 @@ test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-ma
   "aquilum-app/core/src/sync/guarded_note_write.rs",
   "aquilum-app/core/src/sync/guarded_note_write/tests/**",
   "aquilum-app/core/src/sync/profile_binding.rs",
+  "aquilum-app/core/src/sync/profile_binding_tests.rs",
   "aquilum-app/core/src/sync/profile_binding/binding_validation.rs",
   "aquilum-app/core/src/sync/s3_preimage_capture.rs",
+  "aquilum-app/core/src/sync/s3_preimage_capture_tests.rs",
   "aquilum-app/core/src/sync/pinned_read.rs",
   "aquilum-app/core/src/sync/journal/**",
   "aquilum-app/core/src/sync/mod.rs",
   "aquilum-app/core/src/documents/hub.rs",
+  "aquilum-app/core/src/documents/hub/guarded_admission.rs",
   "aquilum-app/core/src/files/gate/write.rs",
   "aquilum-app/core/src/files/gate/mod.rs",
   ".github/workflows/sync-reserved-s3-transaction.yml",
   "docs/sync/p0g2-held-s3-editor-reservation.md",
   "docs/sync/p0g3a-single-filegate-prewrite.md"
 ];
-  assert.equal(expected.length,15,'original 14 path filters plus binding validation remain intact');
+  assert.equal(expected.length,18,'original 15 direct owners plus three extracted modules or test files');
   assert.equal(expected.filter(p=>p.includes('*')).length,3,'all three glob owners preserved');
   assert.deepEqual(parse(body),{t:'paths',p:expected});
   assert.deepEqual(owned.OWNED_SUITES.owned_s3_reservation,expected,
@@ -715,7 +734,7 @@ test('Reserved S3 OS acceptance preserves all 14 glob owners for main and non-ma
 });
 
 
-test('S3 MinIO preserves 33 direct non-main source paths and required main glob routing',()=>{
+test('S3 MinIO preserves 42 direct non-main paths and required main routing',()=>{
   const owned=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const body=fs.readFileSync(path.join(__dirname,'../workflows/sync-s3-minio.yml'),'utf8');
@@ -724,14 +743,22 @@ test('S3 MinIO preserves 33 direct non-main source paths and required main glob 
   "aquilum-app/core/tests/aws_credentials_regression.rs",
   "aquilum-app/core/src/sync/yandex_readonly_probe.rs",
   "aquilum-app/core/src/sync/profile_binding.rs",
+  "aquilum-app/core/src/sync/profile_binding_tests.rs",
   "aquilum-app/core/src/sync/profile_binding/binding_validation.rs",
   "aquilum-app/core/src/sync/host_admission.rs",
+  "aquilum-app/core/src/sync/host_admission/preimage.rs",
+  "aquilum-app/core/src/sync/host_admission/staged_create.rs",
+  "aquilum-app/core/src/sync/host_admission/publication_recovery.rs",
+  "aquilum-app/core/src/sync/host_admission_tests.rs",
   "aquilum-app/core/src/sync/host_admission/verification.rs",
   "aquilum-app/core/src/sync/s3_preimage_capture.rs",
+  "aquilum-app/core/src/sync/s3_preimage_capture_tests.rs",
   "aquilum-app/core/src/sync/host_custody_registry.rs",
+  "aquilum-app/core/src/sync/host_custody_registry_tests.rs",
   "aquilum-app/core/src/sync/journal.rs",
   "aquilum-app/core/src/sync/journal/sqlite_lifecycle.rs",
   "aquilum-app/core/src/sync/journal/publication_recovery.rs",
+  "aquilum-app/core/src/sync/journal/publication_recovery/review.rs",
   "aquilum-app/core/src/sync/journal/phase_transitions.rs",
   "aquilum-app/core/src/sync/journal/tests/mod.rs",
   "aquilum-app/core/src/sync/journal/tests/recovery.rs",
@@ -746,6 +773,7 @@ test('S3 MinIO preserves 33 direct non-main source paths and required main glob 
   "aquilum-app/core/src/sync/s3_coord_v2.rs",
   "aquilum-app/core/src/sync/s3_head_probe.rs",
   "aquilum-app/core/src/sync/s3_delta_walker.rs",
+  "aquilum-app/core/src/sync/s3_delta_walker_tests.rs",
   "aquilum-app/core/src/sync/s3_remote_anchor.rs",
   "aquilum-app/core/src/sync/s3_remote_anchor/record.rs",
   "aquilum-app/core/src/sync/s3_transport/selective_snapshot.rs",
@@ -754,7 +782,7 @@ test('S3 MinIO preserves 33 direct non-main source paths and required main glob 
   "aquilum-app/core/src/sync/mod.rs",
   ".github/workflows/sync-s3-minio.yml"
 ];
-  assert.equal(oldPaths.length,33,'original source path coverage plus validation modules and V2 fixture');
+  assert.equal(oldPaths.length,42,'original 33 direct owners plus nine extracted modules or test files');
   assert.deepEqual(oldPaths.filter(p=>p.includes('*')),
     ['aquilum-app/core/src/sync/s3_transport/**'],'preserve exact nested transport glob');
   assert.match(body,/^on:\n  workflow_call:\n  pull_request:\n/m);
@@ -771,12 +799,18 @@ test('S3 MinIO preserves 33 direct non-main source paths and required main glob 
   // count unchanged while requiring its live lab through the existing Main gate.
   const mainOnlyFixture='aquilum-app/core/src/sync/s3_pack_v2_minio_probe.rs';
   const mainPaths=[...oldPaths];
-  mainPaths.splice(mainPaths.indexOf('aquilum-app/core/src/sync/s3_pack_v2_minio_probe/verification.rs'),0,mainOnlyFixture);
+  const mainOnlyPack=['aquilum-app/core/src/sync/s3_pack_index.rs','aquilum-app/core/src/sync/s3_pack_index_tests.rs'];
+  mainPaths.splice(mainPaths.indexOf('aquilum-app/core/src/sync/s3_pack_v2_minio_probe/verification.rs'),0,...mainOnlyPack,mainOnlyFixture);
   assert.deepEqual(owned.OWNED_SUITES.owned_s3_minio,mainPaths,
-    'required Main route covers all 33 direct paths and the existing V2 fixture');
+    'required Main route covers all 42 direct paths and the three main-only V2 pack owners');
   assert.equal(matches(parse(body),mainOnlyFixture),false,'no new direct consumer of existing fixture');
   assert.equal(owned.assess({paths:[mainOnlyFixture]}).owned_s3_minio,true,'fixture-only Main PR requires MinIO');
   assert.equal(owned.assess({paths:[mainOnlyFixture,owned.LOCK]}).owned_s3_minio,true,'mixed fixture Main PR requires MinIO');
+  for(const entry of mainOnlyPack){
+    assert.equal(matches(parse(body),entry),false,'no new direct consumer of '+entry);
+    assert.equal(owned.assess({paths:[entry]}).owned_s3_minio,true,'required Main MinIO owner '+entry);
+    assert.equal(owned.assess({paths:[entry,owned.LOCK]}).owned_s3_minio,true,'mixed Main MinIO owner '+entry);
+  }
   for(const entry of oldPaths){
     assert.equal(matches(parse(body),entry),true,entry+' direct non-main match');
     assert.equal(owned.assess({paths:[entry]}).owned_s3_minio,true,entry+' required main source-only');
@@ -862,23 +896,28 @@ test('extracted journal publication/recovery retains fail-closed OS and S3 owner
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const p='aquilum-app/core/src/sync/journal/publication_recovery.rs';
   const child=fs.readFileSync(path.join(__dirname,'../../'+p),'utf8');
+  const reviewPath='aquilum-app/core/src/sync/journal/publication_recovery/review.rs';
+  const review=fs.readFileSync(path.join(__dirname,'../../'+reviewPath),'utf8');
+  assert.ok(child.includes('mod review;'));
+  assert.ok(review.startsWith('use super::*;'));
+  assert.ok(review.includes('impl SqliteSyncJournal {'));
   const root=fs.readFileSync(path.join(__dirname,'../../aquilum-app/core/src/sync/journal.rs'),'utf8');
   assert.ok(root.includes('mod publication_recovery;'));
   assert.ok(child.startsWith('use super::*;'));
   assert.ok(child.includes('impl SqliteSyncJournal {'));
   const methods=["record_local_publication_attempt_once","record_native_local_publication_observation_once","read_native_local_publication_observation","local_publication_count","local_publication_review_queue","check_local_recovery_case","record_local_recovery_case_once","read_local_recovery_case","require_appdata_outside_vault","validated_forensic_digest","record_local_recovery_copy_once","read_local_recovery_copy","recovery_review_snapshot","read_recovery_review_rows","recovery_review_history","append_recovery_review"];
   for(const name of methods){
-    assert.ok(child.includes('fn '+name+'('),name+' survives');
+    assert.ok((child.includes('fn '+name+'(')?1:0)+(review.includes('fn '+name+'(')?1:0)===1,name+' survives exactly once');
     assert.ok(!root.includes('fn '+name+'('),name+' not duplicated');
   }
   const routes=[['owned_pinned_read','sync-pinned-read.yml'],
     ['owned_s3_minio','sync-s3-minio.yml'],
     ['owned_s3_reservation','sync-reserved-s3-transaction.yml']];
-  for(const [owner,file] of routes){
+  for(const [owner,file] of routes) for(const source of [p,reviewPath]){
     const workflow=fs.readFileSync(path.join(__dirname,'../workflows',file),'utf8');
-    assert.equal(matches(parse(workflow),p),true,file+' non-main source route');
-    assert.equal(route.assess({paths:[p]})[owner],true,owner+' main required');
-    assert.equal(route.assess({paths:[p,route.LOCK]})[owner],true,owner+' mixed lock required');
+    assert.equal(matches(parse(workflow),source),true,file+' non-main source route');
+    assert.equal(route.assess({paths:[source]})[owner],true,owner+' main required');
+    assert.equal(route.assess({paths:[source,route.LOCK]})[owner],true,owner+' mixed lock required');
   }
   assert.ok(core.includes('needs: [classify, required-tests, native-frames, shared-labs, music-windows]'));
   assert.equal(route.assess({paths:['README.md']}).owned_s3_minio,false);
@@ -983,4 +1022,11 @@ test('shared SSH parser and its tests select Linux and Windows witnesses without
   }
   for(const body of [linux,windows])
     assert.ok(body.includes('cargo test --locked -p aquilum-core --features server-bootstrap-b0-openssh-lab --lib shared_ssh_parser_ -- --nocapture'));
+});
+
+test('extracted protected original tests retain the mandatory central owner',()=>{
+  const route=require('./ci-shared-manifest-route.cjs');
+  const p='aquilum-app/core/src/sync/protection_store_tests.rs';
+  assert.equal(route.assess({paths:[p]}).owned_sync_protection,true);
+  assert.equal(route.assess({paths:[p,route.LOCK]}).owned_sync_protection,true);
 });

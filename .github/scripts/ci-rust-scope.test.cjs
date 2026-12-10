@@ -701,7 +701,15 @@ test('modern installed music preview is scoped and gated without changing Win7 p
   assert.match(signed,/stage-win7-music-package\.ps1/);
   assert.match(sharedStage,/check-win7-music-host\.ps1/);
   assert.match(boundHost,/\$features = 'installed,s3-pair-beta,music-control-preview'/);
-  assert.match(boundHost,/cargo \+nightly build[^\n]*--features \$features --target \$target -Z build-std=std,panic_abort/);
+  assert.match(boundHost,/\$toolchain = 'nightly'/);
+  assert.match(boundHost,/if \(\$env:AKULA_WIN7_TOOLCHAIN\) \{ \$toolchain = \$env:AKULA_WIN7_TOOLCHAIN \}/);
+  assert.match(boundHost,/cargo "\+\$toolchain" tree[^\n]*--features \$features --edges normal/);
+  assert.match(boundHost,/cargo "\+\$toolchain" build[^\n]*--features \$features --target \$target -Z build-std=std,panic_abort/);
+  const win7Lab=fs.readFileSync(path.join(__dirname,'../workflows/akula-win7-full-native.yml'),'utf8');
+  assert.match(win7Lab,/toolchain: nightly-2026-11-30/);
+  assert.equal((win7Lab.match(/cargo \+nightly-2026-11-30 build[^\n]*-Z build-std=std,panic_abort/g)||[]).length,2);
+  assert.match(win7Lab,/AKULA_WIN7_TOOLCHAIN: nightly-2026-11-30\n        run: \.\/scripts\/stage-win7-music-package\.ps1/);
+  assert.doesNotMatch(publisher,/AKULA_WIN7_TOOLCHAIN:/);
   assert.match(publisher,/run: \.\/scripts\/akula-win7-nsis-candidate\.ps1 -IncludeMusic/);
   assert.match(publisher,/AKULA_EXPECT_MUSIC_HELPER: '1'/);
   for(const name of ["app/actions/dispatch.rs","app/file_menu/popup/dispatch.rs","app/lifecycle.rs","app/lifecycle/tick.rs","app/mod.rs","ui/rail.rs","ui/rail/tools.rs","ui/shell.rs","ui/shell/chrome.rs"]){

@@ -40,37 +40,8 @@ pub(crate) fn has_unreviewed_shadow_under_move(
         if count > MAX_MOVE_RECORDS {
             return Err(denied("too many recovery records to inspect during move"));
         }
-        let name = entry.file_name();
-        let name = name.to_str().ok_or_else(|| invalid("unreadable recovery filename"))?;
-        let path = entry.path();
-        let meta = fs::symlink_metadata(&path)?;
-        if !meta.is_file() || reparse(&meta) {
-            return Err(denied("unsafe recovery entry during move"));
-        }
-        if name.starts_with('.') && name.ends_with(".pending") {
-            return Err(denied("pending recovery write requires review before moving a folder"));
-        }
-        if !name.ends_with(".shadow") {
-            return Err(denied("unexpected recovery entry requires manual review"));
-        }
-        bytes = bytes
-            .checked_add(meta.len())
-            .ok_or_else(|| denied("recovery inventory size overflow"))?;
-        if bytes > MAX_MOVE_BYTES {
-            return Err(denied("recovery inventory too large for synchronous move preflight"));
-        }
-
-        // Verify the integrity checksum before trusting the
-        // embedded relative pathname. Reject corrupt records even if unrelated.
-        let record = decode(&read_bounded(&path)?)?;
+        let record = read_move_record(entry, &workspace_id, &mut bytes)?;
         let relative = Path::new(&record.relative);
-        if !normal_relative(relative) || record.workspace != workspace_id {
-            return Err(invalid("invalid recovery workspace or relative path"));
-        }
-        let expected = format!("{}-{:020}.shadow", key(&record.relative), record.revision);
-        if name != expected {
-            return Err(invalid("recovery record path key or revision mismatch"));
-        }
         if !relative.starts_with(moving) {
             continue;
         }
@@ -85,6 +56,41 @@ pub(crate) fn has_unreviewed_shadow_under_move(
         }
     }
     Ok(false)
+}
+
+fn read_move_record(entry: fs::DirEntry, workspace_id: &str, bytes: &mut u64) -> io::Result<super::Shadow> {
+    let name = entry.file_name();
+    let name = name.to_str().ok_or_else(|| invalid("unreadable recovery filename"))?;
+    let path = entry.path();
+    let meta = fs::symlink_metadata(&path)?;
+    if !meta.is_file() || reparse(&meta) {
+        return Err(denied("unsafe recovery entry during move"));
+    }
+    if name.starts_with('.') && name.ends_with(".pending") {
+        return Err(denied("pending recovery write requires review before moving a folder"));
+    }
+    if !name.ends_with(".shadow") {
+        return Err(denied("unexpected recovery entry requires manual review"));
+    }
+    *bytes = (*bytes)
+        .checked_add(meta.len())
+        .ok_or_else(|| denied("recovery inventory size overflow"))?;
+    if *bytes > MAX_MOVE_BYTES {
+        return Err(denied("recovery inventory too large for synchronous move preflight"));
+    }
+
+    // Verify the integrity checksum before trusting the
+    // embedded relative pathname. Reject corrupt records even if unrelated.
+    let record = decode(&read_bounded(&path)?)?;
+    let relative = Path::new(&record.relative);
+    if !normal_relative(relative) || record.workspace != workspace_id {
+        return Err(invalid("invalid recovery workspace or relative path"));
+    }
+    let expected = format!("{}-{:020}.shadow", key(&record.relative), record.revision);
+    if name != expected {
+        return Err(invalid("recovery record path key or revision mismatch"));
+    }
+    Ok(record)
 }
 
 fn normal_relative(path: &Path) -> bool {
