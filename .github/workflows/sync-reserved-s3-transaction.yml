@@ -16,6 +16,7 @@ on:
       - 'aquilum-app/core/src/sync/journal/**'
       - 'aquilum-app/core/src/sync/mod.rs'
       - 'aquilum-app/core/src/documents/hub.rs'
+      - 'aquilum-app/core/src/documents/hub/guarded_admission.rs'
       - 'aquilum-app/core/src/files/gate/write.rs'
       - 'aquilum-app/core/src/files/gate/mod.rs'
 
