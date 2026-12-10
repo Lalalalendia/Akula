@@ -119,11 +119,6 @@ fn record(event: &'static str, center_delta: Option<(f64, f64)>,
     }
 }
 
-pub(crate) fn blank_preview() -> crate::ui::editor::resolve::Fetch<crate::ui::editor::resolve::Media> {
-    use crate::ui::editor::resolve::{Fetch, Media};
-    Fetch::Ready(Media { image: None, natural: (0, 0), video: true, path: None })
-}
-
 pub(crate) fn frame_ready(ready: bool) {
     if ready { mark("DECODED_FRAME"); }
 }
