@@ -1,44 +1,41 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+// Pixel storage belongs to images, independent of the renderer and covers.
+// Keep the original render-facing API backed by the same registry.
+pub use crate::images::pixels::{brush, from_rgba, lookup, marker};
 
-use masonry::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
-use vello_cpu::{PixelMetadata, Pixmap};
-struct Shared(Arc<Pixmap>);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use masonry::peniko::ImageAlphaType;
+    use std::sync::Arc;
 
-impl AsRef<[u8]> for Shared {
-    fn as_ref(&self) -> &[u8] {
-        self.0.data_as_u8_slice()
+    #[test]
+    fn both_pixel_entry_points_share_backing_storage() {
+        let color = vec![10, 20, 30, 255];
+        let image = crate::images::pixels::from_rgba(
+            color.clone(), 1, 1, ImageAlphaType::AlphaPremultiplied,
+        ).unwrap();
+        let id = image.image.data.id();
+        let from_images = crate::images::pixels::lookup(id).unwrap();
+        let from_render = lookup(id).unwrap();
+        assert!(Arc::ptr_eq(&from_images, &from_render));
+        assert_eq!(from_render.data_as_u8_slice(), color.as_slice());
+
+        let second = from_rgba(color, 1, 1, ImageAlphaType::AlphaPremultiplied).unwrap();
+        let second_id = second.image.data.id();
+        assert!(Arc::ptr_eq(
+            &lookup(second_id).unwrap(),
+            &crate::images::pixels::lookup(second_id).unwrap(),
+        ));
     }
-}
 
-fn registry() -> &'static Mutex<HashMap<u64, Weak<Pixmap>>> {
-    static REGISTRY: OnceLock<Mutex<HashMap<u64, Weak<Pixmap>>>> = OnceLock::new();
-    REGISTRY.get_or_init(Mutex::default)
-}
-
-pub fn brush(pixmap: Pixmap) -> ImageBrush {
-    let pixmap = if pixmap.width() == 0 || pixmap.height() == 0 { Pixmap::new(1, 1) } else { pixmap };
-    let (width, height) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
-    let pixmap = Arc::new(pixmap);
-    let data = Blob::new(Arc::new(Shared(Arc::clone(&pixmap))));
-    let mut registry = registry().lock().unwrap_or_else(|e| e.into_inner());
-    registry.retain(|_, weak| weak.strong_count() > 0);
-    registry.insert(data.id(), Arc::downgrade(&pixmap));
-    ImageBrush::new(ImageData { data, format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::AlphaPremultiplied, width, height })
-}
-
-pub fn from_rgba(data: Vec<u8>, width: u32, height: u32, alpha_type: ImageAlphaType) -> Option<ImageBrush> {
-    let (w, h) = (u16::try_from(width).ok()?, u16::try_from(height).ok()?);
-    if w == 0 || h == 0 || data.len() != usize::from(w) * usize::from(h) * 4 {
-        return None;
+    #[test]
+    fn invalid_rgba_dimensions_and_lengths_are_rejected() {
+        for (data, w, h) in [
+            (vec![], 0, 1),
+            (vec![0; 4], u32::from(u16::MAX) + 1, 1),
+            (vec![0; 3], 1, 1),
+        ] {
+            assert!(from_rgba(data, w, h, ImageAlphaType::AlphaPremultiplied).is_none());
+        }
     }
-    Some(brush(Pixmap::from_parts(data, w, h, PixelMetadata::new(alpha_type, true))))
-}
-
-pub fn marker() -> ImageBrush {
-    brush(Pixmap::new(1, 1))
-}
-
-pub fn lookup(id: u64) -> Option<Arc<Pixmap>> {
-    registry().lock().unwrap_or_else(|e| e.into_inner()).get(&id)?.upgrade()
 }
