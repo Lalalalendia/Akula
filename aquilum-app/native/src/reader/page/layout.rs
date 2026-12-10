@@ -55,16 +55,16 @@ fn image_item(natural: Option<(u32, u32)>, width: f64, height: f64, em: f64) -> 
 }
 
 pub fn dash_width(fcx: &mut FontContext, lcx: &mut LayoutContext<BrushIndex>, settings: &Settings) -> f32 {
-    glyph_width(fcx, lcx, "-", crate::ui::theme::editor_font(&settings.family), settings.size, settings.weight)
+    glyph_width(fcx, lcx, "-", crate::font_families::editor_font(&settings.family), settings.size, settings.weight)
 }
 
 pub fn text_layout(block: &Block, fcx: &mut FontContext, lcx: &mut LayoutContext<BrushIndex>, settings: &Settings, width: f64, dash: f32) -> Option<(Layout<BrushIndex>, Vec<(usize, char)>, f64)> {
     let Block::Text { text, spans, role, depth, indent, align, .. } = block else { return None };
-    let mono = crate::ui::theme::editor_font("iA Writer Mono");
+    let mono = crate::font_families::editor_font("iA Writer Mono");
     let x = f64::from(*depth) * f64::from(settings.size) * 1.5;
     let wrap = (width - x).max(1.0) as f32;
     let style = TextStyle {
-        font: if *role == Role::Pre { mono.clone() } else { crate::ui::theme::editor_font(&settings.family) },
+        font: if *role == Role::Pre { mono.clone() } else { crate::font_families::editor_font(&settings.family) },
         mono,
         size: font_size(*role, settings),
         weight: if matches!(role, Role::Heading(_)) { BOLD } else { settings.weight },

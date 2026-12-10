@@ -7,6 +7,7 @@ mod dates; mod docx;
 mod disk;
 mod file_ops;
 mod fling;
+mod font_families;
 mod frontmatter;
 mod i18n;
 mod images;
