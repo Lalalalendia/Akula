@@ -288,3 +288,38 @@ test('native LANG path names alone cannot authorize consumer transfer',()=>fixtu
  const h=x.commit();
  assert.match(ratchet.audit(x.cwd,baseline,h).errors.join(' '),/NEW WORKFLOW CONSUMER/);
 }));
+
+test('full file-size inventory reads committed bytes, preserves caps and is observational',()=>fixture(x=>{
+ const production='aquilum-app/core/src/old.rs';
+ const testFile='modules/c/src/regression_tests.rs';
+ x.write(production,'fn a(){}\n'.repeat(601));
+ x.write(testFile,'fn run(){}\r\n'.repeat(1001));
+ x.write('modules/c/src/at_cap.rs','fn a(){}\n'.repeat(600));
+ x.write('modules/c/tests/at_cap.rs','fn a(){}\n'.repeat(1000));
+ x.write('modules/c/src/generated/excluded.rs','fn a(){}\n'.repeat(1200));
+ const head=x.commit();
+ x.write(production,'fn changed(){}\n');
+ const inv=ratchet.sizeInventory(x.cwd,head);
+ assert.deepEqual(inv.totals,{
+   production:{files:2,lines:1201,aboveWarning:2,aboveCap:1},
+   test:{files:2,lines:2001,aboveWarning:2,aboveCap:1}
+ });
+ assert.deepEqual(inv.oversized,[
+   {file:production,kind:'production',lines:601,max:600},
+   {file:testFile,kind:'test',lines:1001,max:1000}
+ ]);
+ const report=ratchet.renderSizeInventory(inv);
+ assert.match(report,/production \| 2 \| 1201 \| 2 \| 1 \| 400 \/ 600/);
+ assert.match(report,/test \| 2 \| 2001 \| 2 \| 1 \| 800 \/ 1000/);
+ assert.match(report,/Existing over-cap files are inventory findings/);
+ assert.deepEqual(ratchet.audit(x.cwd,head,head).errors,[]);
+}));
+test('full file-size inventory sorts by excess and then path',()=>fixture(x=>{
+ x.write('modules/a/src/short.rs','//\n'.repeat(602));
+ x.write('modules/a/src/larger.rs','//\n'.repeat(850));
+ x.write('modules/a/src/large_tests.rs','//\n'.repeat(1003));
+ const inv=ratchet.sizeInventory(x.cwd,x.commit());
+ assert.deepEqual(inv.oversized.map(r=>r.file),[
+   'modules/a/src/larger.rs','modules/a/src/large_tests.rs','modules/a/src/short.rs'
+ ]);
+}));
