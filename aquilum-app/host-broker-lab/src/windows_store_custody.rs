@@ -301,6 +301,17 @@ fn strict_protected_acl(
     {
         return Err(refuse("host policy DACL inherits mutable ancestor policy"));
     }
+    validate_write_aces(dacl, system, admins, broker)
+}
+
+// Called only with a DACL borrowed from the live OwnedDescriptor in
+// strict_protected_acl. The descriptor must remain allocated through the scan.
+fn validate_write_aces(
+    dacl: Handle,
+    system: Handle,
+    admins: Handle,
+    broker: Handle,
+) -> io::Result<()> {
     let mut info = AclSizeInfo::default();
     if unsafe {
         GetAclInformation(
@@ -317,29 +328,11 @@ fn strict_protected_acl(
     let mut broker_write = false;
     let mut system_write = false;
     for n in 0..info.ace_count {
-        let mut ptr_ace = ptr::null_mut();
-        if unsafe { GetAce(dacl, n, &mut ptr_ace) } == 0 || ptr_ace.is_null() {
-            return Err(refuse("invalid ACE pointer"));
-        }
-        let header = unsafe { &*(ptr_ace.cast::<AceHeader>()) };
-        if header.kind != ACCESS_ALLOWED_ACE_TYPE && header.kind != ACCESS_DENIED_ACE_TYPE {
-            return Err(refuse("unrecognized or conditional host policy ACE"));
-        }
-        if header.size < 16 {
-            return Err(refuse("short host policy ACE"));
-        }
-        let raw = ptr_ace.cast::<u8>();
-        let mask = unsafe { *(raw.add(4).cast::<u32>()) };
-        let who = unsafe { raw.add(8).cast::<c_void>() };
-        if unsafe { IsValidSid(who) } == 0
-            || unsafe { GetLengthSid(who) } as usize > header.size as usize - 8
-        {
-            return Err(refuse("malformed host policy access SID"));
-        }
-        if header.kind == ACCESS_ALLOWED_ACE_TYPE && mask & NAMESPACE_WRITE != 0 {
+        let (kind, flags, mask, who) = read_access_ace(dacl, n)?;
+        if kind == ACCESS_ALLOWED_ACE_TYPE && mask & NAMESPACE_WRITE != 0 {
             // An INHERIT_ONLY ACE is not effective for this handle.
             // Untrusted inherited write ACEs still cause refusal.
-            if header.flags & INHERIT_ONLY_ACE == 0 {
+            if flags & INHERIT_ONLY_ACE == 0 {
                 if sid_equal(who, broker) {
                     broker_write = true;
                 }
@@ -358,6 +351,29 @@ fn strict_protected_acl(
         ));
     }
     Ok(())
+}
+
+fn read_access_ace(dacl: Handle, n: u32) -> io::Result<(u8, u8, u32, Handle)> {
+    let mut ptr_ace = ptr::null_mut();
+    if unsafe { GetAce(dacl, n, &mut ptr_ace) } == 0 || ptr_ace.is_null() {
+        return Err(refuse("invalid ACE pointer"));
+    }
+    let header = unsafe { &*(ptr_ace.cast::<AceHeader>()) };
+    if header.kind != ACCESS_ALLOWED_ACE_TYPE && header.kind != ACCESS_DENIED_ACE_TYPE {
+        return Err(refuse("unrecognized or conditional host policy ACE"));
+    }
+    if header.size < 16 {
+        return Err(refuse("short host policy ACE"));
+    }
+    let raw = ptr_ace.cast::<u8>();
+    let mask = unsafe { *(raw.add(4).cast::<u32>()) };
+    let who = unsafe { raw.add(8).cast::<c_void>() };
+    if unsafe { IsValidSid(who) } == 0
+        || unsafe { GetLengthSid(who) } as usize > header.size as usize - 8
+    {
+        return Err(refuse("malformed host policy access SID"));
+    }
+    Ok((header.kind, header.flags, mask, who))
 }
 
 /// Owned opened-handle witness, never a proof of policy content or a permit.

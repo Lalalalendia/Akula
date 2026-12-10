@@ -103,39 +103,13 @@ pub(super) fn preview_with_scope<T: PreviewTransport>(
     if input.install_id.is_nil() { return Err(B0Error::InvalidTarget); }
     if cancelled() { return Err(B0Error::Cancelled); }
 
-    let key = transport.handshake_public_key(&input.target)?;
-    // A huge peer-supplied blob must not be retained/hashed without bounds.
-    if key.len() < 16 || key.len() > 16 * 1024 {
-        return Err(B0Error::KeyUnavailable);
-    }
-    let observed = digest::digest(&digest::SHA256, &key);
-    if constant_time::verify_slices_are_equal(
-        observed.as_ref(), &input.target.trusted_key_sha256
-    ).is_err() {
-        return Err(B0Error::HostKeyMismatch);
-    }
+    verify_host_key(input, transport)?;
     if cancelled() { return Err(B0Error::Cancelled); }
 
     let facts = transport.inspect_host()?;
     if cancelled() { return Err(B0Error::Cancelled); }
 
-    match facts.os {
-        SupportedOs::Debian | SupportedOs::Ubuntu => {}
-        SupportedOs::Other => return Err(B0Error::UnsupportedOs),
-    }
-    if facts.arch != MachineArch::X86_64 {
-        return Err(B0Error::UnsupportedArchitecture);
-    }
-    if !facts.has_systemd { return Err(B0Error::MissingSystemd); }
-    // Legacy v1 required an arbitrary sudo listing. Node v2 is a *read-only*
-    // inventory and must not claim that sudo listing is install authority.
-    // A clean VPS without sudo can still be inventoried as Needs Admin.
-    if !node_v2 && !facts.has_sudo_rights { return Err(B0Error::MissingPrivilege); }
-    if facts.cpu_count == 0 || facts.ram_mib < MIN_RAM_MIB
-        || facts.free_disk_mib < MIN_FREE_DISK_MIB
-    {
-        return Err(B0Error::InsufficientResources);
-    }
+    validate_host_facts(&facts, node_v2)?;
 
     // Returning a plan has NO side effects, even after all checks succeeded.
     // B1 must use a separate, explicitly user-approved transaction type.
@@ -156,6 +130,46 @@ pub(super) fn preview_with_scope<T: PreviewTransport>(
     };
     plan.plan_blake3 = plan.computed_digest();
     Ok(plan)
+}
+
+fn verify_host_key<T: PreviewTransport>(
+    input: &B0Input,
+    transport: &mut T,
+) -> Result<(), B0Error> {
+    let key = transport.handshake_public_key(&input.target)?;
+    // A huge peer-supplied blob must not be retained/hashed without bounds.
+    if key.len() < 16 || key.len() > 16 * 1024 {
+        return Err(B0Error::KeyUnavailable);
+    }
+    let observed = digest::digest(&digest::SHA256, &key);
+    if constant_time::verify_slices_are_equal(
+        observed.as_ref(), &input.target.trusted_key_sha256
+    ).is_err() {
+        return Err(B0Error::HostKeyMismatch);
+    }
+    Ok(())
+}
+
+fn validate_host_facts(facts: &ReadOnlyHostFacts, node_v2: bool) -> Result<(), B0Error> {
+    match facts.os {
+        SupportedOs::Debian | SupportedOs::Ubuntu => {}
+        SupportedOs::Other => return Err(B0Error::UnsupportedOs),
+    }
+    if facts.arch != MachineArch::X86_64 {
+        return Err(B0Error::UnsupportedArchitecture);
+    }
+    if !facts.has_systemd { return Err(B0Error::MissingSystemd); }
+    // Legacy v1 required an arbitrary sudo listing. Node v2 is a *read-only*
+    // inventory and must not claim that sudo listing is install authority.
+    // A clean VPS without sudo can still be inventoried as Needs Admin.
+    if !node_v2 && !facts.has_sudo_rights { return Err(B0Error::MissingPrivilege); }
+    if facts.cpu_count == 0 || facts.ram_mib < MIN_RAM_MIB
+        || facts.free_disk_mib < MIN_FREE_DISK_MIB
+    {
+        return Err(B0Error::InsufficientResources);
+    }
+
+    Ok(())
 }
 
 /// Node-V1's actual public listener is UDP 43871, NOT loopback-only.
