@@ -19,6 +19,7 @@ use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 mod file_command_error;
 mod file_mutation_interlock;
+mod task_failure;
 mod ui_state_error;
 pub(crate) use file_mutation_interlock::{FileMutationGuard, FileMutationInterlock};
 
@@ -85,12 +86,6 @@ impl<F: Fn(CoreEvent) + Send + Sync> EventSink for F {
 /// A background task of the host died before finishing (panic or shutdown).
 #[derive(Debug)]
 pub struct TaskFailed(pub String);
-
-impl std::fmt::Display for TaskFailed {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
 
 /// Every service of the app, wired together, with no knowledge of the UI that hosts it.
 pub struct Core {
