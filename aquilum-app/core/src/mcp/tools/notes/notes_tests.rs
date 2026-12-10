@@ -148,4 +148,3 @@
         assert!(!root.join("Moved").exists());
         assert_eq!(fs::read(&old_note).unwrap(), b"untouched original");
     }
-

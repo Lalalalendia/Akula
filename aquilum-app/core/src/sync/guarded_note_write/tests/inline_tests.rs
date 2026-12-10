@@ -296,4 +296,3 @@
         assert_eq!(fs::read(&note).unwrap(), b"protected original");
         assert_eq!(fs::read(&other_note).unwrap(), b"protected original");
     }
-
