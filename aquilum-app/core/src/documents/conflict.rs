@@ -1,4 +1,4 @@
-use crate::search::note_date::to_civil_at;
+use crate::civil_date::to_civil_at;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConflictCause {

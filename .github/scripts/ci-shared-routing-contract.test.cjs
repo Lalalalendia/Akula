@@ -670,6 +670,7 @@ test('Reserved S3 OS acceptance preserves direct and required owners including e
   assert.match(body,/os: \[ubuntu-24\.04, windows-latest\]/,'both OS proof lanes retained');
   assert.match(body,/^  cancel-in-progress: true$/m,'keep original cancellation policy');
   const expected=[
+  "aquilum-app/core/src/path_resolution.rs",
   "aquilum-app/core/src/sync/s3_reserved_replace*.rs",
   "aquilum-app/core/src/sync/guarded_note_write.rs",
   "aquilum-app/core/src/sync/guarded_note_write/tests/**",
@@ -689,7 +690,7 @@ test('Reserved S3 OS acceptance preserves direct and required owners including e
   "docs/sync/p0g2-held-s3-editor-reservation.md",
   "docs/sync/p0g3a-single-filegate-prewrite.md"
 ];
-  assert.equal(expected.length,18,'original 15 direct owners plus three extracted modules or test files');
+  assert.equal(expected.length,19,'previous 18 owners plus shared path identity');
   assert.equal(expected.filter(p=>p.includes('*')).length,3,'all three glob owners preserved');
   assert.deepEqual(parse(body),{t:'paths',p:expected});
   assert.deepEqual(owned.OWNED_SUITES.owned_s3_reservation,expected,

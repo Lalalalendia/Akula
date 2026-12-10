@@ -2,7 +2,7 @@ use super::io::HubIo;
 use super::session::{DocumentSession, LoggedChange, Pull, SessionError, SYSTEM_CLIENT};
 use super::store::{DocumentStore, GuardedParticipant};
 use crate::history::Source;
-use crate::search::paths::{canonical_path, identity};
+use crate::path_resolution::{canonical_path, identity};
 use super::resolve::SyncPoint;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

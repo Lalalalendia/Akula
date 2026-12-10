@@ -298,6 +298,7 @@ const OWNED_SUITES=Object.freeze({
     ".github/workflows/sync-pinned-read.yml"
   ],
   "owned_s3_reservation": [
+    "aquilum-app/core/src/path_resolution.rs",
     "aquilum-app/core/src/sync/s3_reserved_replace*.rs",
     "aquilum-app/core/src/sync/guarded_note_write.rs",
     "aquilum-app/core/src/sync/guarded_note_write/tests/**",
