@@ -5,9 +5,9 @@ use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 
-pub fn hash_bytes(bytes: &[u8]) -> String {
-    blake3::hash(bytes).to_hex().to_string()
-}
+pub use crate::text::document_bytes::{
+    hash_bytes, normalize_line_endings, normalize_line_endings_in_place, read_text, text_from_bytes,
+};
 
 const HASH_CHUNK: usize = 64 << 10;
 
@@ -32,37 +32,6 @@ fn read_hash_if_exists(path: &Path) -> Result<Option<String>, FileCommandError> 
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
-}
-
-pub fn normalize_line_endings_in_place(bytes: &mut [u8]) -> usize {
-    let Some(mut read) = memchr::memchr(b'\r', bytes) else {
-        return bytes.len();
-    };
-    let mut write = read;
-    while read < bytes.len() {
-        bytes[write] = b'\n';
-        write += 1;
-        read += 1 + usize::from(bytes.get(read + 1) == Some(&b'\n'));
-        let next = memchr::memchr(b'\r', &bytes[read..]).map_or(bytes.len(), |at| read + at);
-        bytes.copy_within(read..next, write);
-        write += next - read;
-        read = next;
-    }
-    write
-}
-
-pub fn text_from_bytes(mut bytes: Vec<u8>) -> std::io::Result<String> {
-    let kept = normalize_line_endings_in_place(&mut bytes);
-    bytes.truncate(kept);
-    String::from_utf8(bytes).map_err(|error| std::io::Error::new(ErrorKind::InvalidData, error))
-}
-
-pub fn normalize_line_endings(content: String) -> String {
-    text_from_bytes(content.into_bytes()).expect("line endings are ASCII, so the text stays UTF-8")
-}
-
-pub fn read_text(path: &Path) -> std::io::Result<String> {
-    text_from_bytes(fs::read(path)?)
 }
 
 pub(crate) fn snapshot_of(bytes: Vec<u8>) -> Result<FileSnapshot, FileCommandError> {

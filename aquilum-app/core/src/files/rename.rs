@@ -3,14 +3,8 @@ use super::entries::rename_file_impl;
 use super::error::FileCommandError;
 use super::models::FileRenameResult;
 pub use crate::app_core::rename_with_links;
+pub use crate::text::link_rewrite::LinkRewrite;
 use std::path::{Path, PathBuf};
-
-pub struct LinkRewrite {
-    pub path: PathBuf,
-    pub original: String,
-    pub original_hash: String,
-    pub content: String,
-}
 
 pub struct Renamed {
     pub result: FileRenameResult,

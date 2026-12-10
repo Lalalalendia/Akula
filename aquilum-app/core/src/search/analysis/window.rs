@@ -1,4 +1,4 @@
-use crate::files::document::text_from_bytes;
+use crate::text::document_bytes::text_from_bytes;
 use std::io::Read;
 use std::path::Path;
 

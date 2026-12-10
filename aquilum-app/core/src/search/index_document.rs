@@ -51,7 +51,7 @@ pub fn probe(
 }
 
 pub fn prepare_file(path: PathBuf, fingerprint: Fingerprint) -> Option<PreparedFile> {
-    let body = crate::files::document::read_text(&path).ok()?;
+    let body = crate::text::document_bytes::read_text(&path).ok()?;
     let content_hash = *blake3::hash(body.as_bytes()).as_bytes();
     Some(PreparedFile {
         path,
