@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, Weak};
 #[cfg(feature = "host-custody")]
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+mod file_command_error;
 mod file_mutation_interlock;
 pub(crate) use file_mutation_interlock::{FileMutationGuard, FileMutationInterlock};
 
