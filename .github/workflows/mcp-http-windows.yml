@@ -5,10 +5,14 @@ on:
     branches: [main]
     paths:
       - 'aquilum-app/core/src/mcp/server.rs'
+      - 'aquilum-app/core/src/mcp/server_admission_tests.rs'
+      - 'aquilum-app/core/src/mcp/server_transport_tests.rs'
       - 'aquilum-app/core/src/mcp/http/**'
       - 'aquilum-app/core/src/mcp/tools/authority_inventory.rs'
       - 'aquilum-app/core/src/mcp/agent_principals.rs'
+      - 'aquilum-app/core/src/mcp/agent_principals_tests.rs'
       - 'aquilum-app/core/src/mcp/agent_vault_grants.rs'
+      - 'aquilum-app/core/src/mcp/agent_vault_grants_tests.rs'
       - 'aquilum-app/core/src/mcp/agent_scoped_read.rs'
       - 'aquilum-app/core/src/mcp/agent_disclosure_epoch_lab.rs'
       - 'aquilum-app/core/src/sync/pinned_read.rs'
