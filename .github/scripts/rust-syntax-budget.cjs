@@ -2,7 +2,7 @@
 const {execFileSync,spawnSync}=require('node:child_process');
 const fs=require('node:fs');
 const path=require('node:path');
-const {sizeKind}=require('./ci-file-ratchet.cjs');
+const {sizeKind,sizeInventory,renderSizeInventory}=require('./ci-file-ratchet.cjs');
 
 const TOOL='.github/tools/rust-syntax-budget/';
 const SCRIPT='.github/scripts/rust-syntax-budget.cjs';
@@ -72,6 +72,11 @@ function run(base,head,summary,forceInventory=false){
   const result=spawnSync('cargo',['+stable','run','--quiet','--locked','--manifest-path',MANIFEST,
    '--',base,head,scan.mode],{input,encoding:'utf8',stdio:['pipe','pipe','inherit'],maxBuffer:8*1024*1024});
   publishReport(result,summary);
+ }
+ if(inventory){
+  const report=renderSizeInventory(sizeInventory(process.cwd(),head));
+  process.stdout.write(report);
+  if(summary)fs.appendFileSync(summary,'\n'+report+'\n');
  }
 }
 if(require.main===module){

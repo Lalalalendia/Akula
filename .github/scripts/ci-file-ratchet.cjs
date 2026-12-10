@@ -159,6 +159,44 @@ function audit(cwd,base,head){
  }
  return {errors,warnings,workflowChanges:workflowChanges.length,changed:ch.length};
 }
+// Observational only: use the same path classifier, physical line metric and
+ // configured limits as the delta ratchet. Read committed blobs, not worktree.
+function sizeInventory(cwd,head){
+ const files=g(cwd,'ls-tree','-r','--name-only','-z',head).split('\0').filter(Boolean);
+ const totals={production:{files:0,lines:0,aboveWarning:0,aboveCap:0},test:{files:0,lines:0,aboveWarning:0,aboveCap:0}};
+ const oversized=[];
+ for(const file of files){
+   const kind=sizeKind(file);
+   if(!kind)continue;
+   const body=show(cwd,head,file);
+   if(body===null)throw Error('Missing inventory source '+file);
+   const lines=metrics(body).lines;
+   const {warn,max}=SIZE_LIMITS[kind];
+   const row=totals[kind];
+   row.files++;row.lines+=lines;
+   if(lines>warn)row.aboveWarning++;
+   if(lines>max){row.aboveCap++;oversized.push({file,kind,lines,max})}
+ }
+ oversized.sort((a,b)=>(b.lines-b.max)-(a.lines-a.max)|| (a.file<b.file?-1:a.file>b.file?1:0));
+ return {totals,oversized};
+}
+function renderSizeInventory(result){
+ const lines=[
+   '## Rust file size inventory (observational)',
+   '',
+   '| Kind | Files | Lines | Above warning | Above cap | Warning / cap |',
+   '| --- | ---: | ---: | ---: | ---: | ---: |'
+ ];
+ for(const kind of ['production','test']){
+   const row=result.totals[kind],{warn,max}=SIZE_LIMITS[kind];
+   lines.push('| '+[kind,row.files,row.lines,row.aboveWarning,row.aboveCap,warn+' / '+max].join(' | ')+' |');
+ }
+ lines.push('','| File | Kind | Lines | Cap | Excess |','| --- | --- | ---: | ---: | ---: |');
+ for(const row of result.oversized)lines.push('| '+[row.file.replaceAll('|','\\|'),row.kind,row.lines,row.max,row.lines-row.max].join(' | ')+' |');
+ lines.push('','Existing over-cap files are inventory findings, not new delta violations.');
+ return lines.join('\n')+'\n';
+}
+
 if(require.main===module){
  try{
    const args=Object.fromEntries(process.argv.slice(2).map(x=>x.replace(/^--/,'').split('=')));
@@ -169,4 +207,4 @@ if(require.main===module){
    if(r.errors.length)process.exitCode=1;
  }catch(e){console.error(e.message);process.exitCode=1}
 }
-module.exports={parse,matches,audit,source,sizeKind,sizeDecision,approvedNativeConsumerTransfer};
+module.exports={parse,matches,audit,source,sizeKind,sizeDecision,approvedNativeConsumerTransfer,sizeInventory,renderSizeInventory};
