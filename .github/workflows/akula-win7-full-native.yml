@@ -48,8 +48,9 @@ jobs:
           path: _shiva-preview
           persist-credentials: false
       # Known-good Win7 build: run 46512013464, rustc 2be539647 (2026-11-29).
-      # Keep the same dated compiler for both build-std invocations; floating
-      # nightly 3839a756d failed to link crc-fast's __fastfail reference.
+      # Keep the same dated compiler for all Win7 build-std invocations,
+      # including scripts/check-win7-music-host.ps1. Floating nightly
+      # 3839a756d failed to link crc-fast's __fastfail reference.
       - uses: dtolnay/rust-toolchain@nightly
         with:
           toolchain: nightly-2026-11-30

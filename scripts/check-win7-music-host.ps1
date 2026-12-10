@@ -18,10 +18,10 @@ $features = 'installed,s3-pair-beta,music-control-preview'
 $env:RUSTFLAGS = '--cfg windows_slim_errors -C target-feature=+crt-static'
 $env:CARGO_INCREMENTAL = '0'
 $env:CARGO_TARGET_DIR = Join-Path $root '.artifacts/cargo-native'
-$graph = & cargo +nightly tree --locked --manifest-path aquilum-app/Cargo.toml -p aquilum-native --target $target --features $features --edges normal --prefix none
+$graph = & cargo +nightly-2026-11-30 tree --locked --manifest-path aquilum-app/Cargo.toml -p aquilum-native --target $target --features $features --edges normal --prefix none
 if ($LASTEXITCODE -ne 0 -or $graph -match '^akula-music-wasapi-lab ') { throw 'Legacy host graph is not WASAPI-free' }
 $graph | Set-Content -LiteralPath (Join-Path $out 'host-normal-graph.txt')
-& cargo +nightly build --manifest-path aquilum-app/Cargo.toml --release --locked -p aquilum-native --features $features --target $target -Z build-std=std,panic_abort *> (Join-Path $out 'build.log')
+& cargo +nightly-2026-11-30 build --manifest-path aquilum-app/Cargo.toml --release --locked -p aquilum-native --features $features --target $target -Z build-std=std,panic_abort *> (Join-Path $out 'build.log')
 $code = $LASTEXITCODE
 Get-Content -LiteralPath (Join-Path $out 'build.log') -Tail 35 | Write-Host
 if ($code -ne 0) { throw "Win7 music-enabled host build failed: $code" }
