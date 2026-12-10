@@ -19,6 +19,7 @@ use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 mod file_command_error;
 mod file_mutation_interlock;
+mod ui_state_error;
 pub(crate) use file_mutation_interlock::{FileMutationGuard, FileMutationInterlock};
 
 // Conservatively serialize Core-managed mutations and protected original

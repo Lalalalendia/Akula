@@ -2,7 +2,7 @@ use super::database::UiStateDatabase;
 use super::error::UiStateError;
 use super::models::{KnownWorkspace, LoadedSession, OpenSessionInput, SaveStateBatchInput};
 use super::validation::{validate_batch, validate_open_session};
-use crate::search::paths::canonical_path;
+use crate::path_resolution::canonical_path;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;

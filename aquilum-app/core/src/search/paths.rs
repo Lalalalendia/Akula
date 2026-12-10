@@ -1,4 +1,6 @@
 use super::error::SearchError;
+use crate::path_resolution::normalize_extended_prefix;
+pub use crate::path_resolution::canonical_path;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -60,28 +62,6 @@ pub fn strip_markdown_extension(value: &str) -> &str {
                 .is_some_and(|end| end.eq_ignore_ascii_case(".md"))
         })
         .unwrap_or(value)
-}
-
-pub fn canonical_path(path: &Path) -> PathBuf {
-    let resolved = fs::canonicalize(path).or_else(|error| match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => fs::canonicalize(parent).map(|parent| parent.join(name)),
-        _ => Err(error),
-    });
-    normalize_extended_prefix(resolved.unwrap_or_else(|_| path.to_path_buf()))
-}
-
-fn normalize_extended_prefix(path: PathBuf) -> PathBuf {
-    #[cfg(windows)]
-    {
-        let value = path.to_string_lossy();
-        if let Some(path) = value.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{path}"));
-        }
-        if let Some(path) = value.strip_prefix(r"\\?\") {
-            return PathBuf::from(path);
-        }
-    }
-    path
 }
 
 // Only reserved application/system entries are hidden. Other dot folders are user data.
