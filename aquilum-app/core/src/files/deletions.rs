@@ -1,4 +1,4 @@
-use crate::search::paths::slash_path;
+use crate::path_resolution::slash_path;
 use super::error::FileCommandError;
 use super::trash::{original_path, trash_path, trashed_notes};
 use serde::Serialize;

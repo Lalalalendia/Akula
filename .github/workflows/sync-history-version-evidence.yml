@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'aquilum-app/core/src/history/service.rs'
+      - 'aquilum-app/core/src/path_resolution/identity_ops.rs'
       - 'aquilum-app/core/src/history/service/access.rs'
       - 'aquilum-app/core/src/history/service/relocation.rs'
       - 'aquilum-app/core/src/history/service/save.rs'

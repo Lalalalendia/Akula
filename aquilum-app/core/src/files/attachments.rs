@@ -1,4 +1,4 @@
-use crate::search::paths::{is_visible_entry, slash_path};
+use crate::path_resolution::{is_visible_entry, slash_path};
 use notify::event::ModifyKind;
 use notify::{Event, EventKind};
 use std::collections::HashMap;

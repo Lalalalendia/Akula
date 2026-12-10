@@ -1,6 +1,12 @@
-//! Shared path canonicalization for persistence and search; not a sandbox check.
+//! Shared path canonicalization and identity for persistence and search; not a sandbox check.
 use std::fs;
 use std::path::{Path, PathBuf};
+mod classification;
+mod identity_ops;
+pub use self::classification::{
+    is_hidden, is_hidden_name, is_markdown, is_note, is_plain_text, is_visible_entry,
+};
+pub use self::identity_ops::{identity, same_path, slash_path, strip_root};
 
 pub fn canonical_path(path: &Path) -> PathBuf {
     let resolved = fs::canonicalize(path).or_else(|error| match (path.parent(), path.file_name()) {

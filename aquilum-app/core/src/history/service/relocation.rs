@@ -1,7 +1,7 @@
 //! History relocation under the existing process and service locks.
 use super::*;
 use crate::files::relocate::{move_folder, remove_empty_ancestors, Placement};
-use crate::search::paths::same_path;
+use crate::path_resolution::same_path;
 
 impl HistoryService {
     /// Legacy void API; use try_* in File Gate to report history failures

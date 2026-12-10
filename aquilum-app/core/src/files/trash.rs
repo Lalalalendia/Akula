@@ -1,10 +1,10 @@
-use crate::search::paths::slash_path;
+use crate::path_resolution::slash_path;
 use super::error::FileCommandError;
 use super::relocate::{
     relocate, remove_empty_ancestors, remove_empty_folders, remove_files, Placement, Relocated,
 };
 use crate::history::AQUILUM_FOLDER;
-use crate::search::paths::canonical_path;
+use crate::path_resolution::canonical_path;
 use serde::Serialize;
 use std::fs;
 use std::path::{Component, Path, PathBuf};

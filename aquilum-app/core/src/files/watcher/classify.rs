@@ -1,5 +1,5 @@
 use super::batch::{WatchBatch, WatchScope};
-use crate::search::paths::{is_hidden, is_markdown, is_plain_text};
+use crate::path_resolution::{is_hidden, is_markdown, is_plain_text};
 use notify::event::{ModifyKind, RemoveKind};
 use notify::{Event, EventKind};
 use std::path::Path;
