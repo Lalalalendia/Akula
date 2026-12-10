@@ -1,0 +1,72 @@
+name: ARCH-DEBT-65 full architecture inventory (read-only lab)
+on:
+  push:
+    branches: ['audit/arch-debt-65-coupling-20261210']
+    paths: ['.github/workflows/arch-debt-65-inventory-lab.yml']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TARGET_SHA: '4f2dd7b5b4b9c2a1bfe51c91dfb2c80628d1d4e8'
+      TARGET_TREE: '94af1730a46515e297bcd698f88ad656edbf6bd2'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin the audited candidate tree, not the lab commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$TARGET_SHA" HEAD
+          git checkout --detach "$TARGET_SHA"
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TARGET_TREE"
+          mkdir -p "$RUNNER_TEMP/arch-debt-inventory"
+          printf '%s\n%s\n' "$TARGET_SHA" "$TARGET_TREE" > "$RUNNER_TEMP/arch-debt-inventory/revision.txt"
+      - name: Full Rust function AST, coupling and file-size inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .github/scripts/rust-syntax-budget.cjs --base="$TARGET_SHA" --head="$TARGET_SHA" --all --summary="$GITHUB_STEP_SUMMARY" | tee "$RUNNER_TEMP/arch-debt-inventory/rust-inventory.md"
+      - name: Absolute workflow-consumer fan-out using the existing ratchet
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const {execFileSync}=require('node:child_process');
+          const {source,parse,matches}=require('./.github/scripts/ci-file-ratchet.cjs');
+          const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:64000000});
+          const target=process.env.TARGET_SHA;
+          const all=git('ls-tree','-r','--name-only','-z',target).split('\0').filter(Boolean);
+          const src=all.filter(source);
+          const workflows=all.filter(p=>p.startsWith('.github/workflows/')&&/\.ya?ml$/.test(p));
+          const policies=workflows.map(file=>({file,policy:parse(git('show',target+':'+file))}));
+          const rows=src.map(file=>({file,consumers:policies.filter(x=>matches(x.policy,file)).map(x=>x.file)}));
+          const hist={};
+          for(const row of rows)hist[row.consumers.length]=(hist[row.consumers.length]||0)+1;
+          const above=rows.filter(x=>x.consumers.length>6).sort((a,b)=>b.consumers.length-a.consumers.length||a.file.localeCompare(b.file));
+          const globals=policies.filter(x=>x.policy.t==='global').map(x=>x.file);
+          const noPR=policies.filter(x=>x.policy.t==='none').map(x=>x.file);
+          const byWorkflow=policies.map(x=>({file:x.file,kind:x.policy.t,matched:rows.filter(r=>r.consumers.includes(x.file)).length}));
+          const report={target,sourceFiles:src.length,workflowFiles:workflows.length,globalPRWorkflows:globals,withoutDirectPR:noPR,distribution:hist,aboveSix:above,rows,byWorkflow};
+          const dir=path.join(process.env.RUNNER_TEMP,'arch-debt-inventory');
+          fs.writeFileSync(path.join(dir,'workflow-fanout.json'),JSON.stringify(report,null,2)+'\n');
+          const md=['## Absolute direct workflow-consumer fan-out','', 'Candidate: '+target, 'Sources: '+src.length+'; workflows: '+workflows.length+'; global PR workflows (excluded by existing ratchet): '+globals.length+'; workflows without direct PR: '+noPR.length+'.','Existing paths above six direct consumers: '+above.length+' (observational backlog, not delta failures).','','| Direct workflow consumers | Files |','| ---: | ---: |',...Object.entries(hist).sort((a,b)=>Number(a[0])-Number(b[0])).map(([k,v])=>'| '+k+' | '+v+' |'),'','| Source path | Direct consumers |','| --- | ---: |',...above.map(r=>'| '+r.file.replaceAll('|','\\|')+' | '+r.consumers.length+' |'),'','Counts use the repository parser and source classifier. They do not measure actual job executions or reusable workflow call graphs. Full consumer lists are in workflow-fanout.json.',''].join('\n');
+          fs.writeFileSync(path.join(dir,'workflow-fanout.md'),md);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,md);
+          console.log(md);
+          NODE
+      - name: Upload diagnostic reports only
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: arch-debt-65-inventory-${{ env.TARGET_SHA }}
+          path: ${{ runner.temp }}/arch-debt-inventory/
+          retention-days: 7
+          if-no-files-found: error
