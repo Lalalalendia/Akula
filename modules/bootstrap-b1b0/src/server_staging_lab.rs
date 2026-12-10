@@ -227,7 +227,22 @@ impl PrivateStagingLab {
             });
         }
 
-        let mut staged = self.create_entry(&pending)?;
+        let receipt = self.publish_package(&pending, &package, verified, source)?;
+        self.publish_journal(id, approval, &receipt, &journal_pending, &journal)?;
+        Ok(StageReceipt {
+            install_id: id, approved_plan_digest: approval,
+            verified_package: receipt, idempotent_replay: false,
+        })
+    }
+
+    fn publish_package<R: Read>(
+        &self,
+        pending: &str,
+        package: &str,
+        verified: &VerifiedRelease,
+        source: &mut R,
+    ) -> Result<VerifiedPackageReceipt, StageError> {
+        let mut staged = self.create_entry(pending)?;
         let expected_len = verified.manifest().package_size;
         // Read at most signed length + one byte, so unbounded input is refused.
         let copied = io::copy(
@@ -243,7 +258,7 @@ impl PrivateStagingLab {
         staged.set_permissions(Permissions::from_mode(0o400))?;
         staged.sync_all()?;
         fs::renameat_with(
-            &self.dir, pending.as_str(), &self.dir, package.as_str(),
+            &self.dir, pending, &self.dir, package,
             fs::RenameFlags::NOREPLACE,
         ).map_err(os_error)?;
         self.dir.sync_all()?;
@@ -251,24 +266,32 @@ impl PrivateStagingLab {
 
         // Reopen by the pinned directory fd and rehash before persisting the
         // inert journal. Do not create an activation authority here.
-        let readback = self.verify_staged(&package, verified)?;
+        let readback = self.verify_staged(package, verified)?;
         if receipt != readback {
             return Err(StageError::UnsafeArtifact);
         }
 
-        let record = journal_bytes(id, approval, &receipt);
-        let mut txn = self.create_entry(&journal_pending)?;
+        Ok(receipt)
+    }
+
+    fn publish_journal(
+        &self,
+        id: InstallId,
+        approval: ApprovedPlanDigest,
+        receipt: &VerifiedPackageReceipt,
+        journal_pending: &str,
+        journal: &str,
+    ) -> Result<(), StageError> {
+        let record = journal_bytes(id, approval, receipt);
+        let mut txn = self.create_entry(journal_pending)?;
         txn.write_all(&record)?;
         txn.sync_all()?;
         fs::renameat_with(
-            &self.dir, journal_pending.as_str(), &self.dir, journal.as_str(),
+            &self.dir, journal_pending, &self.dir, journal,
             fs::RenameFlags::NOREPLACE,
         ).map_err(os_error)?;
         self.dir.sync_all()?;
-        Ok(StageReceipt {
-            install_id: id, approved_plan_digest: approval,
-            verified_package: receipt, idempotent_replay: false,
-        })
+        Ok(())
     }
 
     /// Stage a B1a-authenticated release in a *private disposable laboratory*.

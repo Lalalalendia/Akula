@@ -130,30 +130,35 @@ pub(super) fn read_log(file: &mut File, expected_anchor: [u8; 16]) -> Result<Sta
     }
     let mut state = State::default();
     for record in bytes[HEADER..].chunks_exact(RECORD) {
-        let next = state.sequence.checked_add(1).ok_or(Hold::CorruptOrTorn)?;
-        let sequence = little_u64(&record[0..8]);
-        let replica: [u8; 16] = record[8..24].try_into().unwrap();
-        let expected_floor = little_u64(&record[24..32]);
-        let new_floor = little_u64(&record[32..40]);
-        let previous = little_u32(&record[40..44]);
-        let checksum = little_u32(&record[60..64]);
-        let floor = state.floors.get(&replica).copied().unwrap_or(0);
-        if sequence != next
-            || replica == [0; 16]
-            || expected_floor != floor
-            || new_floor != floor.checked_add(1).ok_or(Hold::CorruptOrTorn)?
-            || previous != state.previous_crc
-            || record[44] != 1
-            || record[45..60] != [0u8; 15]
-            || crc32(&record[0..60]) != checksum
-        {
-            return Err(Hold::CorruptOrTorn);
-        }
-        state.sequence = sequence;
-        state.previous_crc = checksum;
-        state.floors.insert(replica, new_floor);
+        apply_record(&mut state, record)?;
     }
     Ok(state)
+}
+
+fn apply_record(state: &mut State, record: &[u8]) -> Result<(), Hold> {
+    let next = state.sequence.checked_add(1).ok_or(Hold::CorruptOrTorn)?;
+    let sequence = little_u64(&record[0..8]);
+    let replica: [u8; 16] = record[8..24].try_into().unwrap();
+    let expected_floor = little_u64(&record[24..32]);
+    let new_floor = little_u64(&record[32..40]);
+    let previous = little_u32(&record[40..44]);
+    let checksum = little_u32(&record[60..64]);
+    let floor = state.floors.get(&replica).copied().unwrap_or(0);
+    if sequence != next
+        || replica == [0; 16]
+        || expected_floor != floor
+        || new_floor != floor.checked_add(1).ok_or(Hold::CorruptOrTorn)?
+        || previous != state.previous_crc
+        || record[44] != 1
+        || record[45..60] != [0u8; 15]
+        || crc32(&record[0..60]) != checksum
+    {
+        return Err(Hold::CorruptOrTorn);
+    }
+    state.sequence = sequence;
+    state.previous_crc = checksum;
+    state.floors.insert(replica, new_floor);
+    Ok(())
 }
 
 /// Full lifetime: OS-exclusive open -> whole-log verification -> exact CAS
