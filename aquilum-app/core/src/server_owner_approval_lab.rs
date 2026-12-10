@@ -236,3 +236,50 @@ fn verify_floor_transition(claim: &SignedApprovalClaim, scope: ExternalApprovalS
     }
     Ok(())
 }
+
+// The Linux lab owns conversion into its typed, inert CAS input. The portable
+// wire codec does not depend on the lab or on release-floor domain types.
+impl crate::server_owner_approval_wire::decode::SignedOwnerWireFrame {
+    /// Pure conversion to the existing Linux B1b1b CAS input, with NO grant.
+    #[cfg(all(target_os = "linux", feature = "server-bootstrap-b1b1b-approval-lab"))]
+    pub fn into_inert_linux_claim(self) -> crate::server_owner_approval_lab::SignedOwnerApproval {
+        use crate::server_owner_approval_lab::{SignedApprovalClaim, SignedOwnerApproval};
+        use crate::server_release_floor_lab::{LabPlanBinding, TrustedFloorHead};
+        use crate::server_release_lab::{ReleaseFloor, Version};
+        use crate::server_staging_lab::{ApprovedPlanDigest, InstallId};
+
+        let head = |h: OwnerFloorWire| TrustedFloorHead {
+            generation: h.generation,
+            floor: ReleaseFloor {
+                sequence: h.sequence,
+                version: Version {
+                    major: h.version[0],
+                    minor: h.version[1],
+                    patch: h.version[2],
+                },
+                signed_manifest_fingerprint: h.manifest_fingerprint,
+            },
+            chain_tip: h.chain_tip,
+        };
+        SignedOwnerApproval {
+            claim: SignedApprovalClaim {
+                approver_id: self.claim.approver_id,
+                scope_binding: LabPlanBinding {
+                    install_id: InstallId(self.claim.install_id),
+                    plan_digest: ApprovedPlanDigest(self.claim.plan_digest),
+                    pinned_host_key_sha256: self.claim.ssh_host_sha256,
+                    signed_manifest_fingerprint: self.claim.manifest_fingerprint,
+                },
+                previous_head: head(self.claim.previous),
+                proposed_head: head(self.claim.proposed),
+                staged_package_sha256: self.claim.staged_package_sha256,
+                staged_package_size: self.claim.staged_package_size,
+                expected_witness_revision: self.claim.expected_witness_revision,
+                approval_nonce: self.claim.approval_nonce,
+                issued_at_unix: self.claim.issued_at_unix,
+                expires_at_unix: self.claim.expires_at_unix,
+            },
+            signature: self.signature,
+        }
+    }
+}
