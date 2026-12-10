@@ -1034,3 +1034,15 @@ test('extracted protected original tests retain the mandatory central owner',()=
   assert.equal(route.assess({paths:[p]}).owned_sync_protection,true);
   assert.equal(route.assess({paths:[p,route.LOCK]}).owned_sync_protection,true);
 });
+
+test('shared history path identity retains the guarded and history OS routes',()=>{
+  const route=require('./ci-shared-manifest-route.cjs');
+  const {parse,matches}=require('./ci-file-ratchet.cjs');
+  const source='aquilum-app/core/src/path_resolution.rs';
+  assert.equal(route.assess({paths:[source]}).owned_host_custody,true);
+  assert.equal(route.assess({paths:[source]}).owned_pinned_read,true);
+  for(const name of ['sync-guarded-transaction.yml','sync-history-version-evidence.yml']){
+    const body=fs.readFileSync(path.join(__dirname,'../workflows',name),'utf8');
+    assert.equal(matches(parse(body),source),true,name+' retains path identity coverage');
+  }
+});

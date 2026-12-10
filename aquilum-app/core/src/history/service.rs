@@ -3,7 +3,7 @@ use super::recovery;
 use super::store;
 use crate::files::error::FileCommandError;
 use crate::files::trash::trash_path;
-use crate::search::paths::{identity, strip_root};
+use crate::path_resolution::{identity, strip_root};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fmt;

@@ -10,6 +10,7 @@ on:
       - 'aquilum-app/core/src/files/gate/write.rs'
       - 'aquilum-app/core/src/sync/journal/existing_replace_attempt.rs'
       - 'aquilum-app/core/src/history/service.rs'
+      - 'aquilum-app/core/src/path_resolution.rs'
       - 'aquilum-app/core/src/history/service/save_steps.rs'
 
       - '.github/workflows/sync-guarded-transaction.yml'

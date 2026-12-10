@@ -135,6 +135,7 @@ const OWNED_SUITES=Object.freeze({
     "aquilum-app/native/src/ui/settings/schema/tests.rs"
   ],
   "owned_host_custody": [
+    "aquilum-app/core/src/path_resolution.rs",
     "aquilum-app/core/src/app_core.rs",
     "aquilum-app/core/src/app_core/ui_state_error.rs",
     "aquilum-app/core/src/app_core/file_command_error.rs",

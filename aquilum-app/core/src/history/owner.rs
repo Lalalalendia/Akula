@@ -1,7 +1,7 @@
 //! Select a note's persisted history, not the last workspace that was opened.
 //! This is a pathname preflight only; File Gate still owns mutation admission.
 use super::store;
-use crate::search::paths::{identity, strip_root};
+use crate::path_resolution::{identity, strip_root};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};

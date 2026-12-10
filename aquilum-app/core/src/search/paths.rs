@@ -1,25 +1,10 @@
 use super::error::SearchError;
 use crate::path_resolution::normalize_extended_prefix;
-pub use crate::path_resolution::canonical_path;
+pub use crate::path_resolution::{canonical_path, identity, same_path, slash_path, strip_root};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use unicode_normalization::UnicodeNormalization;
 use walkdir::{DirEntry, WalkDir};
-
-pub fn identity(path: &Path) -> String {
-    let normalized: String = slash_path(path).nfc().collect();
-    let normalized = normalized
-        .strip_prefix("//?/UNC/")
-        .map(|path| format!("//{path}"))
-        .or_else(|| normalized.strip_prefix("//?/").map(ToOwned::to_owned))
-        .unwrap_or(normalized);
-    if cfg!(any(windows, target_os = "macos")) {
-        normalized.trim_end_matches('/').to_lowercase()
-    } else {
-        normalized.trim_end_matches('/').to_owned()
-    }
-}
 
 pub fn canonical_workspace(workspace: &str) -> Result<PathBuf, SearchError> {
     let canonical = fs::canonicalize(workspace).map_err(|error| SearchError::InvalidWorkspace {
@@ -30,23 +15,6 @@ pub fn canonical_workspace(workspace: &str) -> Result<PathBuf, SearchError> {
 
 pub fn same_workspace(root: &Path, workspace: &str) -> bool {
     canonical_workspace(workspace).is_ok_and(|workspace| same_path(root, &workspace))
-}
-
-pub fn same_path(left: &Path, right: &Path) -> bool {
-    left.as_os_str() == right.as_os_str() || identity(left) == identity(right)
-}
-
-pub fn strip_root<'a>(root: &Path, path: &'a Path) -> Option<&'a Path> {
-    let mut rest = path.components();
-    let inside = root.components().all(|part| {
-        rest.next()
-            .is_some_and(|other| same_path(Path::new(&part), Path::new(&other)))
-    });
-    inside.then_some(rest.as_path())
-}
-
-pub fn slash_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
 }
 
 pub fn relative_slash_path(root: &Path, path: &Path) -> String {

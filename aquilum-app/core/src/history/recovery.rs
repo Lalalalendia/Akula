@@ -5,7 +5,7 @@
 
 use super::store;
 use crate::files::error::FileCommandError;
-use crate::search::paths::{identity, same_path, strip_root};
+use crate::path_resolution::{identity, same_path, strip_root};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
