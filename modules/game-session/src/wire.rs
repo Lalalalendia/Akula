@@ -233,15 +233,15 @@ fn piece_counts(board: &Board) -> (usize, usize) {
 }
 
 fn validate_gravity(board: &Board) -> Result<(), WireError> {
-    for col in 0..COLUMNS {
-        let mut seen_empty_below = false;
-        for row in (0..ROWS).rev() {
-            if board[row][col].is_some() {
-                if seen_empty_below {
+    let mut seen_empty_below = [false; COLUMNS];
+    for row in board.iter().rev() {
+        for (cell, seen_empty) in row.iter().zip(&mut seen_empty_below) {
+            if cell.is_some() {
+                if *seen_empty {
                     return Err(WireError::InvalidState);
                 }
             } else {
-                seen_empty_below = true;
+                *seen_empty = true;
             }
         }
     }
