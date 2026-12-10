@@ -588,8 +588,14 @@ test('Pinned Read keeps 56 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/files/gate/mod.rs",
   "aquilum-app/core/src/files/trash.rs",
   "aquilum-app/core/src/history/store.rs",
+  "aquilum-app/core/src/history/store_tests.rs",
   "aquilum-app/core/src/history/store/migration.rs",
   "aquilum-app/core/src/history/service.rs",
+  "aquilum-app/core/src/history/service/access.rs",
+  "aquilum-app/core/src/history/service/relocation.rs",
+  "aquilum-app/core/src/history/service/save.rs",
+  "aquilum-app/core/src/history/service_lifecycle_tests.rs",
+  "aquilum-app/core/src/history/service_version_tests.rs",
   "aquilum-app/core/src/history/service/save_steps.rs",
   "aquilum-app/core/src/history/recovery.rs",
   "aquilum-app/core/src/history/recovery/validation.rs",
@@ -611,10 +617,10 @@ test('Pinned Read keeps 56 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/sync/mod.rs",
   ".github/workflows/sync-pinned-read.yml"
 ];
-  assert.equal(originalPaths.length,56);
+  assert.equal(originalPaths.length,62);
   assert.deepEqual(configured,originalPaths,'all former paths still trigger non-main PR acceptance');
   assert.deepEqual(route.OWNED_SUITES.owned_pinned_read,originalPaths,
-    'all 56 paths also trigger mandatory main-branch OS checks');
+    'all 62 paths also trigger mandatory main-branch OS checks');
   assert.equal(parse(body).t,'paths');
   for(const source of originalPaths){
     assert.equal(matches(parse(body),source),true,source+' direct for non-main PR');
