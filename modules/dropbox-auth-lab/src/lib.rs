@@ -121,47 +121,8 @@ impl AuthStart {
 
 impl PendingPkce {
     fn complete(self, callback_url: &str) -> Result<TokenExchange, AuthError> {
-        if callback_url.len() > 8192 { return Err(AuthError::InvalidCallback); }
-        let callback = Url::parse(callback_url).map_err(|_| AuthError::InvalidCallback)?;
-        let redirect = Url::parse(&self.redirect_uri).expect("validated redirect");
-        if callback.scheme() != redirect.scheme()
-            || callback.host_str() != redirect.host_str()
-            || callback.port_or_known_default() != redirect.port_or_known_default()
-            || callback.path() != redirect.path()
-            || !callback.username().is_empty()
-            || callback.password().is_some()
-            || callback.fragment().is_some()
-        {
-            return Err(AuthError::InvalidCallback);
-        }
-        let (mut state, mut code, mut error) = (None, None, None);
-        let mut seen = HashSet::new();
-        for (k, v) in callback.query_pairs() {
-            if !seen.insert(k.to_string()) { return Err(AuthError::InvalidCallback); }
-            match k.as_ref() {
-                "state" => state = Some(v.into_owned()),
-                "code" => code = Some(v.into_owned()),
-                "error" => error = Some(v.into_owned()),
-                "error_description" => {}, // Do not expose provider-supplied text.
-                _ => return Err(AuthError::InvalidCallback),
-            }
-        }
-        let state = state.ok_or(AuthError::InvalidCallback)?;
-        if state.len() != self.state.len()
-            || !bool::from(state.as_bytes().ct_eq(self.state.as_bytes()))
-        {
-            return Err(AuthError::StateMismatch);
-        }
-        if error.is_some() {
-            return if code.is_none() { Err(AuthError::Denied) }
-                else { Err(AuthError::InvalidCallback) };
-        }
-        let code = Zeroizing::new(code.ok_or(AuthError::InvalidCallback)?);
-        if code.is_empty() || code.len() > 4096
-            || !code.bytes().all(|b| b.is_ascii_graphic() && b != b'&' && b != b'#')
-        {
-            return Err(AuthError::InvalidCallback);
-        }
+        let callback = validate_callback_origin(callback_url, &self.redirect_uri)?;
+        let code = validated_callback_code(&callback, &self.state)?;
         let form = form_urlencoded::Serializer::new(String::new())
             .append_pair("grant_type", "authorization_code")
             .append_pair("client_id", &self.client_id)
@@ -171,6 +132,55 @@ impl PendingPkce {
             .finish();
         Ok(TokenExchange { form_body: Zeroizing::new(form) })
     }
+}
+
+fn validate_callback_origin(callback_url: &str, redirect_uri: &str) -> Result<Url, AuthError> {
+    if callback_url.len() > 8192 { return Err(AuthError::InvalidCallback); }
+    let callback = Url::parse(callback_url).map_err(|_| AuthError::InvalidCallback)?;
+    let redirect = Url::parse(redirect_uri).expect("validated redirect");
+    if callback.scheme() != redirect.scheme()
+        || callback.host_str() != redirect.host_str()
+        || callback.port_or_known_default() != redirect.port_or_known_default()
+        || callback.path() != redirect.path()
+        || !callback.username().is_empty()
+        || callback.password().is_some()
+        || callback.fragment().is_some()
+    {
+        return Err(AuthError::InvalidCallback);
+    }
+    Ok(callback)
+}
+
+fn validated_callback_code(callback: &Url, expected_state: &str) -> Result<Zeroizing<String>, AuthError> {
+    let (mut state, mut code, mut error) = (None, None, None);
+    let mut seen = HashSet::new();
+    for (k, v) in callback.query_pairs() {
+        if !seen.insert(k.to_string()) { return Err(AuthError::InvalidCallback); }
+        match k.as_ref() {
+            "state" => state = Some(v.into_owned()),
+            "code" => code = Some(v.into_owned()),
+            "error" => error = Some(v.into_owned()),
+            "error_description" => {}, // Do not expose provider-supplied text.
+            _ => return Err(AuthError::InvalidCallback),
+        }
+    }
+    let state = state.ok_or(AuthError::InvalidCallback)?;
+    if state.len() != expected_state.len()
+        || !bool::from(state.as_bytes().ct_eq(expected_state.as_bytes()))
+    {
+        return Err(AuthError::StateMismatch);
+    }
+    if error.is_some() {
+        return if code.is_none() { Err(AuthError::Denied) }
+            else { Err(AuthError::InvalidCallback) };
+    }
+    let code = Zeroizing::new(code.ok_or(AuthError::InvalidCallback)?);
+    if code.is_empty() || code.len() > 4096
+        || !code.bytes().all(|b| b.is_ascii_graphic() && b != b'&' && b != b'#')
+    {
+        return Err(AuthError::InvalidCallback);
+    }
+    Ok(code)
 }
 
 #[cfg(test)]
