@@ -1,6 +1,7 @@
 //! Aquilum core for notes, documents, search, history, settings and UI-independent state.
 
 pub mod app_core;
+mod atomic_storage;
 pub mod background_jobs;
 mod civil_date;
 pub mod documents;

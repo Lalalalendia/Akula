@@ -12,44 +12,6 @@ const RESTART_CHILD: &str =
 const OLD_BYTES: &[u8] = b"previous complete revision";
 const NEW_LEN: usize = 1024 * 1024;
 
-/// Test-only pause seam for hard-terminating the real atomic publisher at
-/// filesystem phase boundaries. It can only park on a note inside an exact
-/// disposable fixture; production builds contain neither this function nor
-/// any environment-controlled writer behavior.
-pub(super) fn atomic_write_kill_probe(path: &Path, stage: &str) {
-    if std::env::var("AKULA_ATOMIC_KILL_STAGE").as_deref() != Ok(stage) {
-        return;
-    }
-    let workdir = std::env::var_os("AKULA_ATOMIC_KILL_WORKDIR")
-        .expect("atomic kill probe requires a disposable workdir");
-    let workdir = Path::new(&workdir);
-    let canonical_workdir = crate::search::paths::canonical_path(workdir);
-    let canonical_target = crate::search::paths::canonical_path(path);
-    let relative = crate::search::paths::strip_root(&canonical_workdir, &canonical_target)
-        .expect("atomic kill probe target must stay inside its disposable workdir");
-    let mut components = relative.components();
-    let fixture = components.next().expect("atomic kill fixture directory");
-    let target = components.next().expect("atomic kill target filename");
-    assert!(
-        components.next().is_none(),
-        "atomic kill probe target must be one file"
-    );
-    assert!(
-        fixture
-            .as_os_str()
-            .to_string_lossy()
-            .starts_with("atomic-write-crash-fixture-"),
-        "atomic kill probe target must be inside its named fixture"
-    );
-    assert_eq!(target.as_os_str(), std::ffi::OsStr::new("Reserved.md"));
-
-    std::fs::write(workdir.join("atomic-write-kill-marker"), stage.as_bytes())
-        .expect("write test-only atomic phase marker");
-    loop {
-        std::thread::park_timeout(std::time::Duration::from_millis(100));
-    }
-}
-
 fn launch(test_name: &str) -> Command {
     let mut command = Command::new(std::env::current_exe().expect("libtest executable"));
     command.arg("--exact").arg(test_name).arg("--nocapture");

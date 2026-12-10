@@ -1,4 +1,4 @@
-use crate::files::document::write_file_atomic_impl;
+use crate::atomic_storage::write_settings_atomic;
 use crate::settings::models::AppConfig;
 use serde_json::Value;
 use std::fs;
@@ -67,9 +67,7 @@ fn parse(content: &str) -> Result<AppConfig, serde_json::Error> {
 
 fn write_config(path: &Path, config: &AppConfig) -> Result<(), String> {
     let json = serde_json::to_string_pretty(config).map_err(|error| error.to_string())?;
-    write_file_atomic_impl(path, &json, None)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    write_settings_atomic(path, &json).map_err(|error| error.to_string())
 }
 
 fn set_aside_unreadable(path: &Path, error: &serde_json::Error) {
@@ -87,6 +85,27 @@ fn set_aside_unreadable(path: &Path, error: &serde_json::Error) {
 #[cfg(test)]
 mod tests {
     use super::SettingsManager;
+
+    #[test]
+    fn update_publishes_exact_pretty_json_and_failed_commit_keeps_cached_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let manager = SettingsManager::new(dir.path());
+        let mut next = manager.get_config();
+        next.editor.max_width_ch = 77;
+        let expected = serde_json::to_string_pretty(&next).unwrap();
+        manager.update_config(next).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+        assert_eq!(manager.get_config().editor.max_width_ch, 77);
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let mut rejected = manager.get_config();
+        rejected.editor.max_width_ch = 88;
+        assert!(manager.update_config(rejected).is_err());
+        assert_eq!(manager.get_config().editor.max_width_ch, 77);
+        assert!(path.is_dir());
+    }
 
     #[test]
     fn partial_settings_keep_present_values_and_fill_the_rest() {
