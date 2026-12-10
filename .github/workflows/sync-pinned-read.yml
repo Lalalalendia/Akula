@@ -33,6 +33,7 @@ on:
       - "aquilum-app/core/src/sync/path.rs"
       - "aquilum-app/core/src/search/paths.rs"
       - "aquilum-app/core/src/path_resolution.rs"
+      - "aquilum-app/core/src/path_resolution/identity_ops.rs"
       - "aquilum-app/core/src/sync/host_admission.rs"
       - "aquilum-app/core/src/sync/host_admission/preimage.rs"
       - "aquilum-app/core/src/sync/host_admission/staged_create.rs"

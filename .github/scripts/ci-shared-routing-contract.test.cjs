@@ -538,7 +538,7 @@ test('Linux beta source-only, mixed lock and workflow edits remain mandatory wit
 });
 
 
-test('Pinned Read keeps 76 exact sources on both OS, main required and non-main direct only',()=>{
+test('Pinned Read keeps 77 exact sources on both OS, main required and non-main direct only',()=>{
   const route=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const body=fs.readFileSync(path.join(__dirname,'../workflows/sync-pinned-read.yml'),'utf8');
@@ -581,6 +581,7 @@ test('Pinned Read keeps 76 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/sync/path.rs",
   "aquilum-app/core/src/search/paths.rs",
   "aquilum-app/core/src/path_resolution.rs",
+  "aquilum-app/core/src/path_resolution/identity_ops.rs",
   "aquilum-app/core/src/sync/host_admission.rs",
   "aquilum-app/core/src/sync/host_admission/preimage.rs",
   "aquilum-app/core/src/sync/host_admission/staged_create.rs",
@@ -631,10 +632,10 @@ test('Pinned Read keeps 76 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/sync/mod.rs",
   ".github/workflows/sync-pinned-read.yml"
 ];
-  assert.equal(originalPaths.length,76);
+  assert.equal(originalPaths.length,77);
   assert.deepEqual(configured,originalPaths,'all former paths still trigger non-main PR acceptance');
   assert.deepEqual(route.OWNED_SUITES.owned_pinned_read,originalPaths,
-    'all 76 paths also trigger mandatory main-branch OS checks');
+    'all 77 paths also trigger mandatory main-branch OS checks');
   assert.equal(parse(body).t,'paths');
   for(const source of originalPaths){
     assert.equal(matches(parse(body),source),true,source+' direct for non-main PR');
@@ -670,7 +671,7 @@ test('Reserved S3 OS acceptance preserves direct and required owners including e
   assert.match(body,/os: \[ubuntu-24\.04, windows-latest\]/,'both OS proof lanes retained');
   assert.match(body,/^  cancel-in-progress: true$/m,'keep original cancellation policy');
   const expected=[
-  "aquilum-app/core/src/path_resolution.rs",
+  "aquilum-app/core/src/path_resolution/identity_ops.rs",
   "aquilum-app/core/src/sync/s3_reserved_replace*.rs",
   "aquilum-app/core/src/sync/guarded_note_write.rs",
   "aquilum-app/core/src/sync/guarded_note_write/tests/**",
@@ -1039,9 +1040,10 @@ test('extracted protected original tests retain the mandatory central owner',()=
 test('shared history path identity retains the guarded and history OS routes',()=>{
   const route=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
-  const source='aquilum-app/core/src/path_resolution.rs';
+  const source='aquilum-app/core/src/path_resolution/identity_ops.rs';
   assert.equal(route.assess({paths:[source]}).owned_host_custody,true);
   assert.equal(route.assess({paths:[source]}).owned_pinned_read,true);
+  assert.equal(route.assess({paths:[source]}).owned_s3_reservation,true);
   for(const name of ['sync-guarded-transaction.yml','sync-history-version-evidence.yml']){
     const body=fs.readFileSync(path.join(__dirname,'../workflows',name),'utf8');
     assert.equal(matches(parse(body),source),true,name+' retains path identity coverage');
