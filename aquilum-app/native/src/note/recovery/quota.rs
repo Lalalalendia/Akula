@@ -48,24 +48,29 @@ pub(super) fn admit(bucket: &Path, incoming: usize) -> io::Result<()> {
             return Err(denied("unsafe recovery workspace directory"));
         }
         let own = path == bucket;
-        for entry in fs::read_dir(&path)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let name = name.to_str().ok_or_else(|| invalid("non-UTF8 recovery file"))?;
-            if !owned_filename(name) {
-                return Err(denied("unrecognized recovery file; manual review required"));
-            }
-            let metadata = fs::symlink_metadata(entry.path())?;
-            if !metadata.is_file() || reparse(&metadata) {
-                return Err(denied("unsafe recovery file"));
-            }
-            global = global.checked_add(metadata.len()).ok_or_else(|| denied("AppData recovery size overflow"))?;
-            if own {
-                local = local.checked_add(metadata.len()).ok_or_else(|| denied("workspace recovery size overflow"))?;
-            }
-        }
+        count_workspace_files(&path, own, &mut local, &mut global)?;
     }
     within_budget(local, global, incoming)
+}
+
+fn count_workspace_files(path: &Path, own: bool, local: &mut u64, global: &mut u64) -> io::Result<()> {
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_str().ok_or_else(|| invalid("non-UTF8 recovery file"))?;
+        if !owned_filename(name) {
+            return Err(denied("unrecognized recovery file; manual review required"));
+        }
+        let metadata = fs::symlink_metadata(entry.path())?;
+        if !metadata.is_file() || reparse(&metadata) {
+            return Err(denied("unsafe recovery file"));
+        }
+        *global = (*global).checked_add(metadata.len()).ok_or_else(|| denied("AppData recovery size overflow"))?;
+        if own {
+            *local = (*local).checked_add(metadata.len()).ok_or_else(|| denied("workspace recovery size overflow"))?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

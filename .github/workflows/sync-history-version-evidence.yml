@@ -4,9 +4,15 @@ on:
   pull_request:
     paths:
       - 'aquilum-app/core/src/history/service.rs'
+      - 'aquilum-app/core/src/history/service/access.rs'
+      - 'aquilum-app/core/src/history/service/relocation.rs'
+      - 'aquilum-app/core/src/history/service/save.rs'
+      - 'aquilum-app/core/src/history/service_lifecycle_tests.rs'
+      - 'aquilum-app/core/src/history/service_version_tests.rs'
       - 'aquilum-app/core/src/history/service/save_steps.rs'
       - 'aquilum-app/core/src/history/milestone.rs'
       - 'aquilum-app/core/src/history/store.rs'
+      - 'aquilum-app/core/src/history/store_tests.rs'
       - 'aquilum-app/core/src/history/store/migration.rs'
       - 'aquilum-app/core/src/history/store/integrity.rs'
       - 'aquilum-app/core/tests/history_integrity_seal_contract.rs'
