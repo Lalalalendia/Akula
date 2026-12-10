@@ -222,6 +222,14 @@ fn components(edges: &Edges) -> Vec<Names> {
     groups
 }
 
+fn internal_witnesses<'a>(group: &'a Names, edges: &'a Edges) -> Vec<(&'a str, &'a str, &'a str)> {
+    group.iter().flat_map(|from| {
+        edges[from].iter().filter_map(move |(to, witness)| {
+            group.contains(to).then_some((from.as_str(), to.as_str(), witness.as_str()))
+        })
+    }).collect()
+}
+
 impl CrateGraph {
     fn print(self, prefix: &str, entry: &str) {
         let mut index = RootIndex::default();
@@ -270,18 +278,11 @@ impl CrateGraph {
         }
         for group in &groups {
             println!("\nCoupling group: {}", group.iter().map(|s| super::clean(s)).collect::<Vec<_>>().join(", "));
-            let mut witnesses = 0;
-            for from in group {
-                for (to, witness) in &edges[from] {
-                    if group.contains(to) && witnesses < 25 {
-                        println!("- {} -> {}: {}", super::clean(from), super::clean(to), super::clean(witness));
-                        witnesses += 1;
-                    }
-                }
+            let witnesses = internal_witnesses(group, &edges);
+            println!("Internal edges: {}.", witnesses.len());
+            for (from, to, witness) in witnesses {
+                println!("- {} -> {}: {}", super::clean(from), super::clean(to), super::clean(witness));
             }
-            let internal: usize = group.iter().map(|from|
-                edges[from].keys().filter(|to| group.contains(*to)).count()).sum();
-            if internal > witnesses { println!("- {} more internal edges", internal - witnesses); }
         }
         for gap in index.gaps.iter().take(15) { println!("- Declaration gap: {}", super::clean(gap)); }
         for file in unmapped.iter().take(15) { println!("- Unmapped: {}", super::clean(file)); }
@@ -331,6 +332,23 @@ mod tests {
         let mut index = RootIndex::default();
         index.discover("lib.rs", &roots);
         assert_eq!(index.gaps.len(), 2);
+    }
+
+    #[test]
+    fn internal_witnesses_are_complete_and_exclude_external_targets() {
+        let group: Names = (0..6).map(|i| format!("n{i}")).collect();
+        let external = "external".to_owned();
+        let edges: Edges = group.iter().map(|from| {
+            let targets = group.iter().filter(|to| *to != from)
+                .chain(std::iter::once(&external))
+                .map(|to| (to.clone(), format!("{from}/{to}"))).collect();
+            (from.clone(), targets)
+        }).collect();
+        let witnesses = internal_witnesses(&group, &edges);
+        assert_eq!(witnesses.len(), 30);
+        assert_eq!(witnesses.first(), Some(&("n0", "n1", "n0/n1")));
+        assert_eq!(witnesses.last(), Some(&("n5", "n4", "n5/n4")));
+        assert!(witnesses.iter().all(|(_, to, _)| *to != "external"));
     }
 
     #[test]
