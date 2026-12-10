@@ -26,11 +26,3 @@ impl From<std::io::Error> for UiStateError {
         }
     }
 }
-
-impl From<crate::app_core::TaskFailed> for UiStateError {
-    fn from(error: crate::app_core::TaskFailed) -> Self {
-        Self::Task {
-            message: error.to_string(),
-        }
-    }
-}

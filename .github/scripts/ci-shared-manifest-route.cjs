@@ -136,6 +136,7 @@ const OWNED_SUITES=Object.freeze({
   ],
   "owned_host_custody": [
     "aquilum-app/core/src/app_core.rs",
+    "aquilum-app/core/src/app_core/ui_state_error.rs",
     "aquilum-app/core/src/app_core/file_command_error.rs",
     "aquilum-app/core/src/app_core_installed_host_tests.rs",
     "aquilum-app/core/src/files/gate/write.rs",
@@ -243,6 +244,7 @@ const OWNED_SUITES=Object.freeze({
     "aquilum-app/core/src/sync/core_scan.rs",
     "aquilum-app/core/src/sync/path.rs",
     "aquilum-app/core/src/search/paths.rs",
+    "aquilum-app/core/src/path_resolution.rs",
     "aquilum-app/core/src/sync/host_admission.rs",
     "aquilum-app/core/src/sync/host_admission/preimage.rs",
     "aquilum-app/core/src/sync/host_admission/staged_create.rs",
@@ -252,6 +254,7 @@ const OWNED_SUITES=Object.freeze({
     "aquilum-app/core/src/sync/guarded_note_write.rs",
     "aquilum-app/core/src/sync/guarded_note_write/tests/inline_tests.rs",
     "aquilum-app/core/src/app_core.rs",
+    "aquilum-app/core/src/app_core/ui_state_error.rs",
     "aquilum-app/core/src/app_core/file_command_error.rs",
     "aquilum-app/core/src/files/gate/write.rs",
     "aquilum-app/core/src/files/gate/moves.rs",
