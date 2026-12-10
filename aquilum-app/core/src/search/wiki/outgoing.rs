@@ -13,7 +13,7 @@ pub fn outgoing_links(
     root: &Path,
     document: &Path,
 ) -> Result<Vec<OutgoingLink>, SearchError> {
-    let body = crate::files::document::read_text(document)?;
+    let body = crate::text::document_bytes::read_text(document)?;
     let targets = extract(&body)
         .into_iter()
         .take(LINK_LIST_LIMIT)

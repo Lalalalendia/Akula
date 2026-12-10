@@ -1,13 +1,14 @@
 use super::error::FileCommandError;
 use super::models::{FileSnapshot, FileWriteResult};
+use crate::atomic_storage::write_atomic_bytes_impl;
 use atomic_write_file::AtomicWriteFile;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 
-pub fn hash_bytes(bytes: &[u8]) -> String {
-    blake3::hash(bytes).to_hex().to_string()
-}
+pub use crate::text::document_bytes::{
+    hash_bytes, normalize_line_endings, normalize_line_endings_in_place, read_text, text_from_bytes,
+};
 
 const HASH_CHUNK: usize = 64 << 10;
 
@@ -32,37 +33,6 @@ fn read_hash_if_exists(path: &Path) -> Result<Option<String>, FileCommandError> 
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
-}
-
-pub fn normalize_line_endings_in_place(bytes: &mut [u8]) -> usize {
-    let Some(mut read) = memchr::memchr(b'\r', bytes) else {
-        return bytes.len();
-    };
-    let mut write = read;
-    while read < bytes.len() {
-        bytes[write] = b'\n';
-        write += 1;
-        read += 1 + usize::from(bytes.get(read + 1) == Some(&b'\n'));
-        let next = memchr::memchr(b'\r', &bytes[read..]).map_or(bytes.len(), |at| read + at);
-        bytes.copy_within(read..next, write);
-        write += next - read;
-        read = next;
-    }
-    write
-}
-
-pub fn text_from_bytes(mut bytes: Vec<u8>) -> std::io::Result<String> {
-    let kept = normalize_line_endings_in_place(&mut bytes);
-    bytes.truncate(kept);
-    String::from_utf8(bytes).map_err(|error| std::io::Error::new(ErrorKind::InvalidData, error))
-}
-
-pub fn normalize_line_endings(content: String) -> String {
-    text_from_bytes(content.into_bytes()).expect("line endings are ASCII, so the text stays UTF-8")
-}
-
-pub fn read_text(path: &Path) -> std::io::Result<String> {
-    text_from_bytes(fs::read(path)?)
 }
 
 pub(crate) fn snapshot_of(bytes: Vec<u8>) -> Result<FileSnapshot, FileCommandError> {
@@ -115,73 +85,6 @@ fn check_expected_hash(path: &Path, expected_hash: &str) -> Result<(), FileComma
     Ok(())
 }
 
-/// The one atomic publication sequence for both normal note files and
-/// HistoryService version bytes. CAS must be checked after staging and before
-/// commit; a failed CAS must never publish the temporary file.
-fn write_atomic_bytes_impl(
-    path: &Path,
-    bytes: &[u8],
-    expected_hash: Option<&str>,
-    return_hash: bool,
-) -> Result<Option<String>, FileCommandError> {
-    #[cfg(feature = "save-stage-probe")]
-    let profile_start = std::time::Instant::now();
-    // Some callers (primary note saves) need the new BLAKE3 digest. History
-    // version persistence previously calculated one only to discard it.
-    let hash = return_hash.then(|| hash_bytes(bytes));
-    #[cfg(feature = "save-stage-probe")]
-    let profile_hash = profile_start.elapsed();
-    let mut file = AtomicWriteFile::open(path)?;
-    #[cfg(test)]
-    atomic_kill_tests::atomic_write_kill_probe(path, "after-temp-open");
-    #[cfg(feature = "save-stage-probe")]
-    let profile_open = profile_start.elapsed();
-    #[cfg(test)]
-    if std::env::var("AKULA_ATOMIC_KILL_STAGE").as_deref() == Ok("after-first-half") {
-        let split = (bytes.len() / 2).max(1).min(bytes.len().saturating_sub(1));
-        file.write_all(&bytes[..split])?;
-        atomic_kill_tests::atomic_write_kill_probe(path, "after-first-half");
-        file.write_all(&bytes[split..])?;
-    } else {
-        file.write_all(bytes)?;
-    }
-    #[cfg(not(test))]
-    file.write_all(bytes)?;
-    #[cfg(test)]
-    atomic_kill_tests::atomic_write_kill_probe(path, "after-temp-write-before-cas");
-    #[cfg(feature = "save-stage-probe")]
-    let profile_write = profile_start.elapsed();
-
-    if let Some(expected_hash) = expected_hash {
-        check_expected_hash(path, expected_hash)?;
-    }
-    #[cfg(test)]
-    atomic_kill_tests::atomic_write_kill_probe(path, "after-cas-before-commit");
-    #[cfg(feature = "save-stage-probe")]
-    let profile_cas = profile_start.elapsed();
-
-    file.commit()?;
-    #[cfg(test)]
-    atomic_kill_tests::atomic_write_kill_probe(path, "after-commit");
-    #[cfg(feature = "save-stage-probe")]
-    {
-        let profile_commit = profile_start.elapsed();
-        let ms = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
-        eprintln!(
-            "AKULA_SAVE_ATOMIC cas={} bytes={} hash_ms={:.4} open_ms={:.4} write_ms={:.4} cas_ms={:.4} commit_ms={:.4} total_ms={:.4} hash_used={}",
-            u8::from(expected_hash.is_some()),
-            bytes.len(),
-            ms(profile_hash),
-            ms(profile_open - profile_hash),
-            ms(profile_write - profile_open),
-            ms(profile_cas - profile_write),
-            ms(profile_commit - profile_cas),
-            ms(profile_commit),
-            u8::from(return_hash),
-        );
-    }
-    Ok(hash)
-}
 pub fn write_file_atomic_impl(
     path: &Path,
     content: &str,
@@ -189,7 +92,7 @@ pub fn write_file_atomic_impl(
 ) -> Result<FileWriteResult, FileCommandError> {
     // This is still the only primary-document writer: its digest and
     // raw-byte expected-hash CAS semantics are unchanged.
-    let hash = write_atomic_bytes_impl(path, content.as_bytes(), expected_hash, true)?
+    let hash = write_atomic_bytes_impl(path, content.as_bytes(), expected_hash, true, check_expected_hash)?
         .expect("hash is always computed for the primary document");
     Ok(FileWriteResult { hash })
 }
@@ -202,7 +105,7 @@ pub(crate) fn write_history_snapshot_atomic_impl(
     path: &Path,
     content: &str,
 ) -> Result<(), FileCommandError> {
-    write_atomic_bytes_impl(path, content.as_bytes(), None, false).map(|_| ())
+    write_atomic_bytes_impl(path, content.as_bytes(), None, false, check_expected_hash).map(|_| ())
 }
 
 /// A bounded prepublication serializer for future File Gate content sources.

@@ -3,7 +3,7 @@ use super::error::SearchError;
 use super::index::SearchFields;
 use std::collections::HashMap;
 use tantivy::schema::{IndexRecordOption, Schema, TextFieldIndexing, TextOptions, STORED, STRING};
-use tantivy::tokenizer::TokenStream;
+pub use crate::text::lexical::statistics::{token_statistics, TokenStatistics};
 use tantivy::{Index, IndexReader, ReloadPolicy};
 
 pub fn build() -> Schema {
@@ -23,21 +23,6 @@ pub fn register_tokenizer(index: &Index) {
 
 pub fn term_frequencies(text: &str) -> HashMap<String, u32> {
     token_statistics(text).frequencies
-}
-
-pub struct TokenStatistics {
-    pub frequencies: HashMap<String, u32>,
-}
-
-pub fn token_statistics(text: &str) -> TokenStatistics {
-    let mut frequencies = HashMap::new();
-    indexing_tokenizer().token_stream(text).process(&mut |token| {
-        if token.text.chars().count() >= 2 {
-            let frequency = frequencies.entry(token.text.clone()).or_insert(0u32);
-            *frequency = frequency.saturating_add(1);
-        }
-    });
-    TokenStatistics { frequencies }
 }
 
 pub fn fields(schema: &Schema) -> Result<SearchFields, SearchError> {

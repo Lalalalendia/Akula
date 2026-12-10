@@ -27,7 +27,7 @@ pub fn head_fields(path: &Path) -> Vec<Field> {
     if file.take(HEAD_BYTES).read_to_end(&mut buffer).is_err() {
         return Vec::new();
     }
-    let kept = crate::files::document::normalize_line_endings_in_place(&mut buffer);
+    let kept = crate::text::document_bytes::normalize_line_endings_in_place(&mut buffer);
     note_fields(&String::from_utf8_lossy(&buffer[..kept]))
 }
 

@@ -104,3 +104,24 @@ fn stemmed_query_matches_inflected_document() {
         "omnisearch should hit via analyzer, got {results:?}"
     );
 }
+
+#[test]
+fn shared_lexical_and_window_exports_keep_indexing_contract() {
+    let title = "новая книга";
+    let body = "---\nauthor: Isaac Asimov\n---\nмашины машина dog dog https://example.org";
+    let shared = crate::text::lexical::statistics::token_statistics(body);
+    let public = crate::search::schema::token_statistics(body);
+    assert_eq!(shared.frequencies, public.frequencies);
+    assert_eq!(shared.frequencies.get("dog"), Some(&2));
+    assert!(!shared.frequencies.contains_key("https"));
+    assert_eq!(
+        crate::text::lexical::surface::stem_surface_labels(title, body),
+        super::stem_surface_labels(title, body)
+    );
+    assert_eq!(crate::text::lexical::pipeline::ANALYZER_VERSION, 12);
+    let long = "машины и книги\n".repeat(9000);
+    assert_eq!(
+        crate::text::analysis_window::window(&long),
+        crate::search::analysis::window::window(&long)
+    );
+}

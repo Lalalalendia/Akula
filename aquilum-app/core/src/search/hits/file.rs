@@ -1,4 +1,4 @@
-use crate::files::document::normalize_line_endings_in_place;
+use crate::text::document_bytes::normalize_line_endings_in_place;
 use crate::text::cancel::Cancel;
 use crate::text::matcher::Matcher;
 use crate::text::utf16::utf16_len;
