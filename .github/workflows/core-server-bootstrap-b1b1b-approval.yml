@@ -34,4 +34,6 @@ jobs:
           set -euo pipefail
           cargo test --locked -p aquilum-core --features server-bootstrap-b1b1b-approval-lab --test server_bootstrap_b1b1b -- --nocapture
           cargo test --locked -p aquilum-core --features server-bootstrap-b1b1b-approval-lab --test server_bootstrap_b1b1a -- --nocapture
+          cargo test --locked -p aquilum-core --features server-bootstrap-b1b1b-approval-lab --lib server_owner_approval_wire:: -- --nocapture
+          cargo test --locked -p aquilum-core --features server-install-review --lib server_owner_approval_wire:: -- --nocapture
           cargo check --locked -p aquilum-core --no-default-features
