@@ -34,14 +34,6 @@ impl From<std::io::Error> for FileCommandError {
     }
 }
 
-impl From<crate::app_core::TaskFailed> for FileCommandError {
-    fn from(error: crate::app_core::TaskFailed) -> Self {
-        Self::Task {
-            message: error.to_string(),
-        }
-    }
-}
-
 impl std::fmt::Display for FileCommandError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

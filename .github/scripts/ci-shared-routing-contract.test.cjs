@@ -401,14 +401,14 @@ test('Native Cargo metadata uses existing required S3 and host routes, never an 
   assert.equal(parse(host).t,'none','host custody must have no parallel pull_request run');
   assert.match(host,/^  workflow_call:$/m,'required host callable retained');
   assert.doesNotMatch(host,/^  pull_request:$/m);
-  for(const path of ['.github/workflows/sync-host-custody.yml','aquilum-app/core/src/app_core.rs']){
+  for(const path of ['.github/workflows/sync-host-custody.yml','aquilum-app/core/src/app_core.rs','aquilum-app/core/src/app_core/file_command_error.rs']){
     assert.ok(r.OWNED_SUITES.owned_host_custody.includes(path),path+' retains source ownership');
     assert.equal(r.assess({paths:[path]}).owned_host_custody,true,path+' required route');
   }
   const s3=fs.readFileSync(path.join(__dirname,'../workflows/sync-s3-platform.yml'),'utf8');
   const s3Policy=parse(s3);
   assert.equal(matches(s3Policy,native),false,'S3 platform shared Native route is not duplicated');
-  for(const path of ['.github/workflows/sync-s3-platform.yml','aquilum-app/core/src/app_core.rs'])
+  for(const path of ['.github/workflows/sync-s3-platform.yml','aquilum-app/core/src/app_core.rs','aquilum-app/core/src/app_core/file_command_error.rs'])
     assert.equal(matches(s3Policy,path),true,path+' retains standalone S3 proof');
   assert.match(s3,/^  workflow_call:$/m,'required S3 callable retained');
   assert.match(core,/native_manifest_risky: \$\{\{ steps\.scope\.outputs\.native_manifest_risky \}\}/);
@@ -538,7 +538,7 @@ test('Linux beta source-only, mixed lock and workflow edits remain mandatory wit
 });
 
 
-test('Pinned Read keeps 72 exact sources on both OS, main required and non-main direct only',()=>{
+test('Pinned Read keeps 73 exact sources on both OS, main required and non-main direct only',()=>{
   const route=require('./ci-shared-manifest-route.cjs');
   const {parse,matches}=require('./ci-file-ratchet.cjs');
   const body=fs.readFileSync(path.join(__dirname,'../workflows/sync-pinned-read.yml'),'utf8');
@@ -589,6 +589,7 @@ test('Pinned Read keeps 72 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/sync/guarded_note_write.rs",
   "aquilum-app/core/src/sync/guarded_note_write/tests/inline_tests.rs",
   "aquilum-app/core/src/app_core.rs",
+  "aquilum-app/core/src/app_core/file_command_error.rs",
   "aquilum-app/core/src/files/gate/write.rs",
   "aquilum-app/core/src/files/gate/moves.rs",
   "aquilum-app/core/src/files/gate/trash.rs",
@@ -627,10 +628,10 @@ test('Pinned Read keeps 72 exact sources on both OS, main required and non-main 
   "aquilum-app/core/src/sync/mod.rs",
   ".github/workflows/sync-pinned-read.yml"
 ];
-  assert.equal(originalPaths.length,72);
+  assert.equal(originalPaths.length,73);
   assert.deepEqual(configured,originalPaths,'all former paths still trigger non-main PR acceptance');
   assert.deepEqual(route.OWNED_SUITES.owned_pinned_read,originalPaths,
-    'all 72 paths also trigger mandatory main-branch OS checks');
+    'all 73 paths also trigger mandatory main-branch OS checks');
   assert.equal(parse(body).t,'paths');
   for(const source of originalPaths){
     assert.equal(matches(parse(body),source),true,source+' direct for non-main PR');

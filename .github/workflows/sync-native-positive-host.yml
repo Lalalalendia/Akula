@@ -7,6 +7,7 @@ on:
       - 'aquilum-app/native/src/workspace.rs'
       - 'aquilum-app/native/src/workspace_host_positive_tests.rs'
       - 'aquilum-app/core/src/app_core.rs'
+      - 'aquilum-app/core/src/app_core/file_command_error.rs'
       - 'aquilum-app/core/src/files/gate/write.rs'
       - 'aquilum-app/core/src/sync/host_custody_registry.rs'
       - 'aquilum-app/core/src/sync/host_custody_registry_tests.rs'

@@ -136,6 +136,7 @@ const OWNED_SUITES=Object.freeze({
   ],
   "owned_host_custody": [
     "aquilum-app/core/src/app_core.rs",
+    "aquilum-app/core/src/app_core/file_command_error.rs",
     "aquilum-app/core/src/app_core_installed_host_tests.rs",
     "aquilum-app/core/src/files/gate/write.rs",
     "aquilum-app/core/src/history/service.rs",
@@ -251,6 +252,7 @@ const OWNED_SUITES=Object.freeze({
     "aquilum-app/core/src/sync/guarded_note_write.rs",
     "aquilum-app/core/src/sync/guarded_note_write/tests/inline_tests.rs",
     "aquilum-app/core/src/app_core.rs",
+    "aquilum-app/core/src/app_core/file_command_error.rs",
     "aquilum-app/core/src/files/gate/write.rs",
     "aquilum-app/core/src/files/gate/moves.rs",
     "aquilum-app/core/src/files/gate/trash.rs",
