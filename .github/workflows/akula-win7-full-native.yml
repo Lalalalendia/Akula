@@ -47,8 +47,12 @@ jobs:
           ref: 40b72a90b1dac39812c77c7321e57d613a81cb51
           path: _shiva-preview
           persist-credentials: false
+      # Known-good Win7 build: run 46512013464, rustc 2be539647 (2026-11-29).
+      # Keep the same dated compiler for both build-std invocations; floating
+      # nightly 3839a756d failed to link crc-fast's __fastfail reference.
       - uses: dtolnay/rust-toolchain@nightly
         with:
+          toolchain: nightly-2026-11-30
           components: rust-src
       - name: Parse both production Win7 NSIS staging scripts
         shell: pwsh
@@ -260,9 +264,9 @@ jobs:
           CARGO_INCREMENTAL: '0'
         run: |
           New-Item -ItemType Directory -Force win7-full-results | Out-Null
-          rustc -Vv | Out-File win7-full-results/compiler.txt
+          rustc +nightly-2026-11-30 -Vv | Out-File win7-full-results/compiler.txt
           $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE '.artifacts/cargo-native'
-          & cargo +nightly build --manifest-path aquilum-app/Cargo.toml --release --locked -p aquilum-native --features installed,s3-pair-beta --target x86_64-win7-windows-msvc -Z build-std=std,panic_abort *> win7-full-results/build.log
+          & cargo +nightly-2026-11-30 build --manifest-path aquilum-app/Cargo.toml --release --locked -p aquilum-native --features installed,s3-pair-beta --target x86_64-win7-windows-msvc -Z build-std=std,panic_abort *> win7-full-results/build.log
           "exit_code=$LASTEXITCODE" | Out-File win7-full-results/status.txt
           Get-Content win7-full-results/build.log -Tail 50 | Write-Host
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -318,7 +322,7 @@ jobs:
           $actual = (git -C _shiva-preview rev-parse HEAD).Trim()
           if ($actual -cne $pin) { throw "Pinned Shiva source changed: $actual" }
           $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE '.artifacts/shiva-win7'
-          & cargo +nightly build --manifest-path _shiva-preview/Cargo.toml --release -p cli --target x86_64-win7-windows-msvc -Z build-std=std,panic_abort *> win7-full-results/shiva-build.log
+          & cargo +nightly-2026-11-30 build --manifest-path _shiva-preview/Cargo.toml --release -p cli --target x86_64-win7-windows-msvc -Z build-std=std,panic_abort *> win7-full-results/shiva-build.log
           $buildExit = $LASTEXITCODE
           "shiva_exit_code=$buildExit" | Add-Content win7-full-results/status.txt
           Get-Content win7-full-results/shiva-build.log -Tail 45 | Write-Host
