@@ -75,7 +75,7 @@ fn work(id: &'static str) {
         let image = cell.and_then(|cell| {
             let across = if cell.width < key.width { Extend::Repeat } else { Extend::Pad };
             let down = if cell.height < key.height { Extend::Repeat } else { Extend::Pad };
-            let brush = crate::render::from_rgba(cell.pixels, cell.width, cell.height, ImageAlphaType::AlphaPremultiplied)?;
+            let brush = crate::images::pixels::from_rgba(cell.pixels, cell.width, cell.height, ImageAlphaType::AlphaPremultiplied)?;
             Some(brush.with_x_extend(across).with_y_extend(down).with_quality(ImageQuality::Low))
         });
         let mut guard = JOBS.lock().unwrap_or_else(|e| e.into_inner());
