@@ -2,9 +2,15 @@ use super::document::{hash_bytes, normalize_line_endings, read_file_snapshot_imp
 use super::entries::rename_file_impl;
 use super::error::FileCommandError;
 use super::models::FileRenameResult;
-use crate::search::wiki::LinkRewrite;
-use crate::search::SearchService;
+pub use crate::app_core::rename_with_links;
 use std::path::{Path, PathBuf};
+
+pub struct LinkRewrite {
+    pub path: PathBuf,
+    pub original: String,
+    pub original_hash: String,
+    pub content: String,
+}
 
 pub struct Renamed {
     pub result: FileRenameResult,
@@ -18,10 +24,10 @@ pub struct Rewritten {
     pub hash: String,
 }
 
-pub fn rename_with_links(
-    service: &SearchService,
+pub(crate) fn rename_with_plan(
     old_path: &Path,
     new_path: &Path,
+    plan: impl FnOnce() -> Result<Vec<LinkRewrite>, FileCommandError>,
 ) -> Result<Renamed, FileCommandError> {
     if old_path.is_dir() {
         rename_file_impl(old_path, new_path)?;
@@ -35,11 +41,7 @@ pub fn rename_with_links(
             rewritten: Vec::new(),
         });
     }
-    let rewrites = service
-        .plan_links_for_rename(old_path, new_path)
-        .map_err(|error| FileCommandError::Task {
-            message: error.to_string(),
-        })?;
+    let rewrites = plan()?;
     apply_rename(old_path, new_path, rewrites)
 }
 
@@ -111,9 +113,42 @@ fn source_path(stored: &Path, old_path: &Path, new_path: &Path, renamed: bool) -
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_rename, hash_bytes};
-    use crate::search::wiki::LinkRewrite;
+    use super::{apply_rename, hash_bytes, rename_with_plan, FileCommandError, LinkRewrite};
     use std::fs;
+
+    #[test]
+    fn directory_rename_does_not_request_a_link_plan() {
+        let directory = tempfile::tempdir().unwrap();
+        let old_path = directory.path().join("old-folder");
+        let new_path = directory.path().join("new-folder");
+        fs::create_dir(&old_path).unwrap();
+        fs::write(old_path.join("Note.md"), "unchanged").unwrap();
+
+        let renamed = rename_with_plan(&old_path, &new_path, || panic!("directory must not request links"))
+            .unwrap();
+
+        assert!(!old_path.exists());
+        assert_eq!(fs::read_to_string(new_path.join("Note.md")).unwrap(), "unchanged");
+        assert!(renamed.rewritten.is_empty());
+        assert!(renamed.result.updated_paths.is_empty());
+        assert!(renamed.result.hash.is_empty());
+    }
+
+    #[test]
+    fn failed_link_plan_does_not_rename_or_change_the_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let old_path = directory.path().join("Before.md");
+        let new_path = directory.path().join("After.md");
+        fs::write(&old_path, "original").unwrap();
+
+        let result = rename_with_plan(&old_path, &new_path, || {
+            Err(FileCommandError::Task { message: "planner failed".to_owned() })
+        });
+
+        assert!(matches!(result, Err(FileCommandError::Task { message }) if message == "planner failed"));
+        assert_eq!(fs::read_to_string(&old_path).unwrap(), "original");
+        assert!(!new_path.exists());
+    }
 
     #[test]
     fn keeps_the_original_name_when_preflight_detects_a_conflict() {

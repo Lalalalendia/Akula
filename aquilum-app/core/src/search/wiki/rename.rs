@@ -3,6 +3,7 @@ use super::parser::extract;
 use super::resolver::LinkResolver;
 use super::target::{relative_key, relative_target, title_key};
 use crate::files::document::{hash_bytes, normalize_line_endings};
+pub use crate::files::rename::LinkRewrite;
 use crate::search::paths::same_path;
 use rusqlite::Connection;
 use std::fs;
@@ -10,13 +11,6 @@ use std::path::{Path, PathBuf};
 
 mod target_path;
 use target_path::targets_path;
-
-pub struct LinkRewrite {
-    pub path: PathBuf,
-    pub original: String,
-    pub original_hash: String,
-    pub content: String,
-}
 
 pub fn plan_for_rename(
     connection: &Connection,

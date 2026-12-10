@@ -30,6 +30,7 @@ on:
       - "aquilum-app/core/src/app_core/ui_state_error.rs"
       - "aquilum-app/core/src/app_core/file_command_error.rs"
       - "aquilum-app/core/src/app_core/task_failure.rs"
+      - "aquilum-app/core/src/app_core/rename_links.rs"
       - "aquilum-app/core/src/app_core_installed_host_tests.rs"
       - "aquilum-app/core/src/files/gate/write.rs"
       - "aquilum-app/core/src/path_resolution/classification.rs"
