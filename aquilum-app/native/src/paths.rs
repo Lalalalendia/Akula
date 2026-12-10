@@ -1,5 +1,10 @@
 use std::path::{Path, PathBuf};
 
+/// Existing UI/navigation persistence key; not a filesystem identity or admission check.
+pub fn comparable(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
 pub fn percent_decode(text: &str) -> String {
     if !text.contains('%') {
         return text.to_owned();
@@ -48,6 +53,15 @@ pub fn absolute(root: &Path, relative: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparable_keeps_legacy_case_and_separator_keys() {
+        let path = Path::new(r"Vault\КНИГИ\Note.MD");
+        assert_eq!(comparable(path), "vault/книги/note.md");
+        assert_eq!(comparable(path), comparable(Path::new("vault/книги/note.md")));
+        assert_ne!(comparable(Path::new("vault/note.md")), comparable(Path::new("vault-other/note.md")));
+        assert_eq!(crate::ui::file_tree::model::comparable(path), comparable(path));
+    }
 
     #[test]
     fn decodes_joins_and_round_trips() {

@@ -17,9 +17,7 @@ use aquilum_core::files::models::FileItem;
 pub use counts::Counts;
 pub use sort::Sort;
 
-pub fn comparable(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/").to_lowercase()
-}
+pub use crate::paths::comparable;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {

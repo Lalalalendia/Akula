@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use aquilum_core::files::document::write_file_atomic_impl;
 use serde::{Deserialize, Serialize};
 
-use crate::paths::relative;
-use crate::ui::file_tree::model::comparable;
+use crate::paths::{comparable, relative};
 
 const MAX_ENTRIES: usize = 100;
 
@@ -83,6 +82,26 @@ impl Navigation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn navigation_reads_existing_comparable_root_key() {
+        let data = crate::test_dir::tempdir();
+        let root = data.path().join("Vault");
+        let entries = ["first.md", "second.md"];
+        let key = crate::ui::file_tree::model::comparable(&root);
+        let fixture = HashMap::from([(key, Stored {
+            entries: entries.into_iter().map(str::to_owned).collect(),
+            index: 1,
+        })]);
+        std::fs::write(data.path().join("navigation.json"), serde_json::to_string(&fixture).unwrap()).unwrap();
+        let mut nav = Navigation::load(data.path(), Some(&root));
+        assert!(nav.can_back());
+        assert_eq!(nav.entries, vec![root.join("first.md"), root.join("second.md")]);
+        assert_eq!(nav.step(-1), Some(root.join("first.md")));
+        let reopened = Navigation::load(data.path(), Some(&root));
+        assert!(reopened.can_forward());
+        assert!(!reopened.can_back());
+    }
 
     #[test]
     fn push_step_and_persist() {
