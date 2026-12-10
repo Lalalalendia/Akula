@@ -1,4 +1,6 @@
+pub(crate) mod analysis_window;
 pub mod cancel;
+pub(crate) mod lexical;
 pub(crate) mod document_bytes;
 pub(crate) mod link_rewrite;
 pub mod matcher;

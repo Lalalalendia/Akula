@@ -1,5 +1,5 @@
-use crate::search::analyzer::stem_surface_labels;
-use crate::search::schema;
+use crate::text::lexical::statistics::token_statistics;
+use crate::text::lexical::surface::stem_surface_labels;
 use crate::text::matcher::{Matcher, IGNORE_CASE};
 use super::stopwords::is_stop_term;
 use std::path::Path;
@@ -26,7 +26,7 @@ pub fn extract_queries(text: &str, document_path: Option<&str>) -> ExtractedQuer
     let body = strip_leading_heading(text);
     let labels = stem_surface_labels(title.as_deref().unwrap_or(""), &body);
 
-    let mut ranked: Vec<(String, u32)> = schema::token_statistics(&body)
+    let mut ranked: Vec<(String, u32)> = token_statistics(&body)
         .frequencies
         .into_iter()
         .map(|(stem, frequency)| {
@@ -211,7 +211,7 @@ fn looks_like_date_or_time(value: &str) -> bool {
 }
 
 fn significant_word_count(text: &str) -> usize {
-    schema::token_statistics(text)
+    token_statistics(text)
         .frequencies
         .values()
         .map(|&count| count as usize)

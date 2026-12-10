@@ -3,7 +3,7 @@ use super::extract::{body_term_lang, extract_queries, has_enough_text, is_cyrill
 use super::http::HttpClient;
 use super::models::{SearchRequest, WikixivHit, WikixivSearchResult};
 use super::wikipedia;
-use crate::search::analysis::window::window;
+use crate::text::analysis_window::window;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
