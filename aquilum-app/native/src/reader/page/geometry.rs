@@ -20,7 +20,7 @@ pub struct Geometry {
 }
 
 pub fn advance(fcx: &mut FontContext, lcx: &mut LayoutContext<BrushIndex>, settings: &Settings) -> f64 {
-    let font = crate::ui::theme::editor_font(&settings.family);
+    let font = crate::font_families::editor_font(&settings.family);
     let width = f64::from(glyph_width(fcx, lcx, "0", font, settings.size, settings.weight));
     if width > 0.0 { width } else { f64::from(settings.size) * 0.5 }
 }

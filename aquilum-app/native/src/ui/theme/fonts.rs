@@ -1,11 +1,10 @@
-use std::borrow::Cow;
 use std::sync::{Arc, LazyLock, RwLock};
 
 use masonry::app::RenderRoot;
-use masonry::parley::FontFamily;
 use masonry::peniko::{Blob, FontData};
 
 use crate::ui::tokens::{number, size};
+pub use crate::font_families::{editor_font, ui_font};
 
 pub(super) mod bundled {
     include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
@@ -28,12 +27,6 @@ pub struct EditorFont {
     pub weight: f32,
     pub line_height: f32,
     pub max_width_ch: u32,
-}
-
-macro_rules! symbols {
-    ($stack:literal) => {
-        concat!($stack, ", \"Microsoft YaHei\", \"Microsoft JhengHei\", \"Yu Gothic\", \"Malgun Gothic\", \"Noto Sans CJK SC\", \"Noto Sans CJK TC\", \"Noto Sans CJK JP\", \"Noto Sans CJK KR\", \"PingFang SC\", \"PingFang TC\", \"Hiragino Sans\", \"Apple SD Gothic Neo\", \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\", \"Segoe UI Symbol\", \"Cambria Math\", \"Apple Symbols\", \"STIX Two Math\", \"Noto Sans Math\", \"Noto Sans Symbols 2\", \"DejaVu Sans\"")
-    };
 }
 
 static BUNDLED: LazyLock<Vec<FontData>> = LazyLock::new(|| bundled::FONTS.iter().map(|data| FontData::new(Blob::new(Arc::new(*data)), 0)).collect());
@@ -85,22 +78,4 @@ pub fn installed_families(known: &[&str]) -> Vec<String> {
     names.sort_by_key(|name| name.to_lowercase());
     names.dedup();
     names
-}
-
-pub fn editor_font(family: &str) -> FontFamily<'static> {
-    match family {
-        "Inter" => ui_font("Inter"),
-        "iA Writer Quattro" => FontFamily::Source(Cow::Borrowed(symbols!("\"iA Writer Quattro\", sans-serif"))),
-        "iA Writer Mono" => FontFamily::Source(Cow::Borrowed(symbols!("\"iA Writer Mono\", monospace"))),
-        other => FontFamily::Source(Cow::Owned(format!("\"{other}\", {}", symbols!("\"iA Writer Quattro\", sans-serif")))),
-    }
-}
-
-pub fn ui_font(family: &str) -> FontFamily<'static> {
-    let base = symbols!("Inter, \"Inter Cyrillic\", sans-serif");
-    let stack = match family {
-        "Inter" | "" => base.to_owned(),
-        other => format!("\"{other}\", {base}"),
-    };
-    FontFamily::Source(Cow::Owned(stack))
 }

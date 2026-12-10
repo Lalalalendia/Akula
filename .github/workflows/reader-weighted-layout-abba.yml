@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "aquilum-app/native/src/reader/page/layout.rs"
+      - "aquilum-app/native/src/font_families.rs"
       - "aquilum-app/native/src/reader/page/tests.rs"
       - ".github/workflows/reader-weighted-layout-abba.yml"
   workflow_dispatch:
