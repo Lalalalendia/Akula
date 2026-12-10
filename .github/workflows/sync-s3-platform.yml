@@ -32,6 +32,7 @@ on:
       - "aquilum-app/core/src/app_core/task_failure.rs"
       - "aquilum-app/core/src/app_core_installed_host_tests.rs"
       - "aquilum-app/core/src/files/gate/write.rs"
+      - "aquilum-app/core/src/path_resolution/classification.rs"
       - "aquilum-app/core/src/files/gate/moves.rs"
       - "aquilum-app/core/src/files/gate/trash.rs"
       - "aquilum-app/core/src/files/gate/tests.rs"

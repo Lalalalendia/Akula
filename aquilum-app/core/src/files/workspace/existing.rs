@@ -1,4 +1,4 @@
-use crate::search::paths::is_markdown;
+use crate::path_resolution::is_markdown;
 use std::path::Path;
 
 pub fn existing_files_impl(paths: Vec<String>) -> Vec<String> {

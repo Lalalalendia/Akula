@@ -5,7 +5,7 @@ use crate::files::entries::{copy_file_impl, create_binary_file_impl, create_file
 use crate::files::error::FileCommandError;
 use crate::files::models::FileWriteResult;
 use crate::history::{NoteWrite, Source};
-use crate::search::paths::{is_markdown, is_note};
+use crate::path_resolution::{is_markdown, is_note};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -218,9 +218,9 @@ fn p0g3d08c_abort_only_after_primary_published(path: &Path) {
     // \\?\\ namespace prefixes. std::Path::starts_with compares those raw
     // components; use Akula's component-boundary, Windows-aware path check
     // over resolved paths instead. Never use a textual string prefix.
-    let canonical_workdir = crate::search::paths::canonical_path(workdir);
-    let canonical_target = crate::search::paths::canonical_path(path);
-    let relative = crate::search::paths::strip_root(
+    let canonical_workdir = crate::path_resolution::canonical_path(workdir);
+    let canonical_target = crate::path_resolution::canonical_path(path);
+    let relative = crate::path_resolution::strip_root(
         &canonical_workdir, &canonical_target,
     ).expect("never abort an unrelated workspace");
     assert_eq!(relative.components().count(), 3,

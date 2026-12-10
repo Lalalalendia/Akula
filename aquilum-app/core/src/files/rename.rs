@@ -102,7 +102,7 @@ fn rollback(applied: &[(PathBuf, LinkRewrite, String)]) {
 }
 
 fn source_path(stored: &Path, old_path: &Path, new_path: &Path, renamed: bool) -> PathBuf {
-    if renamed && crate::search::paths::same_path(stored, old_path) {
+    if renamed && crate::path_resolution::same_path(stored, old_path) {
         new_path.to_path_buf()
     } else {
         stored.to_path_buf()

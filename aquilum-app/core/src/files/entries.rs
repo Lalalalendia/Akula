@@ -1,7 +1,7 @@
 use super::document::hash_bytes;
 use super::error::FileCommandError;
 use super::models::FileWriteResult;
-use crate::search::paths::same_path;
+use crate::path_resolution::same_path;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::Path;

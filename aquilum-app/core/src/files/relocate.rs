@@ -1,6 +1,6 @@
 use super::entries::rename_file_impl;
 use super::error::FileCommandError;
-use crate::search::paths::same_path;
+use crate::path_resolution::same_path;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

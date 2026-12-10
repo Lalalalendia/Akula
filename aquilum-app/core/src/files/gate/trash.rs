@@ -4,7 +4,7 @@ use crate::files::deletions::deletion_files;
 use crate::files::error::FileCommandError;
 use crate::history::service::HistoryMoveFailure;
 use crate::files::trash::{ensure_trash_impl, move_to_trash_impl, restore_from_trash_impl};
-use crate::search::paths::is_note;
+use crate::path_resolution::is_note;
 use std::path::{Path, PathBuf};
 
 // External host reports must not run while the publication epoch is held.

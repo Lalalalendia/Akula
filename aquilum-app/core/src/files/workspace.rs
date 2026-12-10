@@ -1,4 +1,4 @@
-use crate::search::paths::is_hidden_name;
+use crate::path_resolution::is_hidden_name;
 use super::attachments::MEDIA_EXTENSIONS;
 use super::error::FileCommandError;
 use super::models::{FileItem, FileItemType};

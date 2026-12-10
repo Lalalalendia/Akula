@@ -4,7 +4,7 @@
 use crate::app_core::Core;
 use crate::files::error::FileCommandError;
 use crate::history::owner;
-use crate::search::paths::{canonical_path, identity, strip_root};
+use crate::path_resolution::{canonical_path, identity, strip_root};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

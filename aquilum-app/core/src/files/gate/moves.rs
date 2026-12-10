@@ -6,7 +6,7 @@ use crate::files::error::FileCommandError;
 use crate::files::models::FileRenameResult;
 use crate::files::rename::rename_with_links;
 use crate::history::{NoteWrite, Source};
-use crate::search::paths::is_note;
+use crate::path_resolution::is_note;
 use std::path::{Path, PathBuf};
 mod admission;
 use admission::admit_vault_relocation;
