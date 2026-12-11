@@ -30,7 +30,7 @@ impl MediaView {
 
     pub fn track(&self) -> Rect {
         let c = self.controls();
-        Rect::new(self.toggle_button().x1 + SIDE, c.center().y - TRACK / 2.0, self.mute_button().x0 - SIDE, c.center().y + TRACK / 2.0)
+        Rect::new(self.toggle_button().x1 + SIDE, c.center().y + 6.0 - TRACK / 2.0, self.mute_button().x0 - SIDE, c.center().y + 6.0 + TRACK / 2.0)
     }
 
     pub fn seek_fraction(&self, p: Point) -> f64 {
