@@ -8,6 +8,7 @@ const WIDGETS: &[&[Scope]] = &[
     &[Scope::Text, Scope::Editor, Scope::Navigation],
     &[Scope::Text, Scope::Navigation, Scope::Table],
     &[Scope::Image],
+    &[Scope::Video],
     &[Scope::List, Scope::Navigation],
     &[Scope::List],
     &[Scope::Find],

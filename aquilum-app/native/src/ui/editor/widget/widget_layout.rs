@@ -21,6 +21,7 @@ impl TextEditor {
                 if *focused {
                     self.reset_blink();
                 } else {
+                    self.clear_video_keyboard();
                     self.hide_suggest();
                 }
                 ctx.request_layout();

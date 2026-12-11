@@ -50,6 +50,9 @@ impl TextEditor {
     }
 
     pub(super) fn do_pointer_event(&mut self, ctx: &mut EventCtx<'_>, _props: &mut PropertiesMut<'_>, event: &PointerEvent) {
+        if matches!(event, PointerEvent::Down(_)) && self.clear_video_keyboard() {
+            ctx.request_render();
+        }
         if self.compose.is_some() || !self.laid_out() { return; }
         match event {
             PointerEvent::Down(PointerButtonEvent { button: None | Some(PointerButton::Primary), state, .. }) =>
@@ -94,6 +97,18 @@ impl TextEditor {
     }
 
     pub(super) fn do_text_event(&mut self, ctx: &mut EventCtx<'_>, _props: &mut PropertiesMut<'_>, event: &TextEvent) {
+        if let TextEvent::Keyboard(key) = event
+            && self.video_key(ctx, key)
+        {
+            return;
+        }
+        if matches!(event, TextEvent::WindowFocusChange(_) | TextEvent::ClipboardPaste(_))
+            || matches!(event, TextEvent::Ime(masonry::core::Ime::Preedit(text, _) | masonry::core::Ime::Commit(text)) if !text.is_empty())
+        {
+            if self.clear_video_keyboard() {
+                ctx.request_render();
+            }
+        }
         if self.yields_copy_tab(ctx, event) {
             return;
         }

@@ -1,5 +1,6 @@
 mod keys;
 mod mouse; mod video;
+mod video_keys;
 #[cfg(test)] mod transcript_tests;
 #[cfg(feature = "memory-probe")]
 mod probe;
@@ -19,6 +20,7 @@ enum Drag {
 pub(super) struct MediaState {
     hover: Option<(usize, MediaHit)>,
     selected: Option<usize>,
+    keyboard_video: Option<(usize, std::path::PathBuf)>,
     crop: Option<(usize, [f64; 4])>,
     drag: Option<(usize, Drag)>,
     bar: Option<(usize, crate::ui::widgets::Intro)>,
@@ -28,6 +30,7 @@ impl MediaState {
     pub(super) fn remap(&mut self, map: impl Fn(usize) -> usize) {
         self.hover = self.hover.map(|(start, hit)| (map(start), hit));
         self.selected = self.selected.map(&map);
+        self.keyboard_video = None;
         self.crop = self.crop.map(|(start, crop)| (map(start), crop));
         self.drag = self.drag.map(|(start, drag)| (map(start), drag));
         if let Some((start, _)) = &mut self.bar {
@@ -85,7 +88,7 @@ impl TextEditor {
             Some(crate::video::queue::Status::Failed(_)) => (None, true),
             _ => (None, false),
         };
-        MediaOverlay { hovered: hover.is_some() || crop.is_some(), selected: m.selected == Some(start), hover, crop, video, download, failed, fade }
+        MediaOverlay { hovered: hover.is_some() || crop.is_some(), selected: m.selected == Some(start) || self.video_keyboard_selected(start), hover, crop, video, download, failed, fade }
     }
     fn rewrite(&mut self, start: usize, line: &EmbedLine) {
         let range = self.doc.paragraph(self.doc.at_offset(start)).range();
