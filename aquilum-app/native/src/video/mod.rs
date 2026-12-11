@@ -59,7 +59,7 @@ impl Player {
             self.state.frame = Some(frame);
         }
         let (playing, position, duration, muted) = self.engine.status();
-        let moved = (position - self.state.position).abs() > MOVED || playing != self.state.playing || muted != self.state.muted;
+        let moved = (position - self.state.position).abs() > MOVED || playing != self.state.playing || muted != self.state.muted || duration.to_bits() != self.state.duration.to_bits();
         self.state = State { frame: self.state.frame.take(), playing, position, duration, muted };
         let cue = captions::for_source(self.source.as_ref(), position);
         let caption_changed = self.caption != cue;

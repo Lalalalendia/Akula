@@ -67,6 +67,7 @@ impl TextEditor {
                 crate::video::ui_acceptance::frame_ready(overlay.video.as_ref().is_some_and(|v| v.frame.is_some()));
                 if overlay.video.is_some() {
                     view.paint(painter, self.shift().x, top, &overlay);
+                    view.paint_timecode(ctx, painter, self.shift().x, top, &overlay);
                     view.paint_captions(ctx, painter, self.shift().x, top, &overlay);
                 }
             }
