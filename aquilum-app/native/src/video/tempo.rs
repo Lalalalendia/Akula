@@ -180,7 +180,11 @@ impl Tempo {
         for i in 0..count {
             for ch in 0..c {
                 let new = i64::from(self.sample(start + i as u64, ch));
-                let old = self.tail.get(i * c + ch).map_or(new, |&v| i64::from(v));
+                let old = if self.format.quarters == NORMAL {
+                    new
+                } else {
+                    self.tail.get(i * c + ch).map_or(new, |&v| i64::from(v))
+                };
                 let at = i as i64;
                 out.push(((old * (hop - at) + new * at) / hop) as i16);
             }
@@ -194,7 +198,8 @@ impl Tempo {
         let hop = self.format.hop as u64;
         for i in 0..hop {
             for ch in 0..c {
-                self.tail.push(self.sample(start + hop + i, ch));
+                let sample = self.sample(start + hop + i, ch);
+                self.tail.push(sample);
             }
         }
     }
