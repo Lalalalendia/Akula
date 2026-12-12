@@ -165,5 +165,8 @@ impl Drop for Owned {
 }
 
 #[cfg(test)]
+mod tempo;
+
+#[cfg(test)]
 #[path = "playback_tests.rs"]
 mod tests;
