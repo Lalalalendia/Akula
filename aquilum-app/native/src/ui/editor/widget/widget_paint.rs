@@ -93,7 +93,9 @@ impl TextEditor {
         if !self.videos.is_empty() && self.laid_out() {
             self.paint_videos(ctx, painter);
         }
-        if !(ctx.is_focus_target() && ctx.is_window_focused() && self.laid_out()) {
+        if !(ctx.is_focus_target() && ctx.is_window_focused() && self.laid_out())
+            || self.video_keyboard_active()
+        {
             return;
         }
         if self.table_active() {

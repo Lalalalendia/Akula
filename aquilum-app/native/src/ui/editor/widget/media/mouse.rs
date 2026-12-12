@@ -27,8 +27,12 @@ impl TextEditor {
             MediaHit::Grip => {
                 let step = if matches!(line.params.align, Alignment::Center) { 2.0 } else { 1.0 }; self.media.drag = Some((start, Drag::Resize { x0: point.x, w0: frame.width(), step })); ctx.capture_pointer();
             }
-            MediaHit::Download | MediaHit::Transcript | MediaHit::Play | MediaHit::Toggle | MediaHit::Mute | MediaHit::Bar =>
-                self.press_media_video(ctx, hit, start, point, line.src, path),
+            MediaHit::Download | MediaHit::Transcript | MediaHit::Play | MediaHit::Toggle | MediaHit::Mute | MediaHit::Bar => {
+                self.press_media_video(ctx, hit, start, point, line.src, path);
+                if matches!(hit, MediaHit::Play | MediaHit::Toggle | MediaHit::Mute | MediaHit::Bar) {
+                    self.focus_video_keyboard(start);
+                }
+            }
             MediaHit::Handle(i) => {
                 let from = self.media.crop.map_or(crop_now, |(_, c)| c);
                 self.media.drag = Some((start, Drag::Crop { handle: Some(i), at: point, from }));
