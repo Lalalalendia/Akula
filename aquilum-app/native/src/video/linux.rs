@@ -1,4 +1,5 @@
 use std::path::Path;
+use super::rate::PlaybackRate;
 use std::sync::{Arc, OnceLock};
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -13,6 +14,8 @@ pub struct Engine {
     play: bool,
     ended: bool,
     last: Option<gst::ClockTime>,
+    rate: PlaybackRate,
+    tempo: bool,
 }
 
 fn ready() -> bool {
@@ -22,6 +25,17 @@ fn ready() -> bool {
 
 impl Engine {
     pub fn open(path: &Path) -> Option<Engine> {
+        Self::open_mode(path, false)
+    }
+
+    // The ordinary player retains its current pipeline. Enable the tempo
+    // filter only in the explicit rate-control acceptance path for now.
+    #[cfg(test)]
+    fn open_with_tempo(path: &Path) -> Option<Engine> {
+        Self::open_mode(path, true)
+    }
+
+    fn open_mode(path: &Path, enable_tempo: bool) -> Option<Engine> {
         if !ready() {
             return None;
         }
@@ -29,8 +43,15 @@ impl Engine {
         let caps = VideoCapsBuilder::new().format(VideoFormat::Rgba).build();
         let sink = AppSink::builder().caps(&caps).max_buffers(1).drop(true).build();
         let playbin = gst::ElementFactory::make("playbin").property("uri", uri.as_str()).property("video-sink", &sink).build().ok()?;
+        let tempo = if enable_tempo {
+            let filter = gst::ElementFactory::make("scaletempo").build().ok()?;
+            playbin.set_property("audio-filter", &filter);
+            true
+        } else {
+            false
+        };
         playbin.set_state(gst::State::Paused).ok()?;
-        Some(Engine { playbin, sink, play: false, ended: false, last: None })
+        Some(Engine { playbin, sink, play: false, ended: false, last: None, rate: PlaybackRate::Normal, tempo })
     }
 
     fn poll(&mut self) {
@@ -50,8 +71,46 @@ impl Engine {
 
     fn seek_to(&mut self, seconds: f64, mode: gst::SeekFlags) {
         let at = gst::ClockTime::from_nseconds((seconds.max(0.0) * 1e9) as u64);
-        let _ = self.playbin.seek_simple(gst::SeekFlags::FLUSH | mode, at);
+        if self.rate == PlaybackRate::Normal {
+            let _ = self.playbin.seek_simple(gst::SeekFlags::FLUSH | mode, at);
+        } else {
+            let _ = self.seek_at_rate(at, self.rate, mode);
+        }
         self.last = None;
+    }
+
+    fn seek_at_rate(&self, at: gst::ClockTime, rate: PlaybackRate, mode: gst::SeekFlags) -> bool {
+        self.playbin.seek(
+            rate.multiplier(),
+            gst::SeekFlags::FLUSH | mode,
+            gst::SeekType::Set,
+            at,
+            gst::SeekType::Set,
+            gst::ClockTime::NONE,
+        ).is_ok()
+    }
+
+    // The rate is in source-media time; do not scale caption timestamps.
+    // Reject unsupported or unavailable transport instead of displaying a
+    // requested speed that the pipeline has not accepted.
+    #[cfg(test)]
+    fn set_rate(&mut self, rate: PlaybackRate) -> bool {
+        self.poll();
+        if rate == self.rate {
+            return true;
+        }
+        if !self.tempo || self.ended {
+            return false;
+        }
+        let Some(at) = self.playbin.query_position::<gst::ClockTime>() else {
+            return false;
+        };
+        if !self.seek_at_rate(at, rate, gst::SeekFlags::ACCURATE) {
+            return false;
+        }
+        self.rate = rate;
+        self.last = None;
+        true
     }
 
     pub fn toggle(&mut self) {
@@ -117,3 +176,7 @@ impl Drop for Engine {
         let _ = self.playbin.set_state(gst::State::Null);
     }
 }
+
+#[cfg(test)]
+#[path = "linux_rate_tests.rs"]
+mod rate_tests;

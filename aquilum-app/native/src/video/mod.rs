@@ -8,6 +8,8 @@ pub(crate) mod queue; mod queue_dispatch;
 pub(crate) mod youtube; #[cfg(any(test, all(windows, feature = "installed")))] #[allow(dead_code)] mod tools_package;
 #[cfg(all(windows, any(test, feature = "installed")))] #[allow(dead_code)] pub(crate) mod tools_package_probe; #[cfg(all(windows, any(test, feature = "installed")))] #[allow(dead_code)] mod tools_package_pin_admission; #[cfg(all(windows, any(test, feature = "installed")))] #[allow(dead_code)] mod tools_package_01h_process_boundary_windows;
 #[cfg(all(windows, any(feature = "video-ui-e2e", feature = "video-tools-gui-e2e")))] pub(crate) mod ui_acceptance;
+#[cfg(any(target_os = "linux", test))]
+mod rate;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
